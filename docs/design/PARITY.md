@@ -25,8 +25,8 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Settings (`home.rs`)
 
-- [ ] Managed by organization: notices, locked rows, Settings hidden, lock while someone controls this computer
-- [ ] Organization summary (server, signed by, what it sets)
+- [x] Managed by organization: notices, locked rows, Settings hidden, lock while someone controls this computer
+- [x] Organization summary (server, signed by, what it sets)
 - [x] PIN unlock of the security and network settings
 - [x] General: theme (light, dark, system), language, open sessions in new windows, show displays in separate windows, ask for a session note
 - [ ] General: start with the system (service: install, remove, state)
@@ -34,15 +34,16 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 - [x] General, updates: version, check on startup
 - [ ] General, updates: install automatically, check now
 - [x] Security: accept incoming; accept by password, click or both; permanent password (set, remove)
-- [ ] Security: one-time password (off, length, numbers only, new now, lifetime in minutes)
+- [x] Security: one-time password (off, length, numbers only, new now, lifetime in minutes)
 - [x] Security: only allow while the window is open, close inactive sessions, PIN set or remove, IP whitelist, default connection password
 - [ ] Security: Linux headless sign-in
-- [ ] Security: two-step verification (QR code, key, code, turn off), trusted devices (list, days left, remove, remove all)
+- [x] Security: two-step verification (QR code, key, code), trusted devices (list, days left)
+- [ ] Security: turn two-step verification off; remove a trusted device, or all of them
 - [x] Security: permissions for incoming sessions (keyboard and mouse, clipboard, sound, file transfer, TCP tunnel, recording, privacy mode, block input, remote printer, remote restart)
 - [x] Network: server, export, import from the clipboard, apply; direct IP access; discoverable on the local network; UDP hole punching
-- [ ] Network: direct access port, SOCKS5 or HTTP proxy
+- [x] Network: direct access port, SOCKS5 or HTTP proxy
 - [x] Display: codec
-- [ ] Display: default image quality (and custom), the host's limits
+- [x] Display: default image quality (and custom), the host's limits
 - [x] Account: logged in as, log out, log in
 - [x] About: version, license, server, key fingerprint, credits
 - [x] Language menu: "Default (system)" and 16 languages
@@ -58,17 +59,19 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 - [x] Tabs of sessions; move a session to a new window
 - [x] Connect states: connecting, password, disconnected, error
-- [ ] Connect states: waiting for the other person, remember the password, two-step code, trust this device, sign in to a Linux computer, reconnect, key changed warning
-- [ ] The remote screen: scale (original, shrink, stretch, custom %), scroll by mouse or scroll bars, pan
+- [x] Connect states: waiting for the other person, remember the password, two-step code, trust this device, reconnect, key changed warning
+- [ ] Connect states: sign in to a Linux computer
+- [x] The remote screen: scale (original, shrink, stretch, custom %), scroll by mouse or scroll bars, pan
 - [ ] Keyboard: map mode, translate mode (tests of what is sent only), Mac Command and Control, IME text
-- [ ] Mouse: left, right, middle, back, forward, wheel, swap buttons, reverse wheel, view only
+- [x] Mouse: left, right, middle, back, forward, wheel, swap buttons, reverse wheel, view only
 - [ ] Remote cursor: show, zoom, follow; follow the remote window focus
 - [x] Displays: choose
 - [ ] Displays: one window each, resolution (and custom)
 - [x] Custom image quality and frames per second, quality monitor
-- [ ] Codec, image quality presets, refresh
-- [ ] Keep on top, full screen
-- [ ] Clipboard off, send clipboard keystrokes, OS password, lock when the session ends
+- [x] Codec, image quality presets, refresh
+- [x] Keep on top, full screen
+- [x] Send clipboard keystrokes
+- [ ] Clipboard off, OS password, lock when the session ends
 - [ ] Ctrl + Alt + Del, Lock, request elevation, block or unblock their input, privacy mode
 - [x] Chat, note
 - [ ] Screenshot, record, voice call, switch sides, restart remote device (waits and reconnects)
@@ -91,7 +94,8 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 - [x] Its own small window at the bottom right, opened when someone asks or is connected
 - [x] Who asks and for what, Accept or Dismiss
-- [ ] Connected sessions: time, permissions that can be changed, chat and reply, voice call (answer, decline, hang up), disconnect, the privacy, blocked input and recording notices
+- [x] Connected sessions: time, permissions that can be changed, chat and reply, disconnect
+- [ ] Connected sessions: voice call (answer, decline, hang up), the privacy, blocked input and recording notices
 
 ## App (`mod.rs`, `tray.rs`, `brand.rs`, `ontop.rs`)
 
