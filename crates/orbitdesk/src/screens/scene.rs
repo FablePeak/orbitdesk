@@ -31,6 +31,16 @@ const PITCH: f32 = 0.56;
 const FRONT: f32 = 0.18;
 const DISTANCE: f32 = 13.2;
 
+/// What a computer is called aloud: its name and whether it is online, which
+/// nobody can say of one reached by its address.
+fn said(name: &str, id: &str, online: bool) -> String {
+    if crate::controller::parse_direct(id).is_some() {
+        return name.to_string();
+    }
+    let state = if online { t!("home.online") } else { t!("home.offline") };
+    format!("{name}, {state}")
+}
+
 /// A computer to stand on the plate.
 #[derive(Clone, PartialEq)]
 pub struct Body {
@@ -383,8 +393,7 @@ pub fn keys(
             let Some(body) = list.iter().find(|b| Some(&b.id) == chosen.as_ref()).or(list.first()) else {
                 return SharedString::default();
             };
-            let state = if body.online { t!("home.online") } else { t!("home.offline") };
-            format!("{}, {state}", body.name).into()
+            said(&body.name, &body.id, body.online).into()
         })
         .on_focus(move || keyed.set(true))
         .on_blur(move || keyed.set(false))
@@ -609,8 +618,7 @@ fn computer(tag: ReadSignal<Tag>, keyed: Signal<bool>, on_pick: impl Fn(String) 
         .cursor_pointer()
         .accessibility_label(move || {
             let t = tag.get();
-            let state = if t.online { t!("home.online") } else { t!("home.offline") };
-            Some(format!("{}, {state}", t.name).into())
+            Some(said(&t.name, &t.id, t.online).into())
         })
         .absolute()
         .left(move || px(tag.with(|t| t.x)))

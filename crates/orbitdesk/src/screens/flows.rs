@@ -829,6 +829,24 @@ fn the_request_window_is_painted_however_large_it_is_made() {
     assert!(f32::from(stage.size.width) >= 7680.0 && f32::from(stage.size.height) >= 4320.0, "{stage:?}");
 }
 
+/// The server says who is online by ID: of a computer reached by its address
+/// nothing is claimed.
+#[test]
+fn a_computer_reached_by_its_address_is_not_called_offline() {
+    for (id, offline) in [("192.0.2.7", false), ("111222333", true)] {
+        let engine = core(NOWHERE, |c| {
+            c.recent = vec![id.into()];
+            c.peers.insert(id.into(), crate::config::Peer { alias: "Studio".into(), ..Default::default() });
+        });
+        let mut app = start(engine);
+        app.wait_for("card-connect").unwrap();
+        app.settle();
+        let texts = app.screen().texts().join("\n");
+        assert!(texts.contains("Studio"), "{texts}");
+        assert_eq!(texts.contains("Offline"), offline, "{id}: {texts}");
+    }
+}
+
 /// A request opens its window without taking the keyboard from anyone.
 #[test]
 fn a_request_takes_the_keyboard_from_nobody() {

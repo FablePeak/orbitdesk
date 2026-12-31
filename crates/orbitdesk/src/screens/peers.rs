@@ -36,6 +36,12 @@ pub struct Computer {
 }
 
 impl Computer {
+    /// Nothing says whether it is online: the server knows computers by ID,
+    /// and this one is reached by its address.
+    pub fn unknown(&self) -> bool {
+        !self.online && crate::controller::parse_direct(&self.id).is_some()
+    }
+
     /// Who it is on the network (user@host), as far as is known.
     pub fn who(&self, hide_user: bool) -> String {
         let p = &self.peer;

@@ -585,7 +585,8 @@ fn bodies(state: State) -> Memo<Vec<Body>> {
     computed(move || {
         listed(state, store)
             .into_iter()
-            .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online, open: false })
+            // One nothing is known of is drawn as the others are, not dimmed.
+        .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online || c.unknown(), open: false })
             .collect()
     })
 }
@@ -679,7 +680,7 @@ fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
         .hover(|s| s.bg(move || theme().accent))
         .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
         .style_when(chosen, |s| s.bg(move || theme().secondary))
-        .child(dynamic(move || item.with(|c| chip(&c.id, c.online))))
+        .child(dynamic(move || item.with(|c| chip(&c.id, c.online || c.unknown()))))
         .child(
             view()
                 .flex_1()
@@ -700,7 +701,10 @@ fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
                 .tabular_nums()
                 .truncate()),
         )
-        .child(ui::dot(move || item.with(|c| c.online)));
+        .child(when(
+            move || !item.with(Computer::unknown),
+            move || ui::dot(move || item.with(|c| c.online)),
+        ));
     ui::context(button, move || browse::peer_menu(store, menu_id.clone()))
 }
 
@@ -718,6 +722,7 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
             let id = move || card.with(|c| c.as_ref().map(|c| c.id.clone()).unwrap_or_default());
             let favorite = move || card.with(|c| c.as_ref().is_some_and(|c| c.peer.favorite));
             let online = move || card.with(|c| c.as_ref().is_some_and(|c| c.online));
+            let unknown = move || card.with(|c| c.as_ref().is_some_and(Computer::unknown));
             let open = move |kind| {
                 if let Some(id) = current.get_untracked() {
                     if let Some(id) = dialable(store, &id) {
@@ -779,14 +784,17 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
                                 .child(menu),
                         ),
                 )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(ui::dot(online))
-                        .child(ui::note(move || if online() { t!("home.online") } else { t!("home.offline") })),
-                )
+                .child(when(
+                    move || !unknown(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(ui::dot(online))
+                            .child(ui::note(move || if online() { t!("home.online") } else { t!("home.offline") }))
+                    },
+                ))
                 .child(ui::button(Look::Primary, || t!("peer.connect"), move || open(SessionKind::Control)).test_id("card-connect"))
                 .child(dynamic(move || {
                     let narrow = small();
