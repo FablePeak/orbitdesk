@@ -324,3 +324,21 @@ fn what_an_organization_sets_is_shown_and_locked() {
     app.settle();
     assert_eq!(engine.cfg().punch_on(), punch);
 }
+
+#[test]
+fn the_server_is_applied_copied_out_and_read_back() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Network");
+    app.press("text:Export").unwrap();
+    app.settle();
+    app.type_text("server", "9").unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    assert_eq!(engine.cfg().server, format!("{NOWHERE}9"));
+    // What was copied out brings the first one back.
+    app.press("text:Import").unwrap();
+    app.settle();
+    assert_eq!(engine.cfg().server, NOWHERE);
+}
