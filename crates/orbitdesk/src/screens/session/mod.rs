@@ -101,8 +101,8 @@ pub fn open(store: Store, target: String, password: String, kind: SessionKind) {
 
 /// A tunnel session that forwards the other computer's Remote Desktop and
 /// starts the client here on it.
-pub fn open_remote_desktop(store: Store, target: String) {
-    let session = open_on(store, target, String::new(), SessionKind::Tunnel, None);
+pub fn open_remote_desktop(store: Store, target: String, password: String) {
+    let session = open_on(store, target, password, SessionKind::Tunnel, None);
     session.tunnels.update(|t| t.remote_desktop = true);
 }
 

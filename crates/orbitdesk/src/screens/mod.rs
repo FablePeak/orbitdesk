@@ -1,6 +1,8 @@
 //! The app's screens, in nsh. `ui` holds the controls they are made of; the
 //! engine stays in the rest of the crate.
 
+mod browse;
+mod browse_view;
 mod home;
 mod incoming;
 mod job;

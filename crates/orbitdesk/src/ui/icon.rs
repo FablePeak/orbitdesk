@@ -52,6 +52,9 @@ pub enum Icon {
     Fold,
     Home,
     Fetch,
+    Sort,
+    Tag,
+    List,
 }
 
 impl Icon {
@@ -71,6 +74,9 @@ impl Icon {
             Icon::Fold => "m18 15-6-6-6 6",
             Icon::Home => "M4 11 12 4l8 7v9h-5v-6H9v6H4z",
             Icon::Fetch => "M12 5v14M5 12l7 7 7-7",
+            Icon::Sort => "M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3",
+            Icon::Tag => "M4 4h7l9 9-7 7-9-9zM8.5 8.5h.01",
+            Icon::List => "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
             Icon::Tick => "m5 12.500 4.500 4.500L19 7.500",
             Icon::Lock => "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
             Icon::Star => "m12 4 2.4 5 5.6.7-4 3.9 1 5.4-5-2.7L7 19l1-5.400-4-3.900 5.600-.700z",
@@ -90,7 +96,7 @@ impl Icon {
             Icon::Trash => "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
             Icon::Eye => "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
             Icon::Pencil => "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
-            Icon::More => "M5 12h.01M12 12h.01M19 12h.01",
+            Icon::More => "M4 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0M10.8 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0M17.6 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0",
             Icon::Folder => "M3 6h6l2 2h10v11H3z",
             Icon::File => "M6 3h8l4 4v14H6zM14 3v4h4",
             Icon::Up => "M12 19V5M6 11l6-6 6 6",

@@ -5,10 +5,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
+use orbitdesk_proto::book::{Book, BookOp};
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Handle, session::Sessions};
+use super::{Handle, browse::Browse, session::Sessions};
 use crate::{
+    books::Which,
     config::Config,
     core::{CoreRef, Link},
     ui::Toasts,
@@ -69,6 +71,8 @@ pub struct Store {
     pub orbit: Signal<bool>,
     /// The sessions opened from here.
     pub sessions: Sessions,
+    /// What Home's list shows and how it is narrowed.
+    pub browse: Browse,
     /// How far a recording's export is, in percent, while one runs.
     pub exporting: Signal<Option<u32>>,
     pub toasts: Toasts,
@@ -92,6 +96,7 @@ impl Store {
             changes: signal(0),
             orbit: signal(true),
             sessions: Sessions::new(),
+            browse: Browse::new(),
             exporting: signal(None),
             toasts,
         };
@@ -107,6 +112,11 @@ impl Store {
     /// Reads the engine's state again.
     pub fn refresh(&self) {
         let core = self.core();
+        // Something the books want said once.
+        let notice = core.state.lock().unwrap().books.notice.take();
+        if let Some(words) = notice {
+            self.toasts.say(words);
+        }
         // Copy out first: setting a signal can run code that reads the engine.
         let (cfg, link, id, otp, account, online, asking, connected, shut) = {
             let s = core.state.lock().unwrap();
@@ -132,6 +142,51 @@ impl Store {
         self.connected.set(connected);
         self.shut.set(shut);
         self.changes.update(|n| *n += 1);
+    }
+
+    /// The address book shown, its contents and whether it can be changed
+    /// here; this computer's own when a server one is gone. Follows
+    /// [`Self::changes`].
+    pub fn shown_book(&self) -> (Which, Book, bool) {
+        self.changes.get();
+        let core = self.core();
+        let chosen = self.browse.book.get().unwrap_or_else(|| {
+            let personal = core.state.lock().unwrap().books.personal().map(|b| b.id);
+            personal.map_or(Which::Local, Which::Server)
+        });
+        if let Some((book, writable)) = core.book(chosen).filter(|_| chosen != Which::Local) {
+            return (chosen, book, writable);
+        }
+        let (book, writable) = core.book(Which::Local).unwrap_or_default();
+        (Which::Local, book, writable)
+    }
+
+    pub fn book_name(&self, which: Which) -> String {
+        match which {
+            Which::Local => t!("books.local").to_string(),
+            Which::Server(id) => {
+                self.core().state.lock().unwrap().books.info(id).map(|b| b.name.clone()).unwrap_or_default()
+            }
+        }
+    }
+
+    /// Changes the shown book, or says why not. Whether it did.
+    pub fn edit_book(&self, ops: Vec<BookOp>) -> bool {
+        let (which, _, writable) = untracked(|| self.shown_book());
+        if !writable {
+            self.toasts.say(t!("books.readOnlyNotice"));
+            return false;
+        }
+        match self.core().book_apply(which, ops) {
+            Ok(()) => {
+                self.refresh();
+                true
+            }
+            Err(e) => {
+                self.toasts.say(e);
+                false
+            }
+        }
     }
 
     /// Changes a setting and saves it.

@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use nsh_base::{SelectEntry, SelectItem, menu as base_menu, menu_item, menu_separator, select, theme};
+use nsh_base::{SelectEntry, SelectItem, context_menu as base_context, menu as base_menu, menu_item, menu_separator, select, theme};
 use nsh_core::element::{StyleRefinement, TransformOrigin};
 use nsh_core::prelude::*;
 
@@ -74,6 +74,7 @@ pub fn pick(
         .render_item(move |item: &SelectEntry| {
             let (mine, now) = (item.value.clone(), current.clone());
             view()
+                .cursor_pointer()
                 .flex_row()
                 .items_center()
                 .gap_3()
@@ -84,6 +85,7 @@ pub fn pick(
         })
         .trigger(
             view()
+                .cursor_pointer()
                 .flex_row()
                 .items_center()
                 .justify_between()
@@ -96,6 +98,8 @@ pub fn pick(
                 .border_1()
                 .border_color(move || theme().input)
                 .bg(move || theme().card)
+                // Its own, as it may lie on the stage, whose words are light.
+                .text_color(move || theme().card_foreground)
                 .hover(|s| s.border_color(move || theme().muted_foreground))
                 .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
                 .transition_colors()
@@ -164,6 +168,21 @@ pub fn menu(trigger: impl IntoElement, entries: impl Fn() -> Vec<Entry> + 'stati
         }))
 }
 
+/// The same commands on the secondary button over `trigger` (and on the
+/// keyboard's menu key).
+pub fn context(trigger: impl IntoElement + 'static, entries: impl Fn() -> Vec<Entry> + Clone + 'static) -> impl IntoElement {
+    base_context()
+        .trigger(trigger)
+        .popup_style(surface)
+        .popup_starting_style(folded)
+        .popup_ending_style(gone)
+        // Made anew on each opening, so it is what is true then.
+        .child(dynamic({
+            let entries = entries.clone();
+            move || view().flex_col().gap(px(2.0)).children(entries().into_iter().map(row))
+        }))
+}
+
 fn row(entry: Entry) -> AnyElement {
     match entry {
         Entry::Separator => menu_separator().h(px(1.0)).my_1().bg(move || theme().border).into_element(),
@@ -177,6 +196,7 @@ fn row(entry: Entry) -> AnyElement {
             let mut item = menu_item()
                 .on_select(move || run())
                 .destructive(destructive)
+                .cursor_pointer()
                 .flex_row()
                 .items_center()
                 .gap_3()

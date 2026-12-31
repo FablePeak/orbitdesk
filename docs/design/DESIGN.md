@@ -86,6 +86,10 @@ frames, and starts from where the value is, so a second click never jumps.
 
 Each is one styled component in the app's `ui` layer, over its nsh base element.
 
+Everything that can be pressed shows the pointing hand, and a disabled one the
+arrow. nsh's Design Guides keep the arrow on controls; here the hand wins. A
+picked tag shows a tick in its color where its dot was.
+
 - **Button**: `primary` (coral with a 3 px lower edge that sinks when
   pressed), `soft`, `quiet`, `danger`. Sizes: normal, icon.
 - **Segmented control, tabs, rail, settings sections**: one background

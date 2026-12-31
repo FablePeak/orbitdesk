@@ -2,6 +2,7 @@
 //! and of layout elements only; colors, radii and motion live here.
 
 mod button;
+mod chip;
 mod dialog;
 mod field;
 pub mod icon;
@@ -18,14 +19,15 @@ mod tip;
 mod toast;
 
 pub use button::{HEIGHT, Look, button, icon_button, icon_text_button, stage_toggle, swap_button};
+pub use chip::{chip, chosen_color, color_option, tag_color};
 pub use dialog::dialog;
 pub use field::text_box;
 pub use icon::{Icon, icon};
 pub use motion::Eased;
-pub use popup::{Entry, menu, pick};
+pub use popup::{Entry, context, menu, pick};
 pub use rows::{managed, option_row};
 pub use sections::sections;
-pub use segmented::{choice, segmented};
+pub use segmented::{choice, compact, segmented, segmented_icons};
 pub use slider::slider;
 pub use surface::{dot, drop_shadow, note, panel, separator, subtitle, title};
 pub use switch::switch;

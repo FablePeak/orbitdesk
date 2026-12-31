@@ -6,9 +6,12 @@ use nsh_core::element::set_clipboard_text;
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::{RemoteAction, SessionKind};
 
-use super::peers::{Computer, Tab, known, matching};
+use super::browse;
+use super::browse_view;
+use super::peers::{Computer, Tab, from_book, known, matching, tag_match};
 use super::scene::{self, Body};
 use super::store::{Place, Store, store};
+use crate::books::Which;
 use crate::config::SceneMode;
 use crate::core::Link;
 use crate::ui::Toasts;
@@ -33,7 +36,6 @@ fn card_width() -> Points {
 #[derive(Clone, Copy)]
 struct State {
     target: Signal<String>,
-    tab: Signal<Tab>,
     query: Signal<String>,
     chosen: Signal<Option<String>>,
 }
@@ -41,12 +43,18 @@ struct State {
 pub fn home() -> View {
     let state = State {
         target: signal(String::new()),
-        tab: signal(Tab::Recent),
         query: signal(String::new()),
         chosen: signal(None),
     };
     let store = store();
     store.core().query_online();
+    let tab = store.browse.tab;
+    if tab.get_untracked().hidden(&store.cfg.get_untracked()) {
+        tab.set(Tab::Recent);
+    }
+    if tab.get_untracked() == Tab::Discovered {
+        browse::scan(store);
+    }
     // The scene needs shaders and the setting; the list has the same actions.
     let drawable = scene::available();
     let can_orbit = computed(move || drawable && store.cfg.get().scene != SceneMode::Off);
@@ -61,6 +69,8 @@ pub fn home() -> View {
         .child(when(move || orbit.get() && !super::shell::narrow(), move || plate(state)))
         .child(dock(state))
         .child(computers(state, can_orbit, orbit))
+        // Over everything, while there is a question.
+        .child(browse_view::dialogs(store))
 }
 
 fn copy(toasts: Toasts, words: SharedString, said: &'static str) {
@@ -131,7 +141,7 @@ fn control_panel(state: State) -> impl IntoElement {
             if !store.cfg.with_untracked(|c| c.flag("hide-toolbar-tcp-tunneling")) {
                 entries.push(Entry::new(Icon::Screens, t!("peer.rdp"), move || {
                     if let Some(id) = dialable(store, &target.get_untracked()) {
-                        super::session::open_remote_desktop(store, id);
+                        super::session::open_remote_desktop(store, id, String::new());
                     }
                 }));
             }
@@ -303,12 +313,25 @@ fn tab_label(tab: Tab) -> fn() -> SharedString {
     }
 }
 
-/// The computers of the chosen tab that the search matches.
+/// The computers of the chosen tab that the search matches, in the chosen
+/// order.
 fn listed(state: State, store: Store) -> Vec<Computer> {
     let cfg = store.cfg.get();
-    let tab = state.tab.get();
+    let browse = store.browse;
+    let tab = browse.tab.get();
     let online = store.online.get();
-    matching(known(&cfg, tab), &state.query.get())
+    let mut entries = match tab {
+        Tab::Recent | Tab::Favorites => known(&cfg, tab),
+        Tab::Discovered => browse.found.get(),
+        Tab::AddressBook => {
+            let (picked, untagged) = (browse.picked.get(), browse.untagged.get());
+            let mut entries = from_book(&cfg, &store.shown_book().1);
+            entries.retain(|(_, p)| tag_match(&p.tags, &picked, untagged, cfg.tag_and));
+            entries
+        }
+    };
+    browse.sort.get().apply(&mut entries);
+    matching(entries, &state.query.get())
         .into_iter()
         .map(|(id, peer)| Computer { online: online.contains(&id), id, peer })
         .collect()
@@ -321,8 +344,10 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl Int
         .filter(|t| !t.hidden(&store.cfg.get_untracked()))
         .map(|t| (t, tab_label(t)))
         .collect();
-    let views: Vec<(bool, fn() -> SharedString)> =
-        vec![(true, || t!("home.orbit").into()), (false, || t!("home.list.list").into())];
+    let views: Vec<(bool, fn() -> SharedString, Icon)> = vec![
+        (true, || t!("home.orbit").into(), Icon::Orbit),
+        (false, || t!("home.list.list").into(), Icon::List),
+    ];
     let views = stored(views);
     let bar = view()
         .relative()
@@ -331,7 +356,23 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl Int
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(ui::segmented(tabs, move || state.tab.get(), move |t| state.tab.set(t)))
+        .child(ui::segmented(tabs, move || store.browse.tab.get(), move |t| {
+            store.browse.tab.set(t);
+            if t == Tab::Discovered {
+                browse::scan(store);
+            }
+        }));
+    // The search and the buttons beside it move onto a second line together.
+    let tools = view()
+        .relative()
+        .pointer_events(PointerEvents::BoxNone)
+        .flex_row()
+        // Its own width decides where the line breaks, so it never lies over
+        // the tabs.
+        .flex_grow(1.0)
+        .items_center()
+        .justify_end()
+        .gap_2()
         .child(
             ui::text_box(state.query)
                 .placeholder(t!("home.list.search"))
@@ -343,7 +384,21 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl Int
                 .basis(px(120.0))
                 .max_w(px(260.0)),
         )
-        .child(when(move || can_orbit.get(), move || ui::segmented(views.get(), move || orbit.get(), move |o| store.orbit.set(o))));
+        .child(browse_view::list_tools(store))
+        .child(when(
+            move || can_orbit.get(),
+            move || {
+                // In pictures where the words would push the bar onto two lines.
+                dynamic(move || {
+                    let (on, pick) = (move || orbit.get(), move |o| store.orbit.set(o));
+                    if ui::compact() {
+                        ui::segmented_icons(views.get(), on, pick)
+                    } else {
+                        ui::segmented(views.get().into_iter().map(|(v, words, _)| (v, words)).collect(), on, pick)
+                    }
+                })
+            },
+        ));
     view()
         .flex_1()
         .relative()
@@ -354,7 +409,11 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl Int
         // Empty room lets the pointer through to the plate behind.
         .pointer_events(PointerEvents::BoxNone)
         .child(when(move || orbit.get() && super::shell::narrow(), move || plate(state)))
-        .child(bar)
+        .child(bar.child(tools))
+        .child(when(
+            move || store.browse.tab.get() == Tab::AddressBook,
+            move || browse_view::book_bar(store),
+        ))
         .child(when(
             move || !orbit.get(),
             move || {
@@ -417,10 +476,21 @@ fn peer_list(state: State) -> impl IntoElement {
                 .child(when(
                     move || computers.with(|c| c.is_empty()),
                     move || {
-                        ui::note(move || match state.tab.get() {
+                        ui::note(move || match store.browse.tab.get() {
                             Tab::Favorites => t!("home.list.favoritesEmpty"),
+                            Tab::Discovered if store.browse.scanning.get() => t!("home.list.searching"),
                             Tab::Discovered => t!("home.list.noneAnswered", app = app_name()),
-                            Tab::AddressBook => t!("books.empty"),
+                            Tab::AddressBook => {
+                                let (which, _, writable) = store.shown_book();
+                                let narrowed = !store.browse.picked.with(|p| p.is_empty()) || store.browse.untagged.get();
+                                if narrowed {
+                                    t!("home.list.noTagMatch")
+                                } else if which != Which::Local && !writable {
+                                    t!("books.sharedEmpty")
+                                } else {
+                                    t!("books.empty")
+                                }
+                            }
                             Tab::Recent => t!("home.list.recentEmpty"),
                         })
                         .p_4()
@@ -447,8 +517,11 @@ fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
         let id = id.clone();
         move || state.chosen.set(Some(id.clone()))
     };
-    nsh_base::button()
+    let store = store();
+    let menu_id = id.clone();
+    let button = nsh_base::button()
         .on_press(pick)
+        .cursor_pointer()
         .accessibility_label(move || Some(item.with(|c| c.name()).into()))
         .flex_row()
         .items_center()
@@ -465,14 +538,23 @@ fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .child(text(move || item.with(|c| c.name())).font_weight(FontWeight::SEMIBOLD).truncate())
-                .child(ui::note(move || item.with(|c| {
-                    let os = if c.peer.os.is_empty() { String::new() } else { format!(" · {}", c.peer.os) };
-                    format!("{}{os}", orbitdesk_proto::id::pretty(&c.id))
-                }))
+                .child(ui::note(move || {
+                    let hide_user = store.cfg.get().flag("hide-username-on-card");
+                    item.with(|c| {
+                        let mut words = orbitdesk_proto::id::pretty(&c.id);
+                        for more in [c.who(hide_user), c.peer.os.clone()] {
+                            if !more.is_empty() {
+                                words = format!("{words} · {more}");
+                            }
+                        }
+                        words
+                    })
+                })
                 .tabular_nums()
                 .truncate()),
         )
-        .child(ui::dot(move || item.with(|c| c.online)))
+        .child(ui::dot(move || item.with(|c| c.online)));
+    ui::context(button, move || browse::peer_menu(store, menu_id.clone()))
 }
 
 /// The card of the computer picked from the list.
@@ -491,9 +573,20 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
             let online = move || card.with(|c| c.as_ref().is_some_and(|c| c.online));
             let open = move |kind| {
                 if let Some(id) = current.get_untracked() {
-                    connect(store, &id, kind);
+                    if let Some(id) = dialable(store, &id) {
+                        let password = browse::book_password(store, &id);
+                        super::session::open(store, id, password, kind);
+                    }
                 }
             };
+            let who = move || {
+                let hide_user = store.cfg.get().flag("hide-username-on-card");
+                card.with(|c| c.as_ref().map(|c| c.who(hide_user)).unwrap_or_default())
+            };
+            let menu = ui::menu(
+                ui::icon_button(Look::Quiet, Icon::More, || t!("home.moreWays"), || {}).test_id("card-more"),
+                move || current.get_untracked().map(|id| browse::peer_menu(store, id)).unwrap_or_default(),
+            );
             ui::panel()
                 .w(card_width())
                 .flex_none()
@@ -508,7 +601,11 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(ui::subtitle(name))
-                                .child(ui::note(move || orbitdesk_proto::id::pretty(&id())).tabular_nums()),
+                                .child(ui::note(move || orbitdesk_proto::id::pretty(&id())).tabular_nums())
+                                .child(when(
+                                    move || !who().is_empty(),
+                                    move || ui::note(who).truncate(),
+                                )),
                         )
                         .child(
                             ui::icon_button(
@@ -524,7 +621,8 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
                                 },
                             )
                             .style_when(favorite, |s| s.text_color(move || theme().primary)),
-                        ),
+                        )
+                        .child(menu),
                 )
                 .child(
                     view()
