@@ -66,8 +66,8 @@ pub const APP_CODE: &str = "135790";
 /// The password that goes with the name "someone".
 pub const PASSWORD: &str = "headless-only";
 
-/// A server that only signs in: what the sign-in screen asks of one. Returns
-/// its address.
+/// A server that signs in and changes IDs: what the screens ask of one in
+/// these tests. Returns its address.
 pub fn sign_in_server() -> String {
     let listener = RUNTIME.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
@@ -111,6 +111,7 @@ async fn answer(tcp: tokio::net::TcpStream) {
                 };
                 FromServer::LoginResult { req, result }
             }
+            ToServer::ChangeId { new_id } => FromServer::IdChanged { id: new_id },
             _ => continue,
         };
         let Ok(bytes) = orbitdesk_proto::encode(&reply) else { break };

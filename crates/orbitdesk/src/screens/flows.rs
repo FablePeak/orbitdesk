@@ -93,13 +93,21 @@ fn a_computer_is_renamed_from_its_menu() {
 
 #[test]
 fn the_id_is_changed_in_a_dialog() {
-    let mut app = start(core(NOWHERE, |_| {}));
+    let mut app = start(core(&sign_in_server(), |_| {}));
     app.press("label:ID").unwrap();
     app.press("role:menu >> text:Change ID").unwrap();
     // Asked right there, over Home.
     app.wait_for("new-id").unwrap();
     app.press_key("Escape").unwrap();
     app.wait_for_gone("new-id", GONE).unwrap();
+    app.press("label:ID").unwrap();
+    app.press("role:menu >> text:Change ID").unwrap();
+    app.wait_for("new-id").unwrap();
+    app.press_key("ctrl+a").unwrap();
+    app.type_text("new-id", "labdesk1").unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for_gone("new-id", GONE).unwrap();
+    app.wait_for("text:labdesk1").unwrap();
 }
 
 #[test]
