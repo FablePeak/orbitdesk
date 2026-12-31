@@ -4,9 +4,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::testing::{
-    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, sign_in_server, sign_in_server_telling, start,
+    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling,
+    start,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
+use crate::controller::{Event, Handle};
 use crate::core::{Ask, Call, CoreRef, Link, SIGN_IN_REFUSED};
 use nsh_core::prelude::px;
 use nsh_testing::Headless;
@@ -879,4 +881,136 @@ fn a_refused_caller_is_left_to_hang_up() {
         // And is done once they have hung up.
         tokio::time::timeout(Duration::from_secs(3), serving).await.expect("still waiting").unwrap();
     });
+}
+
+/// Serves every call to `host` on this computer alone. Returns where to call,
+/// and what hears each time the host is done with one.
+fn serving(host: &CoreRef) -> (String, std::sync::mpsc::Receiver<()>) {
+    let listener = host.rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let (done, finished) = std::sync::mpsc::channel();
+    let serving = host.clone();
+    host.rt.spawn(async move {
+        let (to_server, _heard) = unbounded_channel();
+        while let Ok((tcp, peer)) = listener.accept().await {
+            let (host, to_server, done) = (serving.clone(), to_server.clone(), done.clone());
+            tokio::spawn(async move {
+                crate::host::run_direct(host, to_server, tcp, peer).await;
+                let _ = done.send(());
+            });
+        }
+    });
+    (address, finished)
+}
+
+/// What prints 100042, which isn't in what is typed.
+const SUM: &str = if cfg!(windows) { "echo 100^042" } else { "echo 100\"\"042" };
+
+/// Calls `host` for a terminal, as the engine does: nothing in it answers what
+/// a terminal asks.
+fn call_for_terminal(host: &CoreRef, address: &str) -> Handle {
+    let password = host.state.lock().unwrap().otp.clone();
+    let caller = core(NOWHERE, |_| {});
+    let handle = crate::controller::start(caller, address.to_string(), password, SessionKind::Terminal, false, || {});
+    heard_from(&handle, |e| matches!(e, Event::Connected { .. }).then_some(()));
+    handle.to_host.send(Msg::TermSize { cols: 80, rows: 24 }).unwrap();
+    handle
+}
+
+/// What `wanted` finds in a session's events, if it comes in time.
+fn heard_from<T>(handle: &Handle, mut wanted: impl FnMut(Event) -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let event = handle.events.recv_timeout(end.saturating_duration_since(Instant::now()));
+        match event.expect("the session went quiet") {
+            Event::Closed(why) => panic!("closed: {why}"),
+            event => {
+                if let Some(found) = wanted(event) {
+                    return found;
+                }
+            }
+        }
+    }
+}
+
+/// Whoever opens a terminal may never say where its cursor is, and may leave at
+/// once: the host is done with them and serves the next one.
+#[test]
+fn a_terminal_nobody_answers_leaves_the_host_serving() {
+    let host = host_apart();
+    let (address, done) = serving(&host);
+    let first = call_for_terminal(&host, &address);
+    // The shell is there.
+    heard_from(&first, |e| matches!(e, Event::Term(_)).then_some(()));
+    drop(first);
+    done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with them");
+
+    let next = call_for_terminal(&host, &address);
+    next.to_host.send(Msg::TermData(format!("{SUM}\rexit\r").into_bytes())).unwrap();
+    let mut printed = Vec::new();
+    let code = heard_from(&next, |e| match e {
+        Event::Term(data) => {
+            printed.extend(data);
+            None
+        }
+        Event::TermExit { code, .. } => Some(code),
+        _ => None,
+    });
+    let printed = String::from_utf8_lossy(&printed);
+    assert!(printed.contains("100042"), "{printed:?}");
+    assert!(!printed.contains("\x1b[6n"), "asked where its cursor is");
+    assert_eq!(code, Some(0));
+}
+
+/// `orbitdesk connect` to `host`, with its password.
+fn command_line(host: &CoreRef, args: &[&str]) -> anyhow::Result<()> {
+    let mut args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    args.extend(["--password".to_string(), host.state.lock().unwrap().otp.clone()]);
+    let caller = core(&sign_in_server(), |_| {});
+    let rt = caller.rt.clone();
+    rt.block_on(crate::headless_connect(caller, &args))
+}
+
+#[test]
+fn the_command_line_runs_a_terminal_to_its_end() {
+    let host = host_apart();
+    let (address, done) = serving(&host);
+    command_line(&host, &[&address, "--terminal", SUM]).unwrap();
+    done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with it");
+}
+
+/// The app's own terminal, from the Home page to the shell's prompt and back.
+#[test]
+fn the_app_s_terminal_reaches_the_shell() {
+    let host = host_apart();
+    let (address, _done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let mut app = start(core(NOWHERE, |_| {}));
+    app.type_text("remote-id", &address).unwrap();
+    app.press("label:More ways to connect >> nth=0").unwrap();
+    app.press("role:menu >> text:Terminal").unwrap();
+    app.wait_for("secret").unwrap();
+    app.type_text("secret", &password).unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for_gone("secret", GONE).unwrap();
+    app.wait_for("terminal").unwrap();
+    // Waits until this many lines of the terminal are prompts. The driver types
+    // no text into a view of its own, so Enter is what goes to the shell here.
+    let prompts = |app: &mut Headless, wanted: usize| {
+        let prompt = if cfg!(windows) { '>' } else { '$' };
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            app.settle();
+            let texts = app.screen().texts().join("\n");
+            if texts.lines().filter(|line| line.trim_end().ends_with(prompt)).count() >= wanted {
+                return;
+            }
+            assert!(Instant::now() < end, "never {wanted} prompts:\n{texts}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // The shell has started, and hears what is pressed.
+    prompts(&mut app, 1);
+    app.press_key("Enter").unwrap();
+    prompts(&mut app, 2);
 }

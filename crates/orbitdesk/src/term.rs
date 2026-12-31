@@ -2,11 +2,11 @@
 //! (host side), and the screen it draws (controller side).
 
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{bail, Context as _, Result};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use tokio::sync::mpsc;
 
@@ -18,10 +18,46 @@ pub enum Ev {
     Exit(Option<i32>),
 }
 
+/// A Windows pseudo-console as portable-pty opens it first asks where the
+/// cursor is, and starts nothing until told.
+const WHERE_IS_CURSOR: &[u8] = b"\x1b[6n";
+/// The answer for a new screen: the top left.
+const CURSOR_HOME: &[u8] = b"\x1b[1;1R";
+
+/// This many terminals still closing and no more are opened: each holds a
+/// thread, and ones that never finish would pile up without end.
+const CLOSING_MOST: usize = 16;
+
+/// Closing a pseudo-console waits for Windows' console host, which may never
+/// finish: each is closed on a thread of its own, never on the caller's.
+struct Closing(AtomicUsize);
+
+static CLOSING: Closing = Closing(AtomicUsize::new(0));
+
+impl Closing {
+    fn close(&'static self, ends: impl Send + 'static) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            drop(ends);
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    fn full(&self) -> bool {
+        self.0.load(Ordering::SeqCst) >= CLOSING_MOST
+    }
+}
+
+/// This side's ends of a pseudo-terminal, closed in this order: the keys first.
+struct Ends {
+    writer: Box<dyn Write + Send>,
+    master: Box<dyn MasterPty + Send>,
+}
+
 /// A shell running in a pseudo-terminal. Dropping it ends the shell.
 pub struct Shell {
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// There until the drop takes them.
+    ends: Option<Ends>,
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
@@ -33,7 +69,17 @@ impl Shell {
     /// Start the person's usual shell ($SHELL, or cmd on Windows) in their
     /// home folder, `cols` wide and `rows` high.
     pub fn spawn(cols: u16, rows: u16, tx: mpsc::Sender<Ev>) -> Result<Shell> {
+        if CLOSING.full() {
+            bail!("too many terminals here are still closing");
+        }
         let pty = native_pty_system().openpty(size(cols, rows)).context("can't open a terminal")?;
+        let mut reader = pty.master.try_clone_reader().context("can't read the terminal")?;
+        let mut writer = pty.master.take_writer().context("can't write to the terminal")?;
+        // Whoever is at the other end may never say where the cursor is, so it
+        // is said here, ahead of anything they type.
+        if cfg!(windows) {
+            writer.write_all(CURSOR_HOME).and_then(|()| writer.flush()).context("can't write to the terminal")?;
+        }
         let mut cmd = CommandBuilder::new_default_prog();
         cmd.env("TERM", "xterm-256color");
         if let Some(home) = dirs::home_dir() {
@@ -42,19 +88,33 @@ impl Shell {
         let mut child = pty.slave.spawn_command(cmd).context("can't start the shell")?;
         drop(pty.slave);
         let killer = child.clone_killer();
-        let mut reader = pty.master.try_clone_reader().context("can't read the terminal")?;
-        let writer = pty.master.take_writer().context("can't write to the terminal")?;
         let done = Arc::new(AtomicBool::new(false));
         {
             let (tx, done) = (tx.clone(), done.clone());
             std::thread::spawn(move || {
                 let mut buf = vec![0u8; 16 * 1024];
+                // Windows' question is kept from the other end: an answer from
+                // there would reach the shell as a key press.
+                let mut asked = !cfg!(windows);
+                let mut unheard = false;
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
-                            if tx.blocking_send(Ev::Data(buf[..n].to_vec())).is_err() {
-                                break;
+                            let mut data = buf[..n].to_vec();
+                            if !asked {
+                                if let Some(at) = data.windows(WHERE_IS_CURSOR.len()).position(|w| w == WHERE_IS_CURSOR) {
+                                    data.drain(at..at + WHERE_IS_CURSOR.len());
+                                    asked = true;
+                                }
+                            }
+                            if !unheard && !data.is_empty() && tx.blocking_send(Ev::Data(data)).is_err() {
+                                // Closing a Windows pseudo-console waits until
+                                // the rest of what it has to say is read.
+                                if !cfg!(windows) {
+                                    break;
+                                }
+                                unheard = true;
                             }
                         }
                     }
@@ -73,24 +133,32 @@ impl Shell {
             }
             let _ = tx.blocking_send(Ev::Exit(code));
         });
-        Ok(Shell { master: pty.master, writer, killer })
+        Ok(Shell { ends: Some(Ends { writer, master: pty.master }), killer })
     }
 
     /// Keys typed over there.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        self.writer.write_all(bytes)?;
-        self.writer.flush()?;
+        let Some(ends) = &mut self.ends else { return Ok(()) };
+        ends.writer.write_all(bytes)?;
+        ends.writer.flush()?;
         Ok(())
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
-        let _ = self.master.resize(size(cols, rows));
+        if let Some(ends) = &self.ends {
+            let _ = ends.master.resize(size(cols, rows));
+        }
     }
 }
 
 impl Drop for Shell {
     fn drop(&mut self) {
         let _ = self.killer.kill();
+        // Dropped on a worker of the engine as often as not, which has others
+        // to serve.
+        if let Some(ends) = self.ends.take() {
+            CLOSING.close(ends);
+        }
     }
 }
 
@@ -154,6 +222,7 @@ pub fn key_bytes(key: &str, ctrl: bool, alt: bool, shift: bool, app_cursor: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn keys_become_terminal_bytes() {
@@ -163,6 +232,76 @@ mod tests {
         assert_eq!(key_bytes("b", false, true, false, false), None);
         assert_eq!(key_bytes("enter", false, true, false, false), Some(vec![0x1b, b'\r']));
         assert_eq!(key_bytes("delete", false, false, false, false), Some(b"\x1b[3~".to_vec()));
+    }
+
+    /// Stands for a pseudo-console that doesn't finish closing until let go,
+    /// or for ten seconds.
+    struct Stuck(std::sync::mpsc::Receiver<()>);
+
+    impl Write for Stuck {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Drop for Stuck {
+        fn drop(&mut self) {
+            let _ = self.0.recv_timeout(Duration::from_secs(10));
+        }
+    }
+
+    #[test]
+    fn dropping_a_shell_does_not_wait_for_it_to_close() {
+        let (tx, _rx) = mpsc::channel(64);
+        let mut shell = Shell::spawn(80, 24, tx).unwrap();
+        let (release, held) = std::sync::mpsc::channel();
+        let keys = std::mem::replace(&mut shell.ends.as_mut().unwrap().writer, Box::new(Stuck(held)));
+        let at = Instant::now();
+        drop(shell);
+        assert!(at.elapsed() < Duration::from_secs(5), "waited for it to close");
+        drop(release);
+        drop(keys);
+    }
+
+    #[test]
+    fn terminals_that_never_close_stop_more_being_opened() {
+        let closing: &'static Closing = Box::leak(Box::new(Closing(AtomicUsize::new(0))));
+        let held: Vec<_> = (0..CLOSING_MOST)
+            .map(|_| {
+                assert!(!closing.full());
+                let (release, held) = std::sync::mpsc::channel();
+                closing.close(Stuck(held));
+                release
+            })
+            .collect();
+        assert!(closing.full());
+        drop(held);
+        let end = Instant::now() + Duration::from_secs(5);
+        while closing.full() {
+            assert!(Instant::now() < end, "never finished");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A visitor who leaves while the shell is printing: closing waits for the
+    /// rest to be read, and it still is.
+    #[cfg(windows)]
+    #[test]
+    fn a_shell_left_while_printing_still_closes() {
+        let (tx, rx) = mpsc::channel(1);
+        let mut shell = Shell::spawn(80, 24, tx).unwrap();
+        shell.write(b"for /l %i in (1,1,100000) do @echo %i\r").unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        drop(rx);
+        drop(shell);
+        let end = Instant::now() + Duration::from_secs(20);
+        while CLOSING.0.load(Ordering::SeqCst) > 0 {
+            assert!(Instant::now() < end, "never closed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[cfg(unix)]

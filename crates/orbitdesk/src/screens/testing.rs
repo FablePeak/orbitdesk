@@ -26,6 +26,17 @@ pub const NOWHERE: &str = "ws://127.0.0.1:9";
 /// An engine that shares nothing and speaks English, with one computer it has
 /// been to; `set` changes its settings before it starts.
 pub fn core(server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
+    core_on(RUNTIME.handle().clone(), server, set)
+}
+
+/// A host on a runtime of its own, never shut down: a worker of it that never
+/// comes back fails the test at hand and stops no other.
+pub fn host_apart() -> CoreRef {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    core_on(Box::leak(Box::new(rt)).handle().clone(), NOWHERE, |_| {})
+}
+
+fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
     let mut cfg: Config = serde_json::from_value(serde_json::json!({
         "server": server, "uuid": "u", "secret": "s",
         "keypair": orbitdesk_proto::crypto::KeyPair::generate(), "salt": [1, 2]
@@ -36,7 +47,7 @@ pub fn core(server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
     cfg.recent = vec!["987654321".into()];
     cfg.peers.insert("987654321".into(), Peer { alias: "Office PC".into(), ..Default::default() });
     set(&mut cfg);
-    let core = Core::start_as(cfg, RUNTIME.handle().clone(), false);
+    let core = Core::start_as(cfg, rt, false);
     // As the command line has it: the app asks GitHub for nothing.
     core.ui.store(false, Ordering::Relaxed);
     core
