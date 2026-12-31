@@ -266,6 +266,7 @@ const SAID: &[(&str, &str)] = &[
     ("Your account couldn't be made in Orbitdesk. Ask your admin.", "error.signin.noAccount"),
     ("this device isn't registered with the server yet", "error.signin.deviceUnknown"),
     ("This sign-in has ended. Start again.", "error.signin.ssoEnded"),
+    (crate::core::SIGN_IN_REFUSED, "settings.lockedWhileControlled"),
     ("The sign-in didn't work", "error.signin.ssoFailed"),
     ("Too many codes were sent. Wait a few minutes and try again.", "error.signin.tooManyCodes"),
     ("The email couldn't be sent. Try again later, or ask your admin.", "error.signin.notSent"),

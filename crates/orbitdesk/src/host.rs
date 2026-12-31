@@ -421,7 +421,7 @@ async fn serve(
     let live = std::sync::Arc::new(std::sync::Mutex::new(perms));
     {
         let mut st = core.state.lock().unwrap();
-        st.incoming.push(crate::core::Incoming {
+        st.admit(crate::core::Incoming {
             session: session.to_string(),
             who: who.clone(),
             user: controller.user.clone(),

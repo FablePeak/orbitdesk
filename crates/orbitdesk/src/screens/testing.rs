@@ -8,8 +8,9 @@ use futures_util::{SinkExt, StreamExt};
 use nsh_core::platform::Os;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
-use orbitdesk_proto::msg::{Permissions, SessionKind};
+use orbitdesk_proto::msg::{Msg, Permissions, SessionKind};
 use orbitdesk_proto::rendezvous::{EmailOffer, FromServer, LoginResult, ToServer};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::config::{Config, Peer};
@@ -43,11 +44,11 @@ pub fn core(server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
 
 /// Someone is controlling this computer, with leave to change its settings or
 /// without. The screens hear of it once the engine says so (`core.changed()`).
-pub fn controlled(core: &CoreRef, remote_config: bool) {
+/// What is returned hears what is said to them.
+pub fn controlled(core: &CoreRef, remote_config: bool) -> UnboundedReceiver<Msg> {
     let perms = Permissions { remote_config, ..Permissions::ALL };
-    // Nobody reads the other end: what is said to them goes nowhere.
-    let (to_peer, _) = tokio::sync::mpsc::unbounded_channel();
-    core.state.lock().unwrap().incoming.push(Incoming {
+    let (to_peer, said) = unbounded_channel();
+    core.state.lock().unwrap().admit(Incoming {
         session: "test".into(),
         who: "Visitor (123 456 789)".into(),
         user: None,
@@ -64,6 +65,7 @@ pub fn controlled(core: &CoreRef, remote_config: bool) {
         host_recording: false,
         call: Call::None,
     });
+    said
 }
 
 /// `root` on a desktop, where it has windows, at the size the design is for.
@@ -96,23 +98,43 @@ pub const PASSWORD: &str = "headless-only";
 /// A server that signs in and changes IDs: what the screens ask of one in
 /// these tests. Returns its address.
 pub fn sign_in_server() -> String {
+    sign_in_server_telling(unbounded_channel().0)
+}
+
+/// The same, passing on to `heard` what it is asked.
+pub fn sign_in_server_telling(heard: UnboundedSender<ToServer>) -> String {
     let listener = RUNTIME.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     RUNTIME.spawn(async move {
         while let Ok((tcp, _)) = listener.accept().await {
-            tokio::spawn(answer(tcp));
+            tokio::spawn(answer(tcp, heard.clone()));
         }
     });
     url
 }
 
-async fn answer(tcp: tokio::net::TcpStream) {
+async fn answer(tcp: tokio::net::TcpStream, heard: UnboundedSender<ToServer>) {
     let Ok(mut socket) = tokio_tungstenite::accept_async(tcp).await else { return };
     while let Some(Ok(message)) = socket.next().await {
         let Message::Binary(bytes) = message else { continue };
         let Ok(asked) = orbitdesk_proto::decode::<ToServer>(&bytes) else { continue };
+        if let Ok(copy) = orbitdesk_proto::decode::<ToServer>(&bytes) {
+            let _ = heard.send(copy);
+        }
         let reply = match asked {
-            ToServer::Hello { .. } => FromServer::HelloOk { account: None },
+            // Signed in already, if it shows the token.
+            ToServer::Hello { account_token, .. } => {
+                FromServer::HelloOk { account: account_token.map(|_| "someone".into()) }
+            }
+            ToServer::SetAccount { .. } => FromServer::Account { account: None },
+            // A browser sign-in nobody has finished.
+            ToServer::SsoPoll { req, .. } => FromServer::SsoPolled { req, result: None },
+            // Someone whose password takes a while to check.
+            ToServer::Login { req, username, .. } if username == "slow" => {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                let result = LoginResult::Ok { token: "t".into(), account: "slow".into() };
+                FromServer::LoginResult { req, result }
+            }
             ToServer::SsoProviders { req } => FromServer::SsoProviders { req, providers: Vec::new() },
             ToServer::SignInOptions { req } => {
                 FromServer::SignInOptions { req, email: Some(EmailOffer { create: true, open: true }) }

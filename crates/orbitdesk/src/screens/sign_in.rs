@@ -75,8 +75,40 @@ struct Flow {
 }
 
 pub fn sign_in() -> View {
+    let store = store();
+    let drawable = scene::available();
+    view()
+        .flex_1()
+        .relative()
+        .overflow_hidden()
+        // The plate behind, a veil over it, and the card in the middle.
+        .child(when(move || drawable && store.cfg.get().scene != SceneMode::Off, move || plate(store)))
+        .child(view().absolute().inset_0().bg(ui::theme::veil))
+        // As in Settings, not a cover: while this computer's settings are
+        // locked there is nothing of the page to reach, and whatever was typed
+        // or waiting goes with it.
+        .child(dynamic(move || {
+            if store.shut.get() { locked().into_element() } else { untracked(|| page(store).into_element()) }
+        }))
+}
+
+/// In place of the page while someone controls this computer without leave to
+/// change its settings: signing in or out would change them.
+fn locked() -> View {
+    view().absolute().inset_0().items_center().justify_center().p_6().child(
+        ui::panel().w(px(400.0)).max_w(relative(1.0)).items_center().child(
+            text(|| t!("settings.lockedWhileControlled"))
+                .max_w(px(360.0))
+                .font_weight(FontWeight::MEDIUM)
+                .test_id("sign-in-locked"),
+        ),
+    )
+}
+
+/// The card, or the account once signed in.
+fn page(store: Store) -> impl IntoElement {
     let flow = Flow {
-        store: store(),
+        store,
         jobs: Jobs::new(),
         toasts: toasts(),
         step: signal(Step::Email),
@@ -107,28 +139,18 @@ pub fn sign_in() -> View {
             wait.update(|w| *w -= 1);
         }
     });
-    let drawable = scene::available();
-    view()
-        .flex_1()
-        .relative()
-        .overflow_hidden()
-        // The plate behind, a veil over it, and the card in the middle.
-        .child(when(move || drawable && flow.store.cfg.get().scene != SceneMode::Off, move || plate(flow.store)))
-        .child(view().absolute().inset_0().bg(ui::theme::veil))
-        .child(
-            scroll().absolute().inset_0().child(
-                view()
-                    .w_full()
-                    // As tall as the room, so a card shorter than it sits in the middle.
-                    .flex_grow(1.0)
-                    .justify_center()
-                    .items_center()
-                    .p_6()
-                    .on_mouse_up(move |_: &MouseEvent| flow.pressed.update(|n| *n += 1))
-                    .child(when(move || flow.store.account.get().is_some(), move || account(flow)))
-                    .child(when(move || flow.store.account.get().is_none(), move || card(flow))),
-            ),
-        )
+    scroll().absolute().inset_0().child(
+        view()
+            .w_full()
+            // As tall as the room, so a card shorter than it sits in the middle.
+            .flex_grow(1.0)
+            .justify_center()
+            .items_center()
+            .p_6()
+            .on_mouse_up(move |_: &MouseEvent| flow.pressed.update(|n| *n += 1))
+            .child(when(move || flow.store.account.get().is_some(), move || account(flow)))
+            .child(when(move || flow.store.account.get().is_none(), move || card(flow))),
+    )
 }
 
 /// The computers this one knows, standing behind the card.
@@ -192,7 +214,7 @@ impl Flow {
     /// the one typed, then the authenticator's when it is needed.
     fn by_email(self, resend: bool) {
         let step = self.step.get_untracked();
-        if self.busy.get_untracked() || (resend && self.wait.get_untracked() > 0) {
+        if self.busy.get_untracked() || (resend && self.wait.get_untracked() > 0) || !self.store.may_change() {
             return;
         }
         let email = self.email.get_untracked().trim().to_string();
@@ -243,7 +265,7 @@ impl Flow {
     }
 
     fn by_password(self) {
-        if self.busy.get_untracked() {
+        if self.busy.get_untracked() || !self.store.may_change() {
             return;
         }
         let user = self.user.get_untracked().trim().to_string();
@@ -272,7 +294,7 @@ impl Flow {
     /// "Sign in with …": the server starts a browser sign-in for this
     /// computer; open it and wait.
     fn by_browser(self, provider: String) {
-        if self.busy.get_untracked() {
+        if self.busy.get_untracked() || !self.store.may_change() {
             return;
         }
         let core = self.store.core();
@@ -287,6 +309,10 @@ impl Flow {
                 Some(Err(e)) => return self.fail(format!("{e:#}")),
                 None => return self.fail(t!("signin.failed")),
             };
+            // Someone may have taken control while the server answered.
+            if !self.store.may_change() {
+                return;
+            }
             if let Err(e) = crate::sso::open_browser(&begin.url) {
                 self.toasts.say(t!("signin.openYourself", error = format!("{e:#}")));
             }
@@ -736,6 +762,9 @@ fn account(flow: Flow) -> impl IntoElement {
         .child(when(managed, move || ui::note(|| t!("settings.account.managed"))))
         .child(
             ui::button(Look::Soft, || t!("settings.account.logOut"), move || {
+                if !store.may_change() {
+                    return;
+                }
                 let core = store.core();
                 let engine = core.clone();
                 flow.jobs.run(&core, async move { engine.logout().await }, move |r| {

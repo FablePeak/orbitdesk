@@ -85,6 +85,30 @@ impl Incoming {
     pub fn disconnect(&self) {
         self.cancel.notify_one();
     }
+
+    /// Someone in control of this computer without leave to change its
+    /// settings.
+    pub fn locks_settings(&self) -> bool {
+        self.kind == SessionKind::Control && !self.perms.lock().unwrap().remote_config
+    }
+}
+
+/// Why a sign-in was not kept.
+pub const SIGN_IN_REFUSED: &str = "this computer was being controlled, so it wasn't signed in";
+
+impl State {
+    /// Lists a session that was let in.
+    pub fn admit(&mut self, session: Incoming) {
+        if session.locks_settings() {
+            self.shut_visits += 1;
+        }
+        self.incoming.push(session);
+    }
+
+    /// Someone controls this computer without leave to change its settings.
+    pub fn shut_by_peer(&self) -> bool {
+        self.incoming.iter().any(Incoming::locks_settings)
+    }
 }
 
 impl Core {
@@ -148,6 +172,9 @@ pub struct State {
     pub id: Option<String>,
     pub otp: String,
     pub incoming: Vec<Incoming>,
+    /// Goes up with each session let in that locks the settings, so a sign-in
+    /// can tell that one came and went while it waited.
+    pub shut_visits: u64,
     /// Accept prompts waiting for the person here.
     pub asks: Vec<Ask>,
     /// Failed password attempts in the current minute (brute-force guard).
@@ -232,6 +259,7 @@ impl Core {
                 otp: otp(&cfg),
                 cfg,
                 incoming: Vec::new(),
+                shut_visits: 0,
                 asks: Vec::new(),
                 failures: Vec::new(),
                 books: Default::default(),
@@ -465,6 +493,9 @@ impl Core {
     }
 
     async fn login_call(self: &Arc<Self>, make: impl FnOnce(u32) -> ToServer) -> Result<LoginResult> {
+        let Some(mark) = self.sign_in_mark() else {
+            return Ok(LoginResult::Failed(SIGN_IN_REFUSED.into()));
+        };
         let req = self.next_req.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.logins.lock().unwrap().insert(req, tx);
@@ -483,21 +514,40 @@ impl Core {
                 return Err(anyhow!("the server did not answer"));
             }
         };
-        self.logged_in(&r);
-        Ok(r)
+        Ok(self.logged_in(r, mark))
     }
 
-    /// Keep a new login's token (password or single sign-on).
-    pub(crate) fn logged_in(self: &Arc<Self>, r: &LoginResult) {
-        if let LoginResult::Ok { token, account } = r {
-            info!("logged in as {account}");
-            self.state.lock().unwrap().account = Some(account.clone());
-            self.update_cfg(|c| {
-                c.account_token = Some(token.clone());
-                c.account = Some(account.clone());
-            });
-            self.refresh_books();
+    /// `None` while someone controls this computer without leave to change its
+    /// settings: it can't be signed in then. Else a mark to hand to
+    /// [`Self::logged_in`] with the answer.
+    pub(crate) fn sign_in_mark(&self) -> Option<u64> {
+        let st = self.state.lock().unwrap();
+        (!st.shut_by_peer()).then_some(st.shut_visits)
+    }
+
+    /// Keep a new login's token (password or single sign-on), unless such a
+    /// visitor has come since `mark` was taken, gone again or not. The server
+    /// bound this computer to the account when it answered, so it is told to
+    /// forget that.
+    pub(crate) fn logged_in(self: &Arc<Self>, r: LoginResult, mark: u64) -> LoginResult {
+        let LoginResult::Ok { token, account } = &r else { return r };
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.shut_by_peer() || st.shut_visits != mark {
+                drop(st);
+                warn!("not signed in as {account}: {SIGN_IN_REFUSED}");
+                self.send(ToServer::SetAccount { account_token: None });
+                return LoginResult::Failed(SIGN_IN_REFUSED.into());
+            }
+            st.account = Some(account.clone());
         }
+        info!("logged in as {account}");
+        self.update_cfg(|c| {
+            c.account_token = Some(token.clone());
+            c.account = Some(account.clone());
+        });
+        self.refresh_books();
+        r
     }
 
     /// Log out: the server revokes the device-login token. The local token is

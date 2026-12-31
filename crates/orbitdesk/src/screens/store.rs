@@ -13,7 +13,7 @@ use super::{Handle, browse::Browse, incoming::Person, job::Jobs, session, sessio
 use crate::{
     books::Which,
     config::Config,
-    core::{CoreRef, Link, State},
+    core::{CoreRef, Link},
     ui::Toasts,
 };
 
@@ -155,7 +155,7 @@ impl Store {
                 s.online.clone(),
                 s.asks.len(),
                 s.incoming.len(),
-                shut_by_peer(&s),
+                s.shut_by_peer(),
                 awaited.is_some_and(|w| s.incoming.iter().any(|i| i.session == w)),
             )
         };
@@ -250,7 +250,7 @@ impl Store {
     /// someone controls it without leave to. Says why when it may not. Asks
     /// the engine, so it is right even before the screens have heard.
     pub fn may_change(&self) -> bool {
-        let shut = shut_by_peer(&self.core().state.lock().unwrap());
+        let shut = self.core().state.lock().unwrap().shut_by_peer();
         if shut {
             self.toasts.say(t!("settings.lockedWhileControlled"));
             // What let them try is out of date.
@@ -295,11 +295,6 @@ impl Store {
             }
         });
     }
-}
-
-/// Someone controls this computer without leave to change its settings.
-fn shut_by_peer(state: &State) -> bool {
-    state.incoming.iter().any(|i| i.kind == SessionKind::Control && !i.perms.lock().unwrap().remote_config)
 }
 
 /// The app's store, provided by the root.

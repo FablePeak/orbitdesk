@@ -1,11 +1,16 @@
 //! What a person does across the screens: popups, dialogs and signing in.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, sign_in_server, start};
+use super::testing::{
+    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, sign_in_server, sign_in_server_telling, start,
+};
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
+use crate::core::{CoreRef, Link, SIGN_IN_REFUSED};
 use nsh_core::prelude::px;
 use nsh_testing::Headless;
+use orbitdesk_proto::rendezvous::{LoginResult, SsoBegin, ToServer};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 #[test]
 fn an_email_and_its_codes_sign_in() {
@@ -587,4 +592,145 @@ fn a_request_goes_when_the_caller_gives_up() {
     asked(1);
     drop(handle);
     asked(0);
+}
+
+/// Signing in would hand this computer to another account: a visitor without
+/// leave to change its settings finds nothing on the page, and what was typed
+/// goes with it.
+#[test]
+fn signing_in_is_locked_while_this_computer_is_controlled() {
+    let (heard, mut asked) = unbounded_channel();
+    let engine = core(&sign_in_server_telling(heard), |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Sign in");
+    app.wait_for("email").unwrap();
+    app.type_text("email", "someone@example.com").unwrap();
+    controlled(&engine, false);
+    engine.changed();
+    app.wait_for("sign-in-locked").unwrap();
+    app.wait_for_gone("email", GONE).unwrap();
+    app.wait_for_gone("send-code", GONE).unwrap();
+    let words = app.screen().layout("sign-in-locked").unwrap().unwrap();
+    assert!(!words.hidden && words.bounds.size.height > px(0.0), "{words:?}");
+    for key in ["Enter", "Tab", "Space", "Enter"] {
+        app.press_key(key).unwrap();
+    }
+    // Nor by going away and coming back.
+    go(&mut app, "Home");
+    go(&mut app, "Sign in");
+    app.wait_for("sign-in-locked").unwrap();
+    assert!(!app.screen().shows("Email address"));
+    while let Ok(sent) = asked.try_recv() {
+        assert!(!matches!(sent, ToServer::EmailSignIn { .. } | ToServer::Login { .. }), "{sent:?}");
+    }
+    // Open again once they have left, and empty.
+    engine.state.lock().unwrap().incoming.clear();
+    engine.changed();
+    app.wait_for("email").unwrap();
+    assert_eq!(app.screen().input_text("email").unwrap(), Some(""));
+}
+
+#[test]
+fn a_sign_in_is_refused_before_the_screen_has_heard_of_the_lock() {
+    let engine = core(&sign_in_server(), |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Sign in");
+    app.wait_for("email").unwrap();
+    app.type_text("email", "someone@example.com").unwrap();
+    // Someone takes control and the screens don't know it yet.
+    controlled(&engine, false);
+    app.press_key("Enter").unwrap();
+    app.settle();
+    // Being refused, they hear.
+    app.wait_for("sign-in-locked").unwrap();
+}
+
+#[test]
+fn logging_out_is_locked_too() {
+    let engine = core(&sign_in_server(), |c| {
+        c.account = Some("someone".into());
+        c.account_token = Some("t".into());
+    });
+    let mut app = start(engine.clone());
+    go(&mut app, "Account");
+    app.wait_for("log-out").unwrap();
+    // Refused before the screen has heard of the visitor.
+    controlled(&engine, false);
+    app.press("log-out").unwrap();
+    app.settle();
+    assert_eq!(engine.state.lock().unwrap().account.as_deref(), Some("someone"));
+    assert!(engine.cfg().account_token.is_some(), "signed out by the visitor");
+    app.wait_for("sign-in-locked").unwrap();
+    app.wait_for_gone("log-out", GONE).unwrap();
+}
+
+/// Waits until the engine has reached its server.
+fn online(engine: &CoreRef) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while engine.state.lock().unwrap().link != Link::Online {
+        assert!(Instant::now() < end, "never online");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The next thing the server is asked that `wanted` takes.
+fn heard(engine: &CoreRef, asked: &mut UnboundedReceiver<ToServer>, wanted: impl Fn(&ToServer) -> bool) {
+    engine.rt.block_on(async {
+        let found = async {
+            while !wanted(&asked.recv().await.expect("the server is gone")) {}
+        };
+        tokio::time::timeout(Duration::from_secs(10), found).await.expect("the server never heard it");
+    });
+}
+
+/// The answer to a sign-in is what writes it: a visitor who came while it was
+/// out stops it, gone again or not.
+#[test]
+fn a_sign_in_a_visitor_came_during_is_not_kept() {
+    let (said, mut asked) = unbounded_channel();
+    let engine = core(&sign_in_server_telling(said), |_| {});
+    online(&engine);
+    let signing = engine.rt.spawn({
+        let engine = engine.clone();
+        async move { engine.login("slow", PASSWORD, None).await.unwrap() }
+    });
+    heard(&engine, &mut asked, |m| matches!(m, ToServer::Login { .. }));
+    controlled(&engine, false);
+    engine.state.lock().unwrap().incoming.clear();
+    let answer = engine.rt.block_on(signing).unwrap();
+    assert!(matches!(&answer, LoginResult::Failed(why) if why == SIGN_IN_REFUSED), "{answer:?}");
+    assert!(engine.state.lock().unwrap().account.is_none());
+    assert!(engine.cfg().account_token.is_none());
+    // The server had bound this computer to the account; it is told to forget.
+    heard(&engine, &mut asked, |m| matches!(m, ToServer::SetAccount { account_token: None }));
+    // While they are here, the password isn't even sent.
+    controlled(&engine, false);
+    let answer = engine.rt.block_on(engine.login("slow", PASSWORD, None)).unwrap();
+    assert!(matches!(&answer, LoginResult::Failed(why) if why == SIGN_IN_REFUSED), "{answer:?}");
+    std::thread::sleep(Duration::from_millis(200));
+    while let Ok(sent) = asked.try_recv() {
+        assert!(!matches!(sent, ToServer::Login { .. }), "the password went out");
+    }
+}
+
+/// A visitor could finish a sign-in in the browser here with their own account,
+/// and leave before the app next asks how it went.
+#[test]
+fn a_browser_sign_in_ends_when_a_visitor_comes() {
+    let engine = core(&sign_in_server(), |_| {});
+    online(&engine);
+    let begin = SsoBegin { url: "https://example.invalid/".into(), code: "1".into(), poll: "p".into(), expires_in: 60 };
+    let waiting = engine.rt.spawn({
+        let engine = engine.clone();
+        async move { engine.sso_wait(&begin, || false).await.unwrap() }
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    controlled(&engine, false);
+    engine.state.lock().unwrap().incoming.clear();
+    let answer = engine
+        .rt
+        .block_on(async { tokio::time::timeout(Duration::from_secs(10), waiting).await })
+        .expect("still waiting for the browser")
+        .unwrap();
+    assert!(matches!(&answer, LoginResult::Failed(why) if why == SIGN_IN_REFUSED), "{answer:?}");
 }

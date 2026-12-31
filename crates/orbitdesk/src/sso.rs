@@ -3,7 +3,7 @@
 //! in the system browser and asks the server how it's going until the
 //! person has signed in there (or gave up).
 
-use crate::core::Core;
+use crate::core::{Core, SIGN_IN_REFUSED};
 use anyhow::{anyhow, Result};
 use std::{
     sync::{atomic::Ordering, Arc},
@@ -78,20 +78,26 @@ impl Core {
     }
 
     /// `None` while the browser sign-in is still going. On success the
-    /// device-login token is kept, like a password login.
-    pub async fn sso_poll(self: &Arc<Self>, poll: &str) -> Result<Option<LoginResult>> {
+    /// device-login token is kept, like a password login. `mark` is
+    /// [`Core::sign_in_mark`]'s from when the waiting began.
+    async fn sso_poll(self: &Arc<Self>, poll: &str, mark: u64) -> Result<Option<LoginResult>> {
+        // Asking is what binds this computer to the account: not for a sign-in
+        // a visitor may have finished in the browser here.
+        if self.sign_in_mark() != Some(mark) {
+            return Ok(Some(LoginResult::Failed(SIGN_IN_REFUSED.into())));
+        }
         let r = match self.sso_call(|req| ToServer::SsoPoll { req, poll: poll.to_string() }).await? {
             FromServer::SsoPolled { result, .. } => result,
             _ => return Err(anyhow!("unexpected answer")),
         };
-        if let Some(r) = &r {
-            self.logged_in(r);
-        }
-        Ok(r)
+        Ok(r.map(|r| self.logged_in(r, mark)))
     }
 
     /// Wait for a browser sign-in to end (or `cancel` to say stop).
     pub async fn sso_wait(self: &Arc<Self>, begin: &SsoBegin, cancel: impl Fn() -> bool) -> Result<LoginResult> {
+        let Some(mark) = self.sign_in_mark() else {
+            return Ok(LoginResult::Failed(SIGN_IN_REFUSED.into()));
+        };
         let until = std::time::Instant::now() + Duration::from_secs(begin.expires_in as u64 + 10);
         loop {
             if cancel() {
@@ -100,7 +106,7 @@ impl Core {
             if std::time::Instant::now() > until {
                 return Ok(LoginResult::Failed("The sign-in took too long. Try again.".into()));
             }
-            match self.sso_poll(&begin.poll).await {
+            match self.sso_poll(&begin.poll, mark).await {
                 Ok(Some(r)) => return Ok(r),
                 Ok(None) => {}
                 // The connection may come back; keep asking until it expires.
