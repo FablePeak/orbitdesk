@@ -240,6 +240,25 @@ struct Incoming {
     progress: Option<Arc<Progress>>,
 }
 
+impl Incoming {
+    /// Deletes the file being written: it isn't whole. It is one this transfer
+    /// made, under a name that was free.
+    fn discard(&mut self) {
+        if let Some((file, path)) = self.file.take() {
+            drop(file);
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// A transfer that stops here (cancelled, failed, the session gone) leaves no
+/// part of a file behind.
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        self.discard();
+    }
+}
+
 pub enum Received {
     /// Still going.
     Progress,
@@ -261,12 +280,7 @@ impl Receiver {
     }
 
     pub fn cancel(&mut self, xfer: u32) {
-        if let Some(mut x) = self.xfers.remove(&xfer) {
-            if let Some((f, p)) = x.file.take() {
-                drop(f);
-                let _ = fs::remove_file(p);
-            }
-        }
+        self.xfers.remove(&xfer);
     }
 
     /// Feed a FileStart, FileChunk, FileEnd or TransferDone message.
@@ -286,7 +300,7 @@ impl Receiver {
                 if let Some((f, p)) = x.file.as_mut() {
                     if let Err(e) = f.write_all(&data) {
                         x.error = Some(format!("{}: {e}", p.display()));
-                        x.file = None;
+                        x.discard();
                     } else {
                         x.bytes += data.len() as u64;
                         if let Some(pr) = &x.progress {
@@ -301,8 +315,8 @@ impl Receiver {
                 }
             }
             Msg::TransferDone { error, .. } => {
-                let x = self.xfers.remove(&xfer)?;
-                return Some((xfer, Received::Done { files: x.files, bytes: x.bytes, error: x.error.or(error) }));
+                let mut x = self.xfers.remove(&xfer)?;
+                return Some((xfer, Received::Done { files: x.files, bytes: x.bytes, error: x.error.take().or(error) }));
             }
             _ => {}
         }
@@ -360,6 +374,36 @@ mod tests {
         assert_eq!(safe_join(d, "/etc/passwd"), Some(PathBuf::from("/tmp/x/etc/passwd")));
         assert_eq!(safe_join(d, "C:\\Windows"), None);
         assert_eq!(safe_join(d, ""), None);
+    }
+
+    /// What was not finished goes; what was, stays.
+    #[test]
+    fn a_transfer_cut_short_leaves_no_part_of_a_file() {
+        let dst = std::env::temp_dir().join(format!("orbitdesk-cut-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dst);
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(dst.join("half"), b"mine").unwrap();
+        for ends in ["cancelled upload", "cancel", "session gone"] {
+            let mut r = Receiver::default();
+            r.expect(1, dst.clone(), None);
+            r.handle(Msg::FileStart { xfer: 1, path: "whole".into(), size: 1 });
+            r.handle(Msg::FileChunk { xfer: 1, data: vec![1] });
+            r.handle(Msg::FileEnd { xfer: 1 });
+            r.handle(Msg::FileStart { xfer: 1, path: "half".into(), size: 2 });
+            r.handle(Msg::FileChunk { xfer: 1, data: vec![1] });
+            assert!(dst.join("half (1)").exists(), "{ends}: never written");
+            match ends {
+                "cancelled upload" => {
+                    r.handle(Msg::TransferDone { xfer: 1, error: Some("cancelled".into()) });
+                }
+                "cancel" => r.cancel(1),
+                _ => drop(r),
+            }
+            assert!(!dst.join("half (1)").exists(), "{ends}: the part was left");
+            assert_eq!(fs::read(dst.join("half")).unwrap(), b"mine", "{ends}: an older file was touched");
+        }
+        assert!(dst.join("whole").exists() && dst.join("whole (2)").exists(), "finished files went too");
+        let _ = fs::remove_dir_all(&dst);
     }
 
     #[test]
