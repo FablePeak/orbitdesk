@@ -1225,6 +1225,19 @@ mod tests {
         assert!(reaches(&mut app), "after Escape in a menu");
     }
 
+    /// The one button of the bar that takes its session with it: nothing is
+    /// left to give the keyboard back to.
+    #[test]
+    fn disconnect_on_the_bar_ends_the_session() {
+        let mut app = desktop(Root::of::<Heard>());
+        app.wait_for("label:en-US.toolbar.disconnect").unwrap();
+        app.press("label:en-US.toolbar.disconnect").unwrap();
+        app.wait_for_gone("label:en-US.toolbar.disconnect", GONE).unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.wait_for("text:heard []").unwrap();
+    }
+
     /// A terminal session, up, whose words to the shell can be read.
     #[component]
     fn HeardShell() -> impl IntoElement {
