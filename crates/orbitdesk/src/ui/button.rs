@@ -2,6 +2,7 @@
 //! soft, quiet and danger ones.
 
 use nsh_base::{ButtonElement, button as base_button, theme};
+use nsh_core::element::AdaptiveColor;
 use nsh_core::prelude::*;
 
 use super::{Eased, Icon, icon, motion, radius, theme as tokens};
@@ -118,6 +119,43 @@ pub fn swap_button<S: Into<SharedString>>(
     on_press: impl Fn() + 'static,
 ) -> ButtonElement {
     base(look, on_press).w(px(HEIGHT)).accessibility_label(move || Some(label().into())).child(dynamic(move || icon(which())))
+}
+
+/// An icon button that takes `lit`'s colors while `on`, its picture following
+/// too; it stays the same button through both, and so keeps the focus.
+pub fn lit_button<S: Into<SharedString>>(
+    lit: Look,
+    which: impl Fn() -> Icon + 'static,
+    label: impl Fn() -> S + 'static,
+    on: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    let danger = move || on() && lit == Look::Danger;
+    let soft = move || on() && lit == Look::Soft;
+    let ink = move |otherwise: AdaptiveColor| {
+        if danger() {
+            theme().destructive
+        } else if soft() {
+            theme().secondary_foreground
+        } else {
+            otherwise
+        }
+    };
+    swap_button(Look::Quiet, which, label, on_press)
+        .bg(move || theme().secondary.opacity(if danger() || soft() { 1.0 } else { 0.0 }))
+        .text_color(move || ink(theme().muted_foreground))
+        .hover(move |s| {
+            s.bg(move || {
+                if danger() {
+                    theme().destructive.opacity(0.14)
+                } else if soft() {
+                    theme().secondary.opacity(0.75)
+                } else {
+                    theme().accent
+                }
+            })
+            .text_color(move || ink(theme().foreground))
+        })
 }
 
 /// A square button with only an icon; `label` is what screen readers say.

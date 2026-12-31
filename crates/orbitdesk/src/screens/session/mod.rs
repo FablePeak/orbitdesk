@@ -945,4 +945,31 @@ mod tests {
         app.wait_for_gone("text:en-US.files.confirmDelete", GONE).unwrap();
     }
 
+
+    /// A bar button that lights while it is on.
+    #[component]
+    fn Lit() -> impl IntoElement {
+        let on = signal(false);
+        nsh_core::element::desktop::window().id("main").content(move || {
+            view().child(ui::lit_button(
+                ui::Look::Danger,
+                || ui::Icon::Mic,
+                move || if on.get() { "lit" } else { "unlit" },
+                move || on.get(),
+                move || on.update(|o| *o = !*o),
+            ))
+        })
+    }
+
+    #[test]
+    fn a_bar_button_keeps_the_keyboard_as_it_changes() {
+        let mut app = desktop(Root::of::<Lit>());
+        app.wait_for("label:unlit").unwrap();
+        app.press_key("Tab").unwrap();
+        app.press_key("Enter").unwrap();
+        app.wait_for("label:lit").unwrap();
+        app.press_key("Enter").unwrap();
+        app.wait_for("label:unlit").unwrap();
+    }
+
 }

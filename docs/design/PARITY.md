@@ -160,8 +160,6 @@ not tried.
   has its place; only a screen can have a window of its own. Moving a
   connected screen out from its menu was not tried in the running app.
 - A terminal can't paste, as before.
-- The call and sound buttons of the session's toolbar are rebuilt when they
-  change, so they lose the keyboard focus. To fix.
 - The 3D scene appears about three seconds after Home first opens, once its
   shader has compiled; later visits show it at once.
 - The middle, back and forward buttons click but can't be held

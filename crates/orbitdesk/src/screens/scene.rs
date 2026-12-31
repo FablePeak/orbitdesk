@@ -56,8 +56,10 @@ impl Camera {
         // With nothing over it, the middle.
         let side = match () {
             _ if covered_left <= 0.0 => 0.5,
-            _ if width > 1100.0 => 0.45,
-            _ => 0.42,
+            // Left of the middle: the chosen computer's card stands at the right.
+            _ if width > 1100.0 => 0.42,
+            _ if width > 900.0 => 0.37,
+            _ => 0.34,
         };
         Camera {
             mid: (width - free + free * side, height * 0.5),

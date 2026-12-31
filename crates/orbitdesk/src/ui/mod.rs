@@ -18,7 +18,7 @@ pub mod theme;
 mod tip;
 mod toast;
 
-pub use button::{HEIGHT, Look, button, icon_button, icon_text_button, stage_toggle, swap_button};
+pub use button::{HEIGHT, Look, button, icon_button, icon_text_button, lit_button, stage_toggle, swap_button};
 pub use chip::{chip, chosen_color, color_option, tag_color};
 pub use dialog::dialog;
 pub use field::text_box;

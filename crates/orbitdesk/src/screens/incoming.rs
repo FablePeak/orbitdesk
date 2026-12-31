@@ -127,7 +127,12 @@ pub fn incoming(fitted: bool) -> View {
         })
     });
     let page = view();
-    let page = if fitted { page } else { page.flex_1().min_h(px(0.0)) };
+    let page = if fitted {
+        page
+    } else {
+        // With nobody there, the words stand in the middle like any empty place.
+        page.flex_1().min_h(px(0.0)).style_when(move || list.with(|l| l.is_empty()), |s| s.justify_center())
+    };
     page.items_center()
         .p_5()
         .gap_3()

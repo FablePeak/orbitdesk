@@ -100,6 +100,19 @@ pub fn toolbar(store: Store, session: Session, open: Signal<bool>, on_top: Signa
         )
 }
 
+/// A button of the bar whose state changes while the keyboard may be on it: it
+/// stays the same button, lit as `lit` while `on`.
+fn toggle_tool(
+    which: impl Fn() -> Icon + 'static,
+    lit: Look,
+    words: impl Fn() -> String + Clone + 'static,
+    on: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let said = words.clone();
+    ui::tip(ui::lit_button(lit, which, words, on, press), move || said().into())
+}
+
 fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
     let state = session.state;
     let shown = computed(move || {
@@ -179,19 +192,25 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
                 s.control && s.audio && !s.hidden.call
             },
             move || {
-                dynamic(move || {
-                    let on = call.get();
-                    tool(Icon::Mic, if on { Look::Danger } else { Look::Quiet }, move || if on { t!("toolbar.endCall") } else { t!("toolbar.call") }.to_string(), move || session.voice_call())
-                })
+                toggle_tool(
+                    || Icon::Mic,
+                    Look::Danger,
+                    move || if call.get() { t!("toolbar.endCall") } else { t!("toolbar.call") }.to_string(),
+                    move || call.get(),
+                    move || session.voice_call(),
+                )
             },
         ))
         .child(when(
             move || shown.get().audio,
             move || {
-                dynamic(move || {
-                    let on = sound.get();
-                    tool(if on { Icon::Sound } else { Icon::Mute }, Look::Quiet, move || if on { t!("toolbar.muteSound") } else { t!("toolbar.playSound") }.to_string(), move || session.sound())
-                })
+                toggle_tool(
+                    move || if sound.get() { Icon::Sound } else { Icon::Mute },
+                    Look::Quiet,
+                    move || if sound.get() { t!("toolbar.muteSound") } else { t!("toolbar.playSound") }.to_string(),
+                    move || false,
+                    move || session.sound(),
+                )
             },
         ))
         .child(when(
@@ -200,10 +219,13 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
                 s.recording && !s.hidden.record
             },
             move || {
-                dynamic(move || {
-                    let on = recording.get();
-                    tool(Icon::Record, if on { Look::Danger } else { Look::Quiet }, move || if on { t!("toolbar.stopRecording") } else { t!("toolbar.record") }.to_string(), move || session.record())
-                })
+                toggle_tool(
+                    || Icon::Record,
+                    Look::Danger,
+                    move || if recording.get() { t!("toolbar.stopRecording") } else { t!("toolbar.record") }.to_string(),
+                    move || recording.get(),
+                    move || session.record(),
+                )
             },
         ))
         .child(when(
@@ -212,15 +234,16 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
                 s.privacy && s.control
             },
             move || {
-                dynamic(move || {
-                    let on = private.get();
-                    tool(
-                        Icon::Eye,
-                        if on { Look::Soft } else { Look::Quiet },
-                        move || if on { t!("toolbar.privacyOff") } else { t!("toolbar.privacyOn") }.to_string(),
-                        move || session.send(Msg::Action(if on { RemoteAction::PrivacyOff } else { RemoteAction::PrivacyOn })),
-                    )
-                })
+                toggle_tool(
+                    || Icon::Eye,
+                    Look::Soft,
+                    move || if private.get() { t!("toolbar.privacyOff") } else { t!("toolbar.privacyOn") }.to_string(),
+                    move || private.get(),
+                    move || {
+                        let action = if private.get_untracked() { RemoteAction::PrivacyOff } else { RemoteAction::PrivacyOn };
+                        session.send(Msg::Action(action))
+                    },
+                )
             },
         ))
         .child(when(
