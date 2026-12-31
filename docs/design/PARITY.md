@@ -6,12 +6,12 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Home (`home.rs`)
 
-- [ ] Your ID, Copy ID, Change ID (6 to 16 letters, digits, - or _)
-- [ ] One-time password, copy it, make a new one
-- [ ] Status of this desktop: permanent password set (by you or the organization), another process shares it, incoming turned off, not logged in
+- [x] Your ID, Copy ID, Change ID (6 to 16 letters, digits, - or _)
+- [x] One-time password, copy it, make a new one
+- [x] Status of this desktop: permanent password set (by you or the organization), another process shares it, incoming turned off, not logged in
 - [ ] "Run with administrator rights"
-- [ ] Status line: ready, connecting, not ready and why
-- [ ] Connect by ID or IP: Connect, Transfer file, View only, TCP tunneling, Terminal, View camera (hidden ones follow the organization's flags)
+- [x] Status line: ready, connecting, not ready and why
+- [x] Connect by ID or IP: Connect, Transfer file, View only, TCP tunneling, Terminal, View camera (hidden ones follow the organization's flags)
 - [x] Peer tabs: Recent sessions, Favorites, Discovered, Address book (hidden ones follow the flags)
 - [x] Search by ID, name or user
 - [x] View: the plate (instead of big tiles) or the list; sort: last used, remote ID, remote host, username
@@ -26,41 +26,51 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 - [ ] Managed by organization: notices, locked rows, Settings hidden, lock while someone controls this computer
 - [ ] Organization summary (server, signed by, what it sets)
-- [ ] PIN unlock of the security and network settings
-- [ ] General: theme (light, dark, system), language, start with the system (service: install, remove, state), open sessions in new windows, show displays in separate windows, ask for a session note
+- [x] PIN unlock of the security and network settings
+- [x] General: theme (light, dark, system), language, open sessions in new windows, show displays in separate windows, ask for a session note
+- [ ] General: start with the system (service: install, remove, state)
 - [ ] General, recordings: record incoming sessions, open folder, show recordings
-- [ ] General, updates: version, check on startup, install automatically, check now
-- [ ] Security: accept incoming; accept by password, click or both; permanent password (set, remove); one-time password (off, length, numbers only, new now, lifetime in minutes)
-- [ ] Security: only allow while the window is open, Linux headless sign-in, close inactive sessions, PIN set or remove, IP whitelist, default connection password
+- [x] General, updates: version, check on startup
+- [ ] General, updates: install automatically, check now
+- [x] Security: accept incoming; accept by password, click or both; permanent password (set, remove)
+- [ ] Security: one-time password (off, length, numbers only, new now, lifetime in minutes)
+- [x] Security: only allow while the window is open, close inactive sessions, PIN set or remove, IP whitelist, default connection password
+- [ ] Security: Linux headless sign-in
 - [ ] Security: two-step verification (QR code, key, code, turn off), trusted devices (list, days left, remove, remove all)
-- [ ] Security: permissions for incoming sessions (keyboard and mouse, clipboard, sound, file transfer, TCP tunnel, recording, privacy mode, block input, remote printer, remote restart)
-- [ ] Network: server, export, import from the clipboard, apply; direct IP access and port; discoverable on the local network; UDP hole punching; SOCKS5 or HTTP proxy
-- [ ] Display: default image quality (and custom), codec, the host's limits
-- [ ] Account: logged in as, log out, log in
-- [ ] About: version, license, server, key fingerprint, credits
+- [x] Security: permissions for incoming sessions (keyboard and mouse, clipboard, sound, file transfer, TCP tunnel, recording, privacy mode, block input, remote printer, remote restart)
+- [x] Network: server, export, import from the clipboard, apply; direct IP access; discoverable on the local network; UDP hole punching
+- [ ] Network: direct access port, SOCKS5 or HTTP proxy
+- [x] Display: codec
+- [ ] Display: default image quality (and custom), the host's limits
+- [x] Account: logged in as, log out, log in
+- [x] About: version, license, server, key fingerprint, credits
 - [x] Language menu: "Default (system)" and 16 languages
 
 ## Sign in (login dialog in `home.rs`)
 
-- [ ] By email: address, code, send again after a while, another address, authenticator code next
-- [ ] By user name and password, with the two-step or emailed code
+- [x] By email: address, code, send again after a while, another address, authenticator code next
+- [x] By user name and password, with the two-step or emailed code
 - [ ] By single sign-on: provider buttons, "continue in your browser" with the code, open again, copy link, cancel
 - [ ] What the server offers decides what shows
 
 ## Session window (`remote.rs`)
 
-- [ ] Tabs of sessions; move a session to a new window
-- [ ] Connect states: connecting, waiting for the other person, password, remember it, two-step code, trust this device, sign in to a Linux computer, disconnected, error, reconnect, key changed warning
+- [x] Tabs of sessions; move a session to a new window
+- [x] Connect states: connecting, password, disconnected, error
+- [ ] Connect states: waiting for the other person, remember the password, two-step code, trust this device, sign in to a Linux computer, reconnect, key changed warning
 - [ ] The remote screen: scale (original, shrink, stretch, custom %), scroll by mouse or scroll bars, pan
-- [ ] Keyboard: map mode, translate mode, Mac Command and Control, IME text
+- [ ] Keyboard: map mode, translate mode (tests of what is sent only), Mac Command and Control, IME text
 - [ ] Mouse: left, right, middle, back, forward, wheel, swap buttons, reverse wheel, view only
 - [ ] Remote cursor: show, zoom, follow; follow the remote window focus
-- [ ] Displays: choose, one window each, resolution (and custom)
-- [ ] Codec, image quality, frames per second, quality monitor, refresh
+- [x] Displays: choose
+- [ ] Displays: one window each, resolution (and custom)
+- [x] Custom image quality and frames per second, quality monitor
+- [ ] Codec, image quality presets, refresh
 - [ ] Keep on top, full screen
 - [ ] Clipboard off, send clipboard keystrokes, OS password, lock when the session ends
 - [ ] Ctrl + Alt + Del, Lock, request elevation, block or unblock their input, privacy mode
-- [ ] Screenshot, record, voice call, chat, note, switch sides, restart remote device (waits and reconnects)
+- [x] Chat, note
+- [ ] Screenshot, record, voice call, switch sides, restart remote device (waits and reconnects)
 - [ ] File transfer and TCP tunneling from the toolbar
 - [ ] Messages from the session (printed document, sound problems, recording saved, ...)
 
@@ -103,10 +113,13 @@ The update banner was looked at with a made-up newer version. No release
 carries `latest.json` yet, so checking, downloading and installing are covered
 by unit tests only, and that box stays open.
 
-Checked in the running app on Windows: the ticked boxes, the 3D scene, and
-that Settings lays out in light and dark, English and Vietnamese. The rest of
-Settings is written but not tried yet, so it stays unticked.
-macOS and Linux have not been run.
+A ticked box was tried in the running app on Windows, or is pressed through by
+a headless test (`screens/flows.rs`, `screens/session`), against a server that
+is nowhere or only signs in. Every place was looked at in the running app in
+light and dark, English and Vietnamese, at 1136×759 and 896×599. An unticked
+box is written and compiles but was not tried that way; some need what this
+computer does not give (an administrator, Linux, a released update, a camera,
+an identity provider). macOS and Linux have not been run.
 
 Shared books were tried against a server run on this computer: a read-only,
 a read and write and a full control one, shared by another user. The read-only
