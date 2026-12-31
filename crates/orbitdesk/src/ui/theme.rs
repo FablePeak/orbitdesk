@@ -49,6 +49,14 @@ colors! {
     success = "success",
     /// The mark of the current choice in a popup.
     tick = "tick",
+    /// Around another computer's screen, which is shown as it is.
+    screen = "screen",
+    /// A scroll bar over that screen, and its knob.
+    screen_track = "screen-track",
+    screen_thumb = "screen-thumb",
+    /// The other computer's mouse pointer and its outline.
+    pointer = "pointer",
+    pointer_edge = "pointer-edge",
 }
 
 #[cfg(test)]

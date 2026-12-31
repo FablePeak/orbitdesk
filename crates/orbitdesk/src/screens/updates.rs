@@ -28,23 +28,18 @@ pub fn check(store: Store, jobs: Jobs, toasts: Toasts, found: Signal<Option<Foun
 
 /// Asks whether to go and get what `found` holds.
 pub fn offer(found: Signal<Option<Found>>, toasts: Toasts) -> impl IntoElement {
-    let open = signal(false);
-    effect(move || open.set(found.with(|f| f.is_some())));
-    effect(move || {
-        if !open.get() {
-            found.set(None);
-        }
-    });
+    let close = move || found.set(None);
     let download = move || {
         if let Some(release) = found.get_untracked() {
             if let Err(e) = crate::sso::open_browser(&release.page) {
                 toasts.say(e.to_string());
             }
         }
-        open.set(false);
+        close();
     };
     ui::dialog(
-        open,
+        move || found.with(|f| f.is_some()),
+        close,
         move || {
             let version = found.with(|f| f.as_ref().map(|f| f.version.clone()).unwrap_or_default());
             t!("update.available", app = "Orbitdesk", version = version).into()
@@ -54,7 +49,7 @@ pub fn offer(found: Signal<Option<Found>>, toasts: Toasts) -> impl IntoElement {
                 .flex_row()
                 .justify_end()
                 .gap_2()
-                .child(ui::button(Look::Quiet, || t!("common.cancel"), move || open.set(false)))
+                .child(ui::button(Look::Quiet, || t!("common.cancel"), close))
                 .child(ui::button(Look::Primary, || t!("update.download"), download))
         },
     )

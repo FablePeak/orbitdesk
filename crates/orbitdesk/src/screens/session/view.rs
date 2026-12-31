@@ -1,0 +1,359 @@
+//! The Sessions place: a tab for each open session, and the one in front
+//! with the bar, the status, the chat and what it asks laid over it.
+
+use std::time::Duration;
+
+use nsh_base::{tab, tabs, theme};
+use nsh_core::prelude::*;
+use orbitdesk_proto::msg::SessionKind;
+
+use super::{Call, Session, dialogs, screen, toolbar};
+use crate::screens::store::{Place, Store, store};
+use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
+
+/// How far down the screen the bar reaches, with its hide button.
+const BAR_ROOM: f32 = 140.0;
+
+/// The place itself.
+pub fn sessions() -> impl IntoElement {
+    let store = store();
+    let all = store.sessions;
+    let none = computed(move || all.list.with(|l| l.is_empty()));
+    let front = computed(move || {
+        let id = all.front.get();
+        all.list.with(|l| l.iter().find(|s| s.id == id).copied())
+    });
+    // Stays with the window while the sessions come and go.
+    let on_top = signal(false);
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .child(when(move || none.get(), move || empty(store)))
+        .child(when(move || !none.get(), move || strip(store)))
+        .child(dynamic(move || match front.get() {
+            Some(session) => in_front(store, session, on_top).into_element(),
+            None => view().into_element(),
+        }))
+}
+
+fn empty(store: Store) -> View {
+    view().flex_1().items_center().justify_center().p_6().child(
+        ui::panel()
+            .w(px(400.0))
+            .max_w(relative(1.0))
+            .child(ui::title(|| t!("session.none")))
+            .child(ui::note(|| t!("session.noneHint")))
+            .child(
+                view()
+                    .flex_row()
+                    .justify_end()
+                    .child(ui::button(Look::Primary, || t!("rail.home"), move || store.place.set(Place::Home))),
+            ),
+    )
+}
+
+fn kind_icon(kind: SessionKind) -> Icon {
+    match kind {
+        SessionKind::Control => Icon::Screens,
+        SessionKind::View => Icon::Eye,
+        SessionKind::FileTransfer => Icon::Files,
+        SessionKind::Terminal => Icon::Term,
+        SessionKind::Tunnel => Icon::Tunnel,
+        SessionKind::Camera => Icon::Cam,
+    }
+}
+
+/// The tabs, with one background that slides to the one in front.
+fn strip(store: Store) -> View {
+    let all = store.sessions;
+    let row = tabs()
+        .flex_row()
+        .flex_none()
+        .gap(px(4.0))
+        .p(px(4.0))
+        .rounded(px(14.0))
+        .bg(tokens::rail)
+        .indicator_style(|s| {
+            s.top(px(4.0))
+                .bottom(px(4.0))
+                .rounded(px(radius::INNER))
+                .bg(move || theme().card)
+                .eased(motion::BASE)
+        })
+        .child(each(
+            move || all.list.get(),
+            |s: &Session| s.id,
+            move |item: ReadSignal<Session>, _| session_tab(store, item.get_untracked()),
+        ));
+    view()
+        .flex_row()
+        .flex_none()
+        .items_center()
+        .px(px(12.0))
+        .py(px(8.0))
+        .child(scroll().horizontal().flex_1().min_w(px(0.0)).child(row))
+}
+
+fn session_tab(store: Store, session: Session) -> impl IntoElement {
+    let all = store.sessions;
+    let chosen = move || all.front.get() == session.id;
+    let kind = session.state.with_untracked(|s| s.kind);
+    let color = move || if chosen() { theme().foreground } else { tokens::stage_muted() };
+    tab()
+        .selected(chosen)
+        // Its own close button may have taken it already.
+        .on_press(move |_: &()| {
+            if all.get(session.id).is_some() {
+                all.front.set(session.id);
+                all.deck.set(false);
+            }
+        })
+        .flex_row()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .h(px(38.0))
+        .pl(px(12.0))
+        .pr(px(4.0))
+        .rounded(px(radius::INNER))
+        .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
+        .child(ui::icon::sized(kind_icon(kind), 16.0, 1.8).text_color(color))
+        .child(
+            text(move || session.label(store))
+                .max_w(px(200.0))
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .transition_colors()
+                .eased(motion::FAST)
+                .text_color(color),
+        )
+        .child(
+            ui::icon_button(Look::Quiet, Icon::X, || t!("common.close"), move || session.close(store))
+                .w(px(30.0))
+                .h(px(30.0)),
+        )
+}
+
+/// Whether sessions of this kind show the other computer's screen.
+fn has_screen(kind: SessionKind) -> bool {
+    matches!(kind, SessionKind::Control | SessionKind::View | SessionKind::Camera)
+}
+
+fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
+    let state = session.state;
+    let kind = state.with_untracked(|s| s.kind);
+    let bar_open = signal(true);
+    let live = computed(move || state.with(|s| s.connected && s.closed.is_none()));
+    let chat = computed(move || state.with(|s| s.chat_open && s.connected));
+    let on_move = move |y: f32| {
+        if y > BAR_ROOM && bar_open.get_untracked() && store.cfg.with_untracked(|c| c.toolbar_unpinned) {
+            bar_open.set(false);
+        }
+    };
+    let body = if has_screen(kind) { screen::screen(session, on_move) } else { view().flex_1() };
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .relative()
+        .child(body)
+        .child(when(
+            move || has_screen(kind) && live.get(),
+            move || toolbar::toolbar(store, session, bar_open, on_top),
+        ))
+        .child(pills(session, move || has_screen(kind) && live.get() && bar_open.get()))
+        .child(key_warning(session))
+        .child(when(move || chat.get(), move || chat_box(session)))
+        .child(dialogs::connect_card(store, session))
+        .child(dialogs::dialogs(store, session))
+}
+
+/// One thing true of the session now.
+fn pill(which: Icon, words: impl Fn() -> String + 'static, color: fn() -> AdaptiveColor) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px(px(10.0))
+        .py(px(5.0))
+        .rounded_full()
+        .bg(move || theme().card)
+        .shadow(ui::drop_shadow())
+        .child(ui::icon::sized(which, 14.0, 1.8).text_color(color))
+        .child(text(words).text_size(px(13.0)).text_color(move || theme().card_foreground))
+}
+
+fn speed(bytes_per_sec: usize) -> String {
+    if bytes_per_sec >= 1_000_000 {
+        format!("{:.1} MB/s", bytes_per_sec as f32 / 1e6)
+    } else {
+        format!("{} KB/s", bytes_per_sec / 1000)
+    }
+}
+
+fn danger() -> AdaptiveColor {
+    theme().destructive
+}
+
+fn accent() -> AdaptiveColor {
+    theme().primary
+}
+
+/// Recording, privacy, what is blocked, the call and the quality monitor,
+/// top left, under the bar while it is shown.
+fn pills(session: Session, under_bar: impl Fn() -> bool + 'static) -> View {
+    let state = session.state;
+    // Ticks once a second for the times and the rate.
+    let tick = signal(0_u32);
+    set_interval(Duration::from_secs(1), move || tick.update(|n| *n = n.wrapping_add(1)));
+    let recording = computed(move || state.with(|s| s.recording.is_some()));
+    let there = computed(move || state.with(|s| s.host_recording));
+    let private = computed(move || state.with(|s| s.privacy));
+    let blocked = computed(move || state.with(|s| s.blocked));
+    let looking = computed(move || state.with(|s| s.opts.view_only && s.kind == SessionKind::Control));
+    let call = computed(move || state.with(|s| s.call));
+    let monitor = computed(move || state.with(|s| s.opts.quality_monitor && s.connected));
+    let numbers = move || {
+        tick.get();
+        state.with(|s| {
+            // Nothing changed on that screen lately: no frames, no data.
+            let idle = s.rate.at.is_none_or(|at| at.elapsed() > Duration::from_secs(2));
+            let (fps, rate) = if idle { (0, 0) } else { (s.rate.fps, s.rate.bytes_per_sec) };
+            let delay = s.delay.map(|d| format!("{d} ms")).unwrap_or_else(|| "…".into());
+            t!("session.quality", fps = fps, speed = speed(rate), delay = delay, codec = toolbar::quality_words(s.quality)).to_string()
+        })
+    };
+    view()
+        .absolute()
+        .top(move || px(if under_bar() { 96.0 } else { 10.0 }))
+        .left(px(10.0))
+        .items_start()
+        .gap_2()
+        .pointer_events(PointerEvents::None)
+        .child(when(
+            move || recording.get(),
+            move || {
+                pill(
+                    Icon::Record,
+                    move || {
+                        tick.get();
+                        let secs = state.with(|s| s.recording.as_ref().map_or(0, |(_, at)| at.elapsed().as_secs()));
+                        t!("session.recordingFor", time = crate::recording::clock(secs as u32 * 1000)).to_string()
+                    },
+                    danger,
+                )
+            },
+        ))
+        .child(when(move || there.get(), move || pill(Icon::Record, || t!("session.recordedThere").to_string(), danger)))
+        .child(when(move || private.get(), move || pill(Icon::Eye, || t!("session.privacyPill").to_string(), accent)))
+        .child(when(move || blocked.get(), move || pill(Icon::Keys, || t!("session.inputBlockedPill").to_string(), accent)))
+        .child(when(move || looking.get(), move || pill(Icon::Eye, || t!("peer.viewOnly").to_string(), accent)))
+        .child(when(
+            move || call.get() != Call::None,
+            move || {
+                pill(
+                    Icon::Mic,
+                    move || if call.get() == Call::Calling { t!("session.calling") } else { t!("session.voiceCall") }.to_string(),
+                    accent,
+                )
+            },
+        ))
+        .child(when(move || monitor.get(), move || pill(Icon::Info, numbers, accent)))
+}
+
+fn key_warning(session: Session) -> View {
+    let state = session.state;
+    let changed = computed(move || state.with(|s| s.key_changed && s.closed.is_none()));
+    view().absolute().bottom(px(14.0)).left(px(14.0)).max_w(px(420.0)).pointer_events(PointerEvents::BoxNone).child(when(
+        move || changed.get(),
+        move || {
+            ui::panel()
+                .flex_row()
+                .items_center()
+                .p_3()
+                .border_1()
+                .border_color(move || theme().destructive)
+                .child(ui::icon(Icon::Shield).text_color(move || theme().destructive))
+                .child(text(|| t!("session.keyChanged")).flex_shrink(1.0))
+        },
+    ))
+}
+
+/// Text with the other person, bottom right.
+fn chat_box(session: Session) -> View {
+    let state = session.state;
+    let draft = signal(String::new());
+    let send = move || {
+        session.say(draft.get_untracked());
+        draft.set(String::new());
+    };
+    let log = scroll()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(when(
+            move || state.with(|s| s.chat.is_empty()),
+            || ui::note(|| t!("session.chatHint")).p_3(),
+        ))
+        .child(each(
+            move || state.with(|s| s.chat.iter().cloned().enumerate().collect::<Vec<_>>()),
+            |(i, _)| *i,
+            move |item: ReadSignal<(usize, super::ChatLine)>, _| {
+                let line = item.get_untracked().1;
+                let mine = line.mine;
+                view()
+                    .flex_row()
+                    .px_3()
+                    .py(px(3.0))
+                    .style_when(move || mine, |s| s.justify_end())
+                    .child(
+                        view()
+                            .max_w(px(220.0))
+                            .px_3()
+                            .py(px(6.0))
+                            .rounded(px(radius::CONTROL))
+                            .bg(move || if mine { theme().primary } else { theme().secondary })
+                            .child(
+                                text(line.text)
+                                    .text_color(move || if mine { theme().primary_foreground } else { theme().secondary_foreground }),
+                            ),
+                    )
+            },
+        ));
+    view()
+        .absolute()
+        .bottom(px(16.0))
+        .right(px(16.0))
+        .w(px(300.0))
+        .h(px(380.0))
+        .max_h(relative(0.9))
+        .rounded(px(radius::PANEL))
+        .bg(move || theme().card)
+        .text_color(move || theme().card_foreground)
+        .shadow(ui::drop_shadow())
+        .test_id("chat")
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .pl(px(14.0))
+                .pr(px(4.0))
+                .py(px(2.0))
+                .child(ui::subtitle(|| t!("session.chat")))
+                .child(ui::icon_button(Look::Quiet, Icon::X, || t!("common.close"), move || session.show_chat(false))),
+        )
+        .child(ui::separator())
+        .child(log)
+        .child(
+            view().p_2().child(
+                ui::text_box(draft)
+                    .label(t!("session.typeMessage"))
+                    .placeholder(t!("session.typeMessage"))
+                    .auto_focus(true)
+                    // The next message is typed straight away.
+                    .submit_behavior(SubmitBehavior::Submit)
+                    .test_id("chat-message")
+                    .on_submit(move |_: &str| send()),
+            ),
+        )
+}

@@ -13,11 +13,12 @@ mod segmented;
 mod surface;
 mod switch;
 pub mod theme;
+mod tip;
 mod toast;
 
 pub use button::{HEIGHT, Look, button, icon_button, icon_text_button};
 pub use dialog::dialog;
-pub use field::{labelled, text_box};
+pub use field::text_box;
 pub use icon::{Icon, icon};
 pub use motion::Eased;
 pub use popup::{Entry, menu, pick};
@@ -26,6 +27,7 @@ pub use sections::sections;
 pub use segmented::{choice, segmented};
 pub use surface::{dot, drop_shadow, note, panel, separator, subtitle, title};
 pub use switch::switch;
+pub use tip::tip;
 pub use toast::{Toasts, toasts};
 
 /// Corner radii.

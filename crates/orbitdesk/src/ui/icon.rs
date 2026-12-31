@@ -46,6 +46,10 @@ pub enum Icon {
     Window,
     Play,
     Pause,
+    Sound,
+    Mute,
+    Zap,
+    Fold,
 }
 
 impl Icon {
@@ -62,6 +66,7 @@ impl Icon {
             Icon::Search => "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14m5-2 4 4",
             Icon::Shield => "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4",
             Icon::Down => "m6 9 6 6 6-6",
+            Icon::Fold => "m18 15-6-6-6 6",
             Icon::Tick => "m5 12.500 4.500 4.500L19 7.500",
             Icon::Lock => "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
             Icon::Star => "m12 4 2.4 5 5.6.7-4 3.9 1 5.4-5-2.7L7 19l1-5.400-4-3.900 5.600-.700z",
@@ -91,6 +96,9 @@ impl Icon {
             Icon::Window => "M3 5h18v14H3zM3 9h18",
             Icon::Play => "M8 5v14l11-7z",
             Icon::Pause => "M8 5v14M16 5v14",
+            Icon::Sound => "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
+            Icon::Mute => "M4 9h4l5-4v14l-5-4H4zM16 9l6 6M22 9l-6 6",
+            Icon::Zap => "M13 3 5 13h6l-1 8 8-10h-6z",
         }
     }
 }

@@ -69,13 +69,13 @@ fn copy(toasts: Toasts, words: SharedString, said: &'static str) {
 }
 
 /// Opens a session with `id`, or says what is wrong with it.
-fn connect(toasts: Toasts, id: &str, kind: SessionKind) {
+fn connect(store: Store, id: &str, kind: SessionKind) {
     let id = id.trim();
     if orbitdesk_proto::id::normalize(id).is_none() && crate::controller::parse_direct(id).is_none() {
-        toasts.say(t!("id.enterIdOrIp"));
+        store.toasts.say(t!("id.enterIdOrIp"));
         return;
     }
-    super::sessions::open(id.to_string(), String::new(), kind);
+    super::session::open(store, id.to_string(), String::new(), kind);
 }
 
 /// The kinds of session besides control, unless the organization hid them.
@@ -111,15 +111,14 @@ fn dock(state: State) -> impl IntoElement {
 
 fn control_panel(state: State) -> impl IntoElement {
     let store = store();
-    let toasts = toasts();
     let target = state.target;
-    let go = move || connect(toasts, &target.get_untracked(), SessionKind::Control);
+    let go = move || connect(store, &target.get_untracked(), SessionKind::Control);
     let more = ui::menu(
         ui::icon_button(Look::Soft, Icon::Down, || t!("home.moreWays"), || {}),
         move || {
             other_kinds(store)
                 .into_iter()
-                .map(|(i, key, kind)| Entry::new(i, t!(key), move || connect(toasts, &target.get_untracked(), kind)))
+                .map(|(i, key, kind)| Entry::new(i, t!(key), move || connect(store, &target.get_untracked(), kind)))
                 .collect()
         },
     );
@@ -463,7 +462,6 @@ fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
 /// The card of the computer picked from the list.
 fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement {
     let store = store();
-    let toasts = toasts();
     let card = computed(move || {
         let id = current.get()?;
         listed(state, store).into_iter().find(|c| c.id == id)
@@ -477,7 +475,7 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
             let online = move || card.with(|c| c.as_ref().is_some_and(|c| c.online));
             let open = move |kind| {
                 if let Some(id) = current.get_untracked() {
-                    connect(toasts, &id, kind);
+                    connect(store, &id, kind);
                 }
             };
             ui::panel()

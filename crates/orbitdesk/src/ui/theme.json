@@ -32,7 +32,12 @@
       "primary-edge": "#c44a2b",
       "primary-highlight": "#ffb7a3",
       "success": "#0e7a5c",
-      "tick": "#c44a2b"
+      "tick": "#c44a2b",
+      "screen": "#000000",
+      "screen-track": "#00000059",
+      "screen-thumb": "#ffffff8c",
+      "pointer": "#ffffff",
+      "pointer-edge": "#000000"
     },
     "dark": {
       "background": "#12393f",
@@ -62,7 +67,12 @@
       "primary-edge": "#c44a2b",
       "primary-highlight": "#ffb7a3",
       "success": "#5fdcb0",
-      "tick": "#ff9a80"
+      "tick": "#ff9a80",
+      "screen": "#000000",
+      "screen-track": "#00000059",
+      "screen-thumb": "#ffffff8c",
+      "pointer": "#ffffff",
+      "pointer-edge": "#000000"
     }
   }
 }

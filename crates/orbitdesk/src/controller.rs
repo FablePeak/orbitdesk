@@ -876,7 +876,7 @@ enum KeyState {
 }
 
 /// Shown when the other computer's key isn't the one from last time.
-const KEY_CHANGED: &str = "This computer's key changed since last time. If it wasn't reinstalled, disconnect.";
+pub(crate) const KEY_CHANGED: &str = "This computer's key changed since last time. If it wasn't reinstalled, disconnect.";
 
 /// Trust on first use: how `key` compares with the one remembered for
 /// `label`. Nothing is saved here: the key is remembered once a sign-in

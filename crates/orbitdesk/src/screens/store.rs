@@ -7,10 +7,11 @@ use std::sync::Arc;
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::SessionKind;
 
-use super::Handle;
+use super::{Handle, session::Sessions};
 use crate::{
     config::Config,
     core::{CoreRef, Link},
+    ui::Toasts,
 };
 
 /// The places the rail goes to.
@@ -66,10 +67,13 @@ pub struct Store {
     pub changes: Signal<u64>,
     /// Home shows the 3D scene rather than the list.
     pub orbit: Signal<bool>,
+    /// The sessions opened from here.
+    pub sessions: Sessions,
+    pub toasts: Toasts,
 }
 
 impl Store {
-    pub fn new(core: CoreRef) -> Self {
+    pub fn new(core: CoreRef, toasts: Toasts) -> Self {
         let cfg = core.cfg();
         let store = Store {
             core: stored(Handle(core)),
@@ -85,6 +89,8 @@ impl Store {
             shut: signal(false),
             changes: signal(0),
             orbit: signal(true),
+            sessions: Sessions::new(),
+            toasts,
         };
         store.refresh();
         store

@@ -1,4 +1,5 @@
 //! A question or a short form over the window. Escape and Cancel close it.
+//! Whether it is open is the caller's: it is told to close, not closed.
 
 use nsh_base::{dialog as base_dialog, theme};
 use nsh_core::Color;
@@ -8,16 +9,17 @@ use super::{Eased, drop_shadow, motion, radius};
 
 /// Shown while `open`; `content` builds the inside each time it opens.
 pub fn dialog<C: IntoElement + 'static>(
-    open: Signal<bool>,
+    open: impl Fn() -> bool + 'static,
+    close: impl Fn() + Clone + 'static,
     title: impl Fn() -> SharedString + Clone + 'static,
     content: impl Fn() -> C + Clone + 'static,
 ) -> impl IntoElement {
     when(
-        move || open.get(),
+        open,
         move || {
-            let (title, content) = (title.clone(), content.clone());
+            let (title, content, close) = (title.clone(), content.clone(), close.clone());
             base_dialog()
-                .on_cancel(move || open.set(false))
+                .on_cancel(close)
                 .flex_1()
                 .items_center()
                 .justify_center()

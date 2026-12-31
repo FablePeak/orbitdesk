@@ -126,6 +126,11 @@ impl Entry {
         Entry::Command { icon: Some(which), label: label.into(), destructive: false, checked: None, run: Rc::new(run) }
     }
 
+    /// A command among choices, which have no icons either.
+    pub fn plain(label: impl Into<SharedString>, run: impl Fn() + 'static) -> Self {
+        Entry::Command { icon: None, label: label.into(), destructive: false, checked: None, run: Rc::new(run) }
+    }
+
     pub fn toggle(label: impl Into<SharedString>, checked: bool, run: impl Fn() + 'static) -> Self {
         Entry::Command { icon: None, label: label.into(), destructive: false, checked: Some(checked), run: Rc::new(run) }
     }

@@ -1,0 +1,527 @@
+//! What a session's screen shows, and how the engine's events change it. No
+//! interface here: `apply` takes a state and an event and says what else to do.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use nsh_core::prelude::*;
+use orbitdesk_proto::msg::{DisplayInfo, HostInfo, Msg, Permissions, RemoteAction, SessionKind};
+
+use crate::config::{CodecPref, Quality, ViewOpts};
+use crate::controller::Event;
+
+/// Words in the app's language. The language is named, so this needs no
+/// screen to ask which one it is.
+macro_rules! words {
+    ($key:expr $(, $name:ident = $value:expr)*) => {
+        t!($key, locale = crate::i18n::current() $(, $name = $value)*)
+    };
+}
+
+/// How long to keep trying after the other computer restarts.
+pub const RESTART_WAIT: Duration = Duration::from_secs(600);
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct ChatLine {
+    pub mine: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Call {
+    #[default]
+    None,
+    Calling,
+    On,
+}
+
+/// What the other computer wants before it lets the session in.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Ask {
+    pub kind: AskKind,
+    /// The engine's word on what was wrong with the last try.
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AskKind {
+    /// `waiting`: the person there was also asked to click Accept.
+    Password { waiting: bool },
+    /// A code from an authenticator app.
+    Code,
+    /// A Linux account, to start a desktop.
+    Linux,
+}
+
+/// A question or short form of the session, one at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dialog {
+    Note { then_close: bool },
+    /// Image quality and frames per second being picked.
+    Quality(u8, u16),
+    /// The custom scale being picked, in percent.
+    Scale(u16),
+    OsPassword,
+    Restart,
+}
+
+/// Frames and bytes of the last second.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Rate {
+    pub fps: u32,
+    pub bytes_per_sec: usize,
+    /// When it was measured; older than a couple of seconds means idle.
+    pub at: Option<Instant>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct State {
+    pub kind: SessionKind,
+    /// What is happening while not connected.
+    pub status: String,
+    pub connected: bool,
+    pub closed: Option<String>,
+    pub ask: Option<Ask>,
+    pub displays: Vec<DisplayInfo>,
+    pub display: u8,
+    /// The remote screen's size in its pixels.
+    pub size: (usize, usize),
+    pub perms: Permissions,
+    pub info: Option<HostInfo>,
+    pub key_changed: bool,
+    /// The server's name for this session (relay sessions only): notes go to
+    /// the audit log under it.
+    pub server_session: Option<String>,
+    pub quality: Quality,
+    /// Image quality and frames per second, when picked over the presets.
+    pub custom_quality: Option<(u8, u16)>,
+    pub codec: CodecPref,
+    /// Sizes each display over there can switch to, and its size now.
+    pub resolutions: BTreeMap<u8, ((u32, u32), Vec<(u32, u32)>)>,
+    /// Display and input options, remembered for this computer.
+    pub opts: ViewOpts,
+    /// The other computer's pointer, in its screen's pixels.
+    pub cursor: Option<(i32, i32)>,
+    pub chat: Vec<ChatLine>,
+    pub chat_open: bool,
+    pub unread: usize,
+    /// This side records the session: the file and when it started.
+    pub recording: Option<(PathBuf, Instant)>,
+    /// The other computer records the session itself.
+    pub host_recording: bool,
+    /// The other computer's sound plays here.
+    pub sound: bool,
+    pub privacy: bool,
+    /// The other computer's mouse and keyboard are blocked.
+    pub blocked: bool,
+    pub call: Call,
+    pub delay: Option<u32>,
+    pub rate: Rate,
+    /// Restart was asked for then: the session ending soon after is expected.
+    pub restart_asked: Option<Instant>,
+    /// The other computer is restarting: reconnecting since then.
+    pub restarting: Option<Instant>,
+    /// When to try connecting again while it restarts.
+    pub retry_at: Option<Instant>,
+    /// "Switch sides" was asked with this token at this time.
+    pub switching: Option<(String, Instant)>,
+    /// The end-of-session note was asked for already.
+    pub note_asked: bool,
+    pub dialog: Option<Dialog>,
+}
+
+impl State {
+    pub fn new(kind: SessionKind, quality: Quality, codec: CodecPref, opts: ViewOpts) -> Self {
+        State {
+            kind,
+            status: words!("session.connecting").to_string(),
+            connected: false,
+            closed: None,
+            ask: None,
+            displays: Vec::new(),
+            display: 0,
+            size: (0, 0),
+            perms: Permissions::NONE,
+            info: None,
+            key_changed: false,
+            server_session: None,
+            quality,
+            custom_quality: None,
+            codec,
+            resolutions: BTreeMap::new(),
+            opts,
+            cursor: None,
+            chat: Vec::new(),
+            chat_open: false,
+            unread: 0,
+            recording: None,
+            host_recording: false,
+            sound: false,
+            privacy: false,
+            blocked: false,
+            call: Call::None,
+            delay: None,
+            rate: Rate::default(),
+            restart_asked: None,
+            restarting: None,
+            retry_at: None,
+            switching: None,
+            note_asked: false,
+            dialog: None,
+        }
+    }
+
+    /// Mouse and keyboard go to the other computer.
+    pub fn input_on(&self) -> bool {
+        self.connected && self.perms.input && self.kind == SessionKind::Control && !self.opts.view_only
+    }
+
+    /// The name the other computer gives itself.
+    pub fn host_name(&self) -> Option<String> {
+        self.info.as_ref().map(|i| i.hostname.clone()).filter(|h| !h.is_empty())
+    }
+
+    /// Asks for the end-of-session note, once, when this app asks for notes
+    /// and the server knows the session.
+    pub fn ask_note(&mut self, wanted: bool, then_close: bool) -> bool {
+        if self.note_asked || self.server_session.is_none() || !wanted {
+            return false;
+        }
+        self.note_asked = true;
+        self.dialog = Some(Dialog::Note { then_close });
+        true
+    }
+}
+
+/// What the app's settings and the way the session was opened decide.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Setup {
+    /// Show each display of the other computer in a window of its own.
+    pub split_displays: bool,
+    /// The display this session was opened for.
+    pub want_display: Option<u8>,
+    pub ask_for_note: bool,
+}
+
+/// What an event asks for beyond the new state.
+#[derive(Debug, PartialEq)]
+pub enum Effect {
+    Send(Msg),
+    /// A line to show briefly.
+    Toast(String),
+    /// Open these displays in sessions of their own.
+    Split(Vec<u8>),
+}
+
+/// The engine speaks English; this says its messages in the app's language.
+pub fn engine_words(english: &str) -> String {
+    let key = match english {
+        "Connecting…" => "session.connecting",
+        "Connecting directly…" => "status.direct",
+        "Asking the server…" => "status.asking",
+        "Waiting for the other person to accept…" => "status.waiting",
+        "Starting the desktop on the other computer…" => "session.startingDesktop",
+        "Wrong password" => "error.wrongPassword",
+        "Wrong code" => "settings.twoStep.wrongCode",
+        crate::controller::KEY_CHANGED => "session.keyChanged",
+        _ => return english.to_owned(),
+    };
+    words!(key).to_string()
+}
+
+/// The first letter in upper case: the engine's errors start in lower case.
+pub fn capitalize(words: &str) -> String {
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Applies one event. Frames are not events here: their pixels go to the
+/// picture.
+pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Effect> {
+    let mut out = Vec::new();
+    let toast = |words: String, out: &mut Vec<Effect>| out.push(Effect::Toast(words));
+    match event {
+        Event::Status(status) => {
+            if s.restarting.is_none() {
+                s.status = engine_words(&status);
+            }
+        }
+        Event::NeedPassword { waiting, error } => s.ask = Some(Ask { kind: AskKind::Password { waiting }, error }),
+        Event::NeedCode { error } => s.ask = Some(Ask { kind: AskKind::Code, error }),
+        Event::NeedLinuxLogin { error } => s.ask = Some(Ask { kind: AskKind::Linux, error }),
+        Event::Perms(perms) => s.perms = perms,
+        Event::Connected { displays, perms, info, key_changed, session, .. } => {
+            let back = s.restarting.take().is_some();
+            s.server_session = session;
+            s.note_asked = false;
+            s.retry_at = None;
+            s.connected = true;
+            s.closed = None;
+            s.ask = None;
+            s.display = displays.iter().find(|d| d.primary).map(|d| d.index).unwrap_or(0);
+            match setup.want_display.filter(|d| displays.iter().any(|x| x.index == *d)) {
+                Some(d) => {
+                    if d != s.display {
+                        s.display = d;
+                        out.push(Effect::Send(Msg::SelectDisplay(d)));
+                    }
+                }
+                // The first window keeps the main display; each other one
+                // opens in a window of its own.
+                None if setup.want_display.is_none()
+                    && setup.split_displays
+                    && !back
+                    && matches!(s.kind, SessionKind::Control | SessionKind::View) =>
+                {
+                    let others: Vec<u8> = displays.iter().map(|d| d.index).filter(|i| *i != s.display).collect();
+                    if !others.is_empty() {
+                        out.push(Effect::Split(others));
+                    }
+                }
+                None => {}
+            }
+            s.displays = displays;
+            s.perms = perms;
+            s.info = info;
+            s.key_changed = key_changed;
+            s.status.clear();
+            if !matches!(s.kind, SessionKind::FileTransfer | SessionKind::Tunnel) {
+                let (quality, fps) = s.custom_quality.unwrap_or_else(|| s.quality.preset());
+                out.push(Effect::Send(Msg::SetQuality { quality, fps }));
+            }
+            if s.kind == SessionKind::Control && (s.opts.follow_cursor || s.opts.follow_window) {
+                out.push(Effect::Send(Msg::SetFollow { cursor: s.opts.follow_cursor, window: s.opts.follow_window }));
+            }
+            if back {
+                toast(words!("session.back").to_string(), &mut out);
+            }
+        }
+        Event::Cursor { x, y } => s.cursor = Some((x, y)),
+        Event::FollowDisplay(d) => {
+            if d != s.display && s.displays.iter().any(|x| x.index == d) {
+                s.display = d;
+                s.cursor = None;
+                out.push(Effect::Send(Msg::SelectDisplay(d)));
+            }
+        }
+        Event::Delay(ms) => s.delay = Some(ms),
+        Event::Chat(text) => {
+            s.chat.push(ChatLine { mine: false, text });
+            if !s.chat_open {
+                s.unread += 1;
+            }
+        }
+        Event::Recording { on, file, error } => {
+            if let Some(error) = error {
+                toast(capitalize(&error), &mut out);
+            } else if on {
+                s.recording = file.map(|f| (f, now));
+            } else {
+                s.recording = None;
+                if let Some(name) = file.filter(|f| f.exists()).and_then(|f| f.file_stem().map(|n| n.to_string_lossy().into_owned())) {
+                    toast(words!("session.recordingSaved", path = name).to_string(), &mut out);
+                }
+            }
+        }
+        Event::HostRecording(on) => s.host_recording = on,
+        Event::Sound { on, error } => {
+            s.sound = on;
+            if let Some(error) = error {
+                toast(words!("session.noSound", error = error).to_string(), &mut out);
+            }
+        }
+        Event::Voice { on, error } => {
+            let was = s.call;
+            s.call = if on { Call::On } else { Call::None };
+            if let Some(error) = error {
+                toast(capitalize(&error), &mut out);
+            } else if on && was != Call::On {
+                toast(words!("session.callStarted").to_string(), &mut out);
+            } else if !on && was != Call::None {
+                toast(words!("session.callEnded").to_string(), &mut out);
+            }
+        }
+        Event::Resolutions { display, current, list } => {
+            if let Some(d) = s.displays.iter_mut().find(|d| d.index == display) {
+                (d.width, d.height) = current;
+            }
+            s.resolutions.insert(display, (current, list));
+        }
+        Event::Printed { file, error } => match (file, error) {
+            (_, Some(e)) => toast(words!("session.printFailed", error = e).to_string(), &mut out),
+            (Some(f), None) => toast(words!("session.printed", path = f.display().to_string()).to_string(), &mut out),
+            (None, None) => {}
+        },
+        Event::Privacy { on, error } => {
+            s.privacy = on;
+            match error {
+                Some(error) => toast(capitalize(&error), &mut out),
+                None if on => toast(words!("session.privacyOn").to_string(), &mut out),
+                None => toast(words!("session.privacyOff").to_string(), &mut out),
+            }
+        }
+        Event::ActionDone { action, error: Some(error) } => {
+            match action {
+                RemoteAction::Restart | RemoteAction::Elevate => s.restart_asked = None,
+                RemoteAction::SwitchSides => s.switching = None,
+                RemoteAction::BlockInputOn | RemoteAction::BlockInputOff => s.blocked = action == RemoteAction::BlockInputOn,
+                _ => {}
+            }
+            toast(capitalize(&error), &mut out);
+        }
+        Event::ActionDone { action, error: None } => match action {
+            RemoteAction::BlockInputOn => {
+                s.blocked = true;
+                toast(words!("session.theirInputBlocked").to_string(), &mut out);
+            }
+            RemoteAction::BlockInputOff => {
+                s.blocked = false;
+                toast(words!("session.theirInputBack").to_string(), &mut out);
+            }
+            RemoteAction::Restart => {
+                s.restart_asked = Some(now);
+                toast(words!("session.restarting").to_string(), &mut out);
+            }
+            RemoteAction::LockScreen => toast(words!("session.lockedThere").to_string(), &mut out),
+            RemoteAction::Elevate => {
+                // Like a restart: the session ends, then comes back.
+                s.restart_asked = Some(now);
+                toast(words!("session.elevating", app = "Orbitdesk").to_string(), &mut out);
+            }
+            _ => {}
+        },
+        Event::Closed(reason) => {
+            let was = s.connected;
+            s.connected = false;
+            s.ask = None;
+            s.dialog = None;
+            s.recording = None;
+            s.sound = false;
+            s.privacy = false;
+            s.blocked = false;
+            s.call = Call::None;
+            // Expected after a restart: wait for the computer to come back.
+            if was && s.restart_asked.is_some_and(|t| now.duration_since(t) < Duration::from_secs(120)) {
+                s.restart_asked = None;
+                s.restarting = Some(now);
+            }
+            if let Some(since) = s.restarting {
+                if now.duration_since(since) < RESTART_WAIT {
+                    s.retry_at = Some(now + Duration::from_secs(if was { 15 } else { 5 }));
+                    s.status = words!("session.waitingBack").to_string();
+                } else {
+                    s.restarting = None;
+                    s.closed = Some(words!("session.notBack").to_string());
+                }
+            } else {
+                s.closed = Some(reason);
+                if was {
+                    s.ask_note(setup.ask_for_note, false);
+                }
+            }
+        }
+        // Terminals, files and tunnels read their own events.
+        _ => {}
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> State {
+        State::new(SessionKind::Control, Quality::default(), CodecPref::default(), ViewOpts::default())
+    }
+
+    fn display(index: u8, primary: bool) -> DisplayInfo {
+        DisplayInfo { index, name: String::new(), width: 1920, height: 1080, primary }
+    }
+
+    fn connected(displays: Vec<DisplayInfo>) -> Event {
+        Event::Connected {
+            displays,
+            perms: Permissions::NONE,
+            info: None,
+            fingerprint: String::new(),
+            key_changed: false,
+            session: Some("s1".into()),
+        }
+    }
+
+    #[test]
+    fn connecting_picks_the_primary_display_and_sends_the_quality() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        let effects = apply(&mut s, &Setup::default(), Instant::now(), connected(vec![display(0, false), display(1, true)]));
+        assert!(s.connected && s.display == 1);
+        assert_eq!(effects.len(), 1, "{effects:?}");
+        assert!(matches!(effects[0], Effect::Send(Msg::SetQuality { .. })));
+    }
+
+    #[test]
+    fn displays_in_windows_split_the_others_off() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        let setup = Setup { split_displays: true, ..Default::default() };
+        let effects = apply(&mut s, &setup, Instant::now(), connected(vec![display(0, true), display(1, false)]));
+        assert!(effects.contains(&Effect::Split(vec![1])));
+        // A window opened for one display asks for it instead.
+        let mut s = state();
+        let setup = Setup { split_displays: true, want_display: Some(1), ..Default::default() };
+        let effects = apply(&mut s, &setup, Instant::now(), connected(vec![display(0, true), display(1, false)]));
+        assert!(effects.contains(&Effect::Send(Msg::SelectDisplay(1))));
+        assert!(!effects.iter().any(|e| matches!(e, Effect::Split(_))));
+    }
+
+    #[test]
+    fn a_restart_waits_for_the_computer_and_gives_up_in_the_end() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        let start = Instant::now();
+        let setup = Setup { ask_for_note: true, ..Default::default() };
+        apply(&mut s, &setup, start, connected(vec![display(0, true)]));
+        apply(&mut s, &setup, start, Event::ActionDone { action: RemoteAction::Restart, error: None });
+        apply(&mut s, &setup, start, Event::Closed("gone".into()));
+        assert!(s.restarting.is_some() && s.closed.is_none() && s.dialog.is_none());
+        assert_eq!(s.retry_at, Some(start + Duration::from_secs(15)));
+        apply(&mut s, &setup, start + RESTART_WAIT, Event::Closed("gone".into()));
+        assert!(s.restarting.is_none() && s.closed.is_some());
+    }
+
+    #[test]
+    fn a_session_that_ends_asks_for_its_note_once() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        let setup = Setup { ask_for_note: true, ..Default::default() };
+        apply(&mut s, &setup, Instant::now(), connected(vec![display(0, true)]));
+        apply(&mut s, &setup, Instant::now(), Event::Closed("closed there".into()));
+        assert_eq!(s.dialog, Some(Dialog::Note { then_close: false }));
+        assert_eq!(s.closed.as_deref(), Some("closed there"));
+        assert!(!s.ask_note(true, true));
+    }
+
+    #[test]
+    fn chat_counts_what_was_not_seen() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        apply(&mut s, &Setup::default(), Instant::now(), Event::Chat("hi".into()));
+        s.chat_open = true;
+        apply(&mut s, &Setup::default(), Instant::now(), Event::Chat("there".into()));
+        assert_eq!((s.unread, s.chat.len()), (1, 2));
+    }
+}

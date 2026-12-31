@@ -1501,7 +1501,8 @@ fn change_id(page: Page, open: Signal<bool>) -> impl IntoElement {
         });
     };
     ui::dialog(
-        open,
+        move || open.get(),
+        move || open.set(false),
         || t!("home.changeId").into(),
         move || {
             view()

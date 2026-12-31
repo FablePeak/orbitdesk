@@ -6,7 +6,7 @@ mod incoming;
 mod job;
 mod peers;
 mod scene;
-mod sessions;
+mod session;
 mod settings;
 mod shell;
 mod sign_in;
@@ -108,10 +108,10 @@ pub struct AppProps {
 #[component]
 pub fn App(props: AppProps) -> impl IntoElement {
     let core = ENGINES.lock().unwrap()[props.engine.get_untracked() as usize].clone();
-    let store = Store::new(core);
+    let toasts = ui::Toasts::new();
+    let store = Store::new(core, toasts);
     speak(&store.cfg.get_untracked().language);
     apply_theme(store.cfg.get_untracked().theme);
-    let toasts = ui::Toasts::new();
     provide_context(store);
     provide_context(toasts);
     store.watch();
@@ -125,7 +125,7 @@ pub fn App(props: AppProps) -> impl IntoElement {
                 .font_family("Be Vietnam Pro")
                 .child(shell::shell(|place| match place {
                     Place::Home => home::home().into_element(),
-                    Place::Sessions => sessions::sessions().into_element(),
+                    Place::Sessions => session::sessions().into_element(),
                     Place::Incoming => incoming::incoming().into_element(),
                     Place::Settings => settings::settings().into_element(),
                     Place::Files | Place::Recordings => soon(place).into_element(),
