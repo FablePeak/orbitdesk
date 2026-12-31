@@ -371,8 +371,14 @@ impl World {
             if overlaps(screens[at + 1], card) {
                 spots.extend([clear(card.1 - 22.0), clear(card.1 - 44.0)]);
             }
-            let bare = |area: &Area| screens.iter().enumerate().all(|(of, &s)| of == at + 1 || !overlaps(*area, s));
-            let spot = spots.iter().flatten().copied().find(bare).or_else(|| spots.iter().flatten().copied().next());
+            // How much of it would lie over another computer's screen.
+            let over = |area: Area| {
+                let others = screens.iter().enumerate().filter(|(of, _)| *of != at + 1);
+                others.map(|(_, &screen)| share(area, screen)).fold(0.0, f32::max)
+            };
+            // Of those with the least, the first: on a crowded plate some of
+            // it may have to, which is better than no name.
+            let spot = spots.iter().flatten().copied().min_by(|a, b| over(*a).total_cmp(&over(*b)));
             if let Some(area) = spot {
                 names.push(area);
             }
@@ -401,6 +407,13 @@ type Area = (f32, f32, f32, f32);
 
 fn overlaps(a: Area, b: Area) -> bool {
     a.0 < b.2 && a.2 > b.0 && a.1 < b.3 && a.3 > b.1
+}
+
+/// How much of `a` lies under `over`, from 0 to 1.
+fn share(a: Area, over: Area) -> f32 {
+    let across = (a.2.min(over.2) - a.0.max(over.0)).max(0.0);
+    let down = (a.3.min(over.3) - a.1.max(over.1)).max(0.0);
+    across * down / ((a.2 - a.0) * (a.3 - a.1))
 }
 
 /// Where the screen standing at `x`, `z` is drawn.
@@ -734,16 +747,27 @@ mod tests {
         (frame, world.camera.unwrap())
     }
 
-    fn share(a: Area, over: Area) -> f32 {
-        let across = (a.2.min(over.2) - a.0.max(over.0)).max(0.0);
-        let down = (a.3.min(over.3) - a.1.max(over.1)).max(0.0);
-        across * down / ((a.2 - a.0) * (a.3 - a.1))
-    }
-
     fn name_area(tag: &Tag) -> Area {
         let middle = tag.x + tag.width / 2.0 + tag.aside;
         let half = tag.name.chars().count().min(24) as f32 * 4.0 + 8.0;
         (middle - half, tag.y + tag.label, middle + half, tag.y + tag.label + 20.0)
+    }
+
+    /// A name that would lie over the screen of another goes elsewhere: seven
+    /// computers, one of them away, in the window the pictures are taken in.
+    #[test]
+    fn names_keep_off_the_other_screens() {
+        let (view, covered) = WINDOWS[1];
+        let online = [true, true, true, true, true, true, false];
+        let (frame, camera) = settled(&online, 0, view, covered);
+        let drawn = |t: &Tag| (t.x, t.y, t.x + t.width, t.y + t.height);
+        let mut screens = vec![("this computer", screen(&camera, 0.0, 0.0, 1.18))];
+        screens.extend(frame.tags.iter().map(|t| (t.id.as_str(), drawn(t))));
+        for tag in frame.tags.iter().filter(|t| t.named) {
+            for &(other, screen) in &screens {
+                assert!(other == tag.id || share(name_area(tag), screen) <= 0.25, "{} over {other}", tag.id);
+            }
+        }
     }
 
     /// One to five computers: each is seen, or at least its name is, whichever
@@ -767,6 +791,9 @@ mod tests {
                             assert!(tag.named, "no name at {at}");
                             assert!(share(name, card) == 0.0 && name.0 >= covered.left && name.1 >= covered.top, "name covered at {at}");
                             assert!(share(name, mine) == 0.0, "name over this computer's screen at {at}");
+                            let others = frame.tags.iter().filter(|t| t.id != tag.id);
+                            let worst = others.map(|t| share(name, (t.x, t.y, t.x + t.width, t.y + t.height))).fold(0.0, f32::max);
+                            assert!(worst <= 0.25, "name over another screen at {at}");
                             assert!(share(drawn, panels) < 0.2, "under the panels at {at}");
                         }
                     }
