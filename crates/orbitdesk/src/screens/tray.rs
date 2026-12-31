@@ -60,6 +60,15 @@ pub fn attach(store: Store, window: WindowRef) {
             }
         }
     });
+    // The other computer asked to switch sides: the window it is shown in may
+    // be hidden.
+    let asked = window.clone();
+    effect(move || {
+        if store.switched.get() > 0 {
+            asked.show();
+            asked.focus();
+        }
+    });
     // A click on the Dock icon.
     on_reopen(open.clone());
     effect(move || {

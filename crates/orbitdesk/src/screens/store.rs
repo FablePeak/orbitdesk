@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use orbitdesk_proto::book::{Book, BookOp};
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Handle, browse::Browse, incoming::Person, job::Jobs, session::Sessions};
+use super::{Handle, browse::Browse, incoming::Person, job::Jobs, session, session::Sessions};
 use crate::{
     books::Which,
     config::Config,
@@ -82,6 +82,8 @@ pub struct Store {
     pub toasts: Toasts,
     /// Let in just now, until the session is listed.
     pub accepting: Signal<Option<Person>>,
+    /// Counts the sessions this computer opened because the other side asked.
+    pub switched: Signal<u64>,
     /// A newer release, once a check finds one, and whether it is installing.
     pub update: Signal<Option<crate::update::Release>>,
     pub updating: Signal<bool>,
@@ -111,6 +113,7 @@ impl Store {
             exporting: signal(None),
             toasts,
             accepting: signal(None),
+            switched: signal(0),
             update: signal(None),
             updating: signal(false),
             owner: Owner::current(),
@@ -234,6 +237,16 @@ impl Store {
         self.refresh();
     }
 
+    /// A computer controlled from here asked to switch sides: it gets to
+    /// control this one, so a session to it opens with the token it was handed.
+    fn switch_back(&self) {
+        let asked = std::mem::take(&mut self.core().state.lock().unwrap().switch_out);
+        for (id, token) in asked {
+            session::open(*self, id, token, SessionKind::Control);
+            self.switched.update(|n| *n += 1);
+        }
+    }
+
     /// Refreshes whenever the engine says it changed, for as long as the
     /// screen that asks lives.
     pub fn watch(&self) {
@@ -246,6 +259,7 @@ impl Store {
             loop {
                 changed.notified().await;
                 store.refresh();
+                store.switch_back();
             }
         });
     }

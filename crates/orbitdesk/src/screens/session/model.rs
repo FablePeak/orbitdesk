@@ -274,6 +274,12 @@ const SAID: &[(&str, &str)] = &[
     ("no Linux account was given", "error.host.noLinuxAccount"),
     ("couldn't sign in to that Linux account", "error.host.linuxSignInFailed"),
     ("this computer has no camera", "error.host.noCamera"),
+    ("switching sides needs control of this computer", "error.switch.needsControl"),
+    ("nobody is at the other computer to see the switched session", "error.switch.nobodyThere"),
+    ("this session came straight over the network, without an ID to connect back to", "error.switch.noId"),
+    ("that switch request isn't valid", "error.switch.invalid"),
+    ("voice calls aren't allowed in this session", "error.voice.notAllowed"),
+    ("nobody is at that computer to answer", "error.voice.nobodyThere"),
 ];
 
 /// The engine, the other computer and the server speak English; this says
@@ -379,7 +385,7 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
         }
         Event::Recording { on, file, error } => {
             if let Some(error) = error {
-                toast(capitalize(&error), &mut out);
+                toast(engine_words(&error), &mut out);
             } else if on {
                 s.recording = file.map(|f| (f, now));
             } else {
@@ -400,7 +406,7 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
             let was = s.call;
             s.call = if on { Call::On } else { Call::None };
             if let Some(error) = error {
-                toast(capitalize(&error), &mut out);
+                toast(engine_words(&error), &mut out);
             } else if on && was != Call::On {
                 toast(words!("session.callStarted").to_string(), &mut out);
             } else if !on && was != Call::None {
@@ -421,7 +427,7 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
         Event::Privacy { on, error } => {
             s.privacy = on;
             match error {
-                Some(error) => toast(capitalize(&error), &mut out),
+                Some(error) => toast(engine_words(&error), &mut out),
                 None if on => toast(words!("session.privacyOn").to_string(), &mut out),
                 None => toast(words!("session.privacyOff").to_string(), &mut out),
             }
@@ -433,7 +439,7 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
                 RemoteAction::BlockInputOn | RemoteAction::BlockInputOff => s.blocked = action == RemoteAction::BlockInputOn,
                 _ => {}
             }
-            toast(capitalize(&error), &mut out);
+            toast(engine_words(&error), &mut out);
         }
         Event::ActionDone { action, error: None } => match action {
             RemoteAction::BlockInputOn => {

@@ -92,6 +92,9 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Gaps
 
+"Switch sides" is written and covered by no test yet; it was not tried live
+(on one computer it would have shown the desktop itself).
+
 The update banner was looked at with a made-up newer version. No release
 carries `latest.json` yet, so checking, downloading and installing are covered
 by unit tests only, and that box stays open.
