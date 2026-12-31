@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Sblocca l'input dell'utente",
   "toolbar.unpin": "Nascondi automaticamente la barra",
   "toolbar.zoomCursor": "Ingrandisci cursore",
+  "tray.open": "Apri %{app}",
+  "tray.quit": "Esci",
   "tunnels.add": "Inoltra porta",
   "tunnels.connections": "%{count} connessioni aperte",
   "tunnels.empty": "Ancora nessuna porta inoltrata",
@@ -604,6 +606,7 @@
   "update.onStartup": "Cerca aggiornamenti all'avvio",
   "update.thisVersion": "Questa è la versione %{version}.",
   "update.title": "Aggiornamenti",
+  "window.connection": "%{app}: Connessione",
   "window.fileTransfer": "Trasferimento file",
   "window.portForward": "Inoltro porte",
   "window.remoteDesktop": "Desktop remoto"

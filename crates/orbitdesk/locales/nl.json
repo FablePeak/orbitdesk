@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Gebruikersinvoer deblokkeren",
   "toolbar.unpin": "Werkbalk automatisch verbergen",
   "toolbar.zoomCursor": "Cursor vergroten",
+  "tray.open": "%{app} openen",
+  "tray.quit": "Afsluiten",
   "tunnels.add": "Poort doorsturen",
   "tunnels.connections": "%{count} open verbindingen",
   "tunnels.empty": "Nog geen doorgeschakelde poorten",
@@ -604,6 +606,7 @@
   "update.onStartup": "Bij het starten controleren op updates",
   "update.thisVersion": "Dit is versie %{version}.",
   "update.title": "Updates",
+  "window.connection": "%{app}: Verbinding",
   "window.fileTransfer": "Bestandsoverdracht",
   "window.portForward": "Poortdoorschakeling",
   "window.remoteDesktop": "Extern bureaublad"

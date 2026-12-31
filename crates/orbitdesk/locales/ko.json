@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "사용자 입력 차단 해제",
   "toolbar.unpin": "도구 모음 자동 숨기기",
   "toolbar.zoomCursor": "커서 확대",
+  "tray.open": "%{app} 열기",
+  "tray.quit": "종료",
   "tunnels.add": "포트 전달",
   "tunnels.connections": "열린 연결 %{count}개",
   "tunnels.empty": "아직 포워딩된 포트가 없습니다",
@@ -604,6 +606,7 @@
   "update.onStartup": "시작할 때 업데이트 확인",
   "update.thisVersion": "버전 %{version}입니다.",
   "update.title": "업데이트",
+  "window.connection": "%{app}: 연결",
   "window.fileTransfer": "파일 전송",
   "window.portForward": "포트 포워딩",
   "window.remoteDesktop": "원격 데스크톱"

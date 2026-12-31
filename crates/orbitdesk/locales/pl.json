@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Odblokuj wejście użytkownika",
   "toolbar.unpin": "Automatycznie ukrywaj pasek",
   "toolbar.zoomCursor": "Powiększ kursor",
+  "tray.open": "Otwórz %{app}",
+  "tray.quit": "Zakończ",
   "tunnels.add": "Przekieruj port",
   "tunnels.connections": "Otwarte połączenia: %{count}",
   "tunnels.empty": "Brak przekierowanych portów",
@@ -604,6 +606,7 @@
   "update.onStartup": "Sprawdzaj aktualizacje przy uruchomieniu",
   "update.thisVersion": "To jest wersja %{version}.",
   "update.title": "Aktualizacje",
+  "window.connection": "%{app}: Połączenie",
   "window.fileTransfer": "Przesyłanie plików",
   "window.portForward": "Przekierowanie portów",
   "window.remoteDesktop": "Zdalny pulpit"

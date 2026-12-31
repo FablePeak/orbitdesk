@@ -3,6 +3,7 @@
 
 mod browse;
 mod browse_view;
+mod connection;
 mod home;
 mod incoming;
 mod job;
@@ -14,12 +15,13 @@ mod settings;
 mod shell;
 mod sign_in;
 mod store;
+mod tray;
 mod updates;
 
 use std::sync::{Arc, Mutex};
 
 use nsh_core::desktop::WindowAttributes;
-use nsh_core::element::desktop::window as app_window;
+use nsh_core::element::desktop::{current_window, window as app_window};
 use nsh_core::element::set_color_scheme;
 use nsh_core::i18n::{Translations, set_locale};
 use nsh_core::platform::{Appearance, Locale};
@@ -82,8 +84,10 @@ pub fn run(core: CoreRef) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn attributes() -> WindowAttributes {
+/// `hides`: a press on close only puts the window away (see [`tray`]).
+fn attributes(hides: bool) -> WindowAttributes {
     let mut window = WindowAttributes::default();
+    window.close_on_press = Some(!hides);
     window.min_size = Some(Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))));
     window
 }
@@ -121,21 +125,23 @@ pub fn App(props: AppProps) -> impl IntoElement {
     app_window()
         .id("main")
         .title("Orbitdesk")
-        .attributes(attributes())
+        .attributes(move || attributes(tray::keeps_running(store)))
         .content(move || {
+            tray::attach(store, current_window());
             view()
                 .flex_1()
                 .font_family("Be Vietnam Pro")
                 .child(shell::shell(|place| match place {
                     Place::Home => home::home().into_element(),
                     Place::Sessions => session::sessions().into_element(),
-                    Place::Incoming => incoming::incoming().into_element(),
+                    Place::Incoming => incoming::incoming(false).into_element(),
                     Place::Settings => settings::settings().into_element(),
                     Place::Files => session::file_sessions().into_element(),
                     Place::Recordings => recordings::recordings().into_element(),
                     Place::SignIn => sign_in::sign_in().into_element(),
                 }))
                 .child(toasts.layer())
+                .child(connection::connection_window(store))
         })
 }
 

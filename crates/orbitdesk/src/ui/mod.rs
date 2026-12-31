@@ -34,6 +34,9 @@ pub use switch::switch;
 pub use tip::tip;
 pub use toast::{Toasts, toasts};
 
+/// The app's mark: the tray's icon.
+pub const MARK: &str = include_str!("mark.svg");
+
 /// Corner radii.
 pub mod radius {
     pub const PANEL: f32 = 20.0;

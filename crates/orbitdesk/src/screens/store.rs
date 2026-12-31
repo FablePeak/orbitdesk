@@ -3,18 +3,22 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use nsh_core::prelude::*;
 use orbitdesk_proto::book::{Book, BookOp};
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Handle, browse::Browse, session::Sessions};
+use super::{Handle, browse::Browse, incoming::Person, session::Sessions};
 use crate::{
     books::Which,
     config::Config,
     core::{CoreRef, Link},
     ui::Toasts,
 };
+
+/// How long a session may take to be listed after it was let in.
+const ARRIVES_WITHIN: Duration = Duration::from_secs(10);
 
 /// The places the rail goes to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +80,10 @@ pub struct Store {
     /// How far a recording's export is, in percent, while one runs.
     pub exporting: Signal<Option<u32>>,
     pub toasts: Toasts,
+    /// Let in just now, until the session is listed.
+    pub accepting: Signal<Option<Person>>,
+    /// The root's, for timers that outlive the screen that starts them.
+    owner: Owner,
 }
 
 impl Store {
@@ -99,6 +107,8 @@ impl Store {
             browse: Browse::new(),
             exporting: signal(None),
             toasts,
+            accepting: signal(None),
+            owner: Owner::current(),
         };
         store.refresh();
         store
@@ -117,8 +127,9 @@ impl Store {
         if let Some(words) = notice {
             self.toasts.say(words);
         }
+        let awaited = self.accepting.with_untracked(|a| a.as_ref().map(|a| a.session.clone()));
         // Copy out first: setting a signal can run code that reads the engine.
-        let (cfg, link, id, otp, account, online, asking, connected, shut) = {
+        let (cfg, link, id, otp, account, online, asking, connected, shut, arrived) = {
             let s = core.state.lock().unwrap();
             (
                 s.cfg.clone(),
@@ -130,6 +141,7 @@ impl Store {
                 s.asks.len(),
                 s.incoming.len(),
                 s.incoming.iter().any(|i| i.kind == SessionKind::Control && !i.perms.lock().unwrap().remote_config),
+                awaited.is_some_and(|w| s.incoming.iter().any(|i| i.session == w)),
             )
         };
         self.cfg.set(Settings(Arc::new(cfg)));
@@ -141,7 +153,24 @@ impl Store {
         self.asking.set(asking);
         self.connected.set(connected);
         self.shut.set(shut);
+        if arrived {
+            self.accepting.set(None);
+        }
         self.changes.update(|n| *n += 1);
+    }
+
+    /// `person` is being let in: their card stays until the session is
+    /// listed, so the window that shows it does not close in between.
+    pub(super) fn accept(&self, person: Person) {
+        let (accepting, session) = (self.accepting, person.session.clone());
+        accepting.set(Some(person));
+        self.owner.run(|| {
+            let _ = set_timeout(ARRIVES_WITHIN, move || {
+                if accepting.with_untracked(|a| a.as_ref().is_some_and(|a| a.session == session)) {
+                    accepting.set(None);
+                }
+            });
+        });
     }
 
     /// The address book shown, its contents and whether it can be changed

@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Unblock user input",
   "toolbar.unpin": "Hide the toolbar on its own",
   "toolbar.zoomCursor": "Zoom cursor",
+  "tray.open": "Open %{app}",
+  "tray.quit": "Quit",
   "tunnels.add": "Forward port",
   "tunnels.connections": "%{count} open connections",
   "tunnels.empty": "No ports forwarded yet",
@@ -604,6 +606,7 @@
   "update.onStartup": "Check for updates on startup",
   "update.thisVersion": "This is version %{version}.",
   "update.title": "Updates",
+  "window.connection": "%{app}: Connection",
   "window.fileTransfer": "File Transfer",
   "window.portForward": "Port Forward",
   "window.remoteDesktop": "Remote Desktop"

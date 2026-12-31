@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Buka blokir input pengguna",
   "toolbar.unpin": "Sembunyikan bilah alat otomatis",
   "toolbar.zoomCursor": "Perbesar kursor",
+  "tray.open": "Buka %{app}",
+  "tray.quit": "Keluar",
   "tunnels.add": "Teruskan port",
   "tunnels.connections": "%{count} koneksi terbuka",
   "tunnels.empty": "Belum ada port yang diteruskan",
@@ -604,6 +606,7 @@
   "update.onStartup": "Periksa pembaruan saat aplikasi dibuka",
   "update.thisVersion": "Ini versi %{version}.",
   "update.title": "Pembaruan",
+  "window.connection": "%{app}: Koneksi",
   "window.fileTransfer": "Transfer File",
   "window.portForward": "Penerusan Port",
   "window.remoteDesktop": "Desktop Jarak Jauh"

@@ -2,6 +2,7 @@
 //! the rail moves to the bottom.
 
 use nsh_base::{tab, tabs, theme};
+use nsh_core::element::ImageSrc;
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
@@ -45,6 +46,13 @@ fn rail() -> impl IntoElement {
                 .style_when(narrow, |s| s.top(px(4.0)).bottom(px(4.0)))
                 .style_when(move || !narrow(), |s| s.left(px(3.0)).right(px(3.0)))
         });
+    // The app's mark heads the rail; along the bottom there is no room.
+    items = items.child(
+        view()
+            .mb(px(8.0))
+            .style_when(narrow, |s| s.hidden())
+            .child(image(ImageSrc::svg_markup(ui::MARK)).size(px(40.0))),
+    );
     for (place, which, key) in PLACES {
         // Settings and Sign in sit at the far end.
         if place == Place::Settings {

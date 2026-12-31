@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "解除封鎖使用者輸入",
   "toolbar.unpin": "自動隱藏工具列",
   "toolbar.zoomCursor": "放大游標",
+  "tray.open": "開啟 %{app}",
+  "tray.quit": "結束",
   "tunnels.add": "轉送連接埠",
   "tunnels.connections": "%{count} 個開啟的連線",
   "tunnels.empty": "尚無轉送的連接埠",
@@ -604,6 +606,7 @@
   "update.onStartup": "啟動時檢查更新",
   "update.thisVersion": "目前版本為 %{version}。",
   "update.title": "更新",
+  "window.connection": "%{app}：連線",
   "window.fileTransfer": "檔案傳輸",
   "window.portForward": "連接埠轉送",
   "window.remoteDesktop": "遠端桌面"

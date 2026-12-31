@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Débloquer la saisie de l'utilisateur",
   "toolbar.unpin": "Masquer automatiquement la barre d'outils",
   "toolbar.zoomCursor": "Agrandir le curseur",
+  "tray.open": "Ouvrir %{app}",
+  "tray.quit": "Quitter",
   "tunnels.add": "Rediriger le port",
   "tunnels.connections": "%{count} connexions ouvertes",
   "tunnels.empty": "Aucun port redirigé pour l'instant",
@@ -604,6 +606,7 @@
   "update.onStartup": "Rechercher des mises à jour au démarrage",
   "update.thisVersion": "Ceci est la version %{version}.",
   "update.title": "Mises à jour",
+  "window.connection": "%{app} : Connexion",
   "window.fileTransfer": "Transfert de fichiers",
   "window.portForward": "Redirection de ports",
   "window.remoteDesktop": "Bureau à distance"

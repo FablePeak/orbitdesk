@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Разблокировать ввод пользователя",
   "toolbar.unpin": "Скрывать панель автоматически",
   "toolbar.zoomCursor": "Увеличить курсор",
+  "tray.open": "Открыть %{app}",
+  "tray.quit": "Выход",
   "tunnels.add": "Перенаправить порт",
   "tunnels.connections": "Открытых подключений: %{count}",
   "tunnels.empty": "Проброшенных портов пока нет",
@@ -604,6 +606,7 @@
   "update.onStartup": "Проверять обновления при запуске",
   "update.thisVersion": "Это версия %{version}.",
   "update.title": "Обновления",
+  "window.connection": "%{app}: Подключение",
   "window.fileTransfer": "Передача файлов",
   "window.portForward": "Проброс портов",
   "window.remoteDesktop": "Удалённый рабочий стол"

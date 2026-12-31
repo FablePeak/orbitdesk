@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "解除阻止用户输入",
   "toolbar.unpin": "自动隐藏工具栏",
   "toolbar.zoomCursor": "放大光标",
+  "tray.open": "打开 %{app}",
+  "tray.quit": "退出",
   "tunnels.add": "转发端口",
   "tunnels.connections": "%{count} 个打开的连接",
   "tunnels.empty": "暂无转发的端口",
@@ -604,6 +606,7 @@
   "update.onStartup": "启动时检查更新",
   "update.thisVersion": "当前版本为 %{version}。",
   "update.title": "更新",
+  "window.connection": "%{app}：连接",
   "window.fileTransfer": "文件传输",
   "window.portForward": "端口转发",
   "window.remoteDesktop": "远程桌面"

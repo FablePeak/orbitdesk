@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "ユーザー入力のブロックを解除",
   "toolbar.unpin": "ツールバーを自動的に隠す",
   "toolbar.zoomCursor": "カーソルを拡大",
+  "tray.open": "%{app} を開く",
+  "tray.quit": "終了",
   "tunnels.add": "ポートを転送",
   "tunnels.connections": "%{count} 件の接続が開いています",
   "tunnels.empty": "まだ転送中のポートはありません",
@@ -604,6 +606,7 @@
   "update.onStartup": "起動時にアップデートを確認",
   "update.thisVersion": "バージョン %{version} です。",
   "update.title": "アップデート",
+  "window.connection": "%{app}：接続",
   "window.fileTransfer": "ファイル転送",
   "window.portForward": "ポート転送",
   "window.remoteDesktop": "リモートデスクトップ"

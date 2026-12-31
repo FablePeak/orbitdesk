@@ -78,14 +78,14 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Incoming (`cm.rs`)
 
-- [ ] Its own small window at the bottom right, opened when someone asks or is connected
-- [ ] Who asks and for what, Accept or Dismiss
+- [x] Its own small window at the bottom right, opened when someone asks or is connected
+- [x] Who asks and for what, Accept or Dismiss
 - [ ] Connected sessions: time, permissions that can be changed, chat and reply, voice call (answer, decline, hang up), disconnect, the privacy, blocked input and recording notices
 
 ## App (`mod.rs`, `tray.rs`, `brand.rs`, `ontop.rs`)
 
-- [ ] Tray: open, quit, tooltip with the ID, double click (left click on Linux); off with `ORBITDESK_NO_TRAY` or the `hide-tray` flag
-- [ ] Closing the window keeps the app in the tray while it can take sessions
+- [x] Tray: open, quit, tooltip with the ID, double click (left click on Linux); off with `ORBITDESK_NO_TRAY` or the `hide-tray` flag
+- [x] Closing the window keeps the app in the tray while it can take sessions
 - [ ] Organization's branding: app name, accent color, logo
 - [ ] "Switch sides" opens the session back
 - [x] Theme follows the setting at once
@@ -94,7 +94,7 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 Checked in the running app on Windows: the ticked boxes, the 3D scene, and
 that Settings lays out in light and dark, English and Vietnamese. The rest of
-Settings and Incoming is written but not tried yet, so it stays unticked.
+Settings is written but not tried yet, so it stays unticked.
 macOS and Linux have not been run.
 
 Shared books were tried against a server run on this computer: a read-only,
@@ -105,6 +105,15 @@ password kept in its book, without asking.
 Covered by tests but not tried live: filtering by intersection, unselecting all
 tags, and a computer answering on the local network. Forget password, Wake up
 and starting RDP from the peer menu were not tried.
+
+The tray and the incoming window were tried on Windows: open and quit from the
+tray menu, closing to the tray and back, `ORBITDESK_NO_TRAY` (the `hide-tray`
+flag was not); a tunnel and a control request from a second copy, accepted,
+dismissed and disconnected, a chat message received, and the window as tall as
+its card, scrolling where the screen is too short (simulated). Not tried:
+changing a permission, replying, voice calls and the privacy, blocked input and
+recording notices, so that box stays open. The warning under a request says the
+other person will see the screen whatever they ask for, as before.
 
 The session window was tried on Windows between two copies on one computer,
 over a direct connection: password, the picture, the toolbar, the display and

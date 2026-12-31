@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use nsh_base::{checkbox, tab, tabs, theme};
+use nsh_core::element::{LinkedSignal, linked_signal};
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::{Permissions, SessionKind};
 
@@ -13,8 +14,8 @@ use crate::ui::{self, Eased, Icon, Look, motion, radius};
 
 /// One person, asking or connected, as the screen reads them.
 #[derive(Clone, PartialEq)]
-struct Person {
-    session: String,
+pub(super) struct Person {
+    pub(super) session: String,
     who: String,
     /// Their account on the server, which the server vouches for.
     user: Option<String>,
@@ -33,7 +34,8 @@ struct Person {
     call: Call,
 }
 
-fn people(core: &CoreRef) -> Vec<Person> {
+/// Everyone asking or in; `accepting` is one let in and not listed yet.
+fn people(core: &CoreRef, accepting: Option<Person>) -> Vec<Person> {
     let state = core.state.lock().unwrap();
     let asking = state.asks.iter().map(|a| Person {
         session: a.session.clone(),
@@ -65,7 +67,11 @@ fn people(core: &CoreRef) -> Vec<Person> {
         recording: (i.recording, i.host_recording),
         call: i.call,
     });
-    asking.chain(connected).collect()
+    let mut all: Vec<Person> = asking.chain(connected).collect();
+    if let Some(person) = accepting.filter(|a| all.iter().all(|p| p.session != a.session)) {
+        all.push(person);
+    }
+    all
 }
 
 type Field = fn(&mut Permissions) -> &mut bool;
@@ -88,33 +94,41 @@ fn has(mut perms: Permissions, field: Field) -> bool {
     *field(&mut perms)
 }
 
-pub fn incoming() -> View {
+/// Lets a column give way on a short page. A window that fits its content
+/// needs every part at its full height, or it measures them as nothing.
+fn gives_way(view: View, fitted: bool) -> View {
+    if fitted { view } else { view.flex_shrink(1.0).min_h(px(0.0)) }
+}
+
+/// Who asks and who is in; `fitted` in a window as tall as this.
+pub fn incoming(fitted: bool) -> View {
     let store = store();
     // Counts the seconds connected.
     let clock = signal(0u32);
     let _ = set_interval(Duration::from_secs(1), move || clock.update(|c| *c += 1));
     let list = computed(move || {
         let _ = (clock.get(), store.changes.get());
-        people(&store.core())
+        people(&store.core(), store.accepting.get())
     });
-    let chosen = signal(None::<String>);
-    // A new request comes to the front, so it isn't missed behind another.
-    let newest_ask = computed(move || list.with(|l| l.iter().rev().find(|p| p.ask).map(|p| p.session.clone())));
-    effect(move || {
-        if let Some(session) = newest_ask.get() {
-            chosen.set(Some(session));
+    // A new request comes to the front, so it isn't missed behind another;
+    // the one last asked about stays there once answered.
+    let asked = stored(None::<String>);
+    let newest_ask = computed(move || {
+        if let Some(session) = list.with(|l| l.iter().rev().find(|p| p.ask).map(|p| p.session.clone())) {
+            asked.with(|a| *a = Some(session));
         }
+        asked.get()
     });
+    let chosen = linked_signal(move || newest_ask.get());
     let shown = computed(move || {
         list.with(|l| {
             let pick = chosen.get();
             l.iter().find(|p| Some(&p.session) == pick.as_ref()).or_else(|| l.first()).map(|p| p.session.clone())
         })
     });
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .items_center()
+    let page = view();
+    let page = if fitted { page } else { page.flex_1().min_h(px(0.0)) };
+    page.items_center()
         .p_5()
         .gap_3()
         .child(when(move || list.with(|l| l.len() > 1), move || people_tabs(list, shown, chosen)))
@@ -129,7 +143,7 @@ pub fn incoming() -> View {
             },
         ))
         .child(dynamic(move || match shown.get() {
-            Some(session) => person(store, list, session).into_element(),
+            Some(session) => person(store, list, session, fitted).into_element(),
             None => view().into_element(),
         }))
 }
@@ -137,7 +151,7 @@ pub fn incoming() -> View {
 fn people_tabs(
     list: Memo<Vec<Person>>,
     shown: Memo<Option<String>>,
-    chosen: Signal<Option<String>>,
+    chosen: LinkedSignal<Option<String>>,
 ) -> impl IntoElement {
     tabs().flex_row().flex_wrap().gap_1().child(each(
         move || list.get(),
@@ -189,7 +203,7 @@ fn doing(p: &Person) -> String {
 }
 
 /// The card of the person with `session`.
-fn person(store: Store, list: Memo<Vec<Person>>, session: String) -> impl IntoElement {
+fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) -> impl IntoElement {
     let found = {
         let session = session.clone();
         computed(move || list.with(|l| l.iter().find(|p| p.session == session).cloned()))
@@ -197,11 +211,11 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String) -> impl IntoEl
     let read = move |f: fn(&Person) -> String| move || found.with(|p| p.as_ref().map(f).unwrap_or_default());
     let is = move |f: fn(&Person) -> bool| move || found.with(|p| p.as_ref().is_some_and(f));
     let id = stored(session);
-    ui::panel()
+    // Said yes, and the session is on its way: nothing more to press.
+    let let_in = move || store.accepting.with(|a| a.as_ref().is_some_and(|a| a.session == id.get()));
+    gives_way(ui::panel(), fitted)
         .w(px(460.0))
         .max_w(relative(1.0))
-        .flex_shrink(1.0)
-        .min_h(px(0.0))
         .child(
             view()
                 .flex_row()
@@ -228,7 +242,12 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String) -> impl IntoEl
                     view()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(ui::subtitle(read(|p| p.who.clone())).truncate())
+                        // "name (123 456 789)": the ID gets its own line, or a
+                        // long name pushes it out of sight.
+                        .child(ui::subtitle(read(|p| p.who.split_once(" (").map_or(p.who.as_str(), |w| w.0).to_string())).truncate())
+                        .child(when(is(|p| p.who.contains(" (")), move || {
+                            ui::note(read(|p| p.who.split_once(" (").map_or("", |w| w.1.trim_end_matches(')')).to_string())).tabular_nums()
+                        }))
                         .child(when(is(|p| p.user.is_some()), move || {
                             view().flex_row().items_center().gap_1().child(ui::icon(Icon::Shield)).child(ui::note(move || {
                                 t!("incoming.signedInAs", user = found.with(|p| p.as_ref().and_then(|p| p.user.clone()).unwrap_or_default()))
@@ -257,10 +276,14 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String) -> impl IntoEl
                         .gap_2()
                         .child(
                             ui::button(Look::Primary, || t!("incoming.accept"), move || {
+                                if let Some(person) = found.with_untracked(|p| p.clone()) {
+                                    store.accept(person);
+                                }
                                 store.core().answer(&id.get(), true);
                                 store.refresh();
                             })
                             .flex_1()
+                            .disabled(let_in)
                             .test_id("accept"),
                         )
                         .child(
@@ -269,11 +292,12 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String) -> impl IntoEl
                                 store.refresh();
                             })
                             .flex_1()
+                            .disabled(let_in)
                             .test_id("dismiss"),
                         ),
                 )
         }))
-        .child(when(is(|p| !p.ask), move || connected(store, found, id)))
+        .child(when(is(|p| !p.ask), move || connected(store, found, id, fitted)))
         .child(ui::note(|| t!("incoming.encrypted")).self_center())
 }
 
@@ -292,7 +316,7 @@ fn chip(which: Icon, words: fn() -> String) -> View {
 }
 
 /// Permissions, chat, the call and Disconnect.
-fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>) -> View {
+fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool) -> View {
     let allowed = computed(move || found.with(|p| p.as_ref().map_or(Permissions::NONE, |p| p.allowed)));
     let grid = dynamic(move || {
         let allowed = allowed.get();
@@ -332,13 +356,11 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>) -> V
         store.core().incoming_call(&id.get(), accept);
         store.refresh();
     };
-    view()
+    gives_way(view(), fitted)
         .gap_3()
-        .flex_shrink(1.0)
-        .min_h(px(0.0))
         .child(ui::note(|| t!("perm.title")))
         .child(grid)
-        .child(when(move || allowed.get().chat(), move || chat(store, found, id)))
+        .child(when(move || allowed.get().chat(), move || chat(store, found, id, fitted)))
         .child(when(move || call() != Call::None, move || {
             view()
                 .flex_row()
@@ -374,7 +396,7 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>) -> V
         )
 }
 
-fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>) -> View {
+fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool) -> View {
     let typed = signal(String::new());
     let send = move || {
         let words = typed.get_untracked().trim().to_string();
@@ -386,10 +408,8 @@ fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>) -> View {
         store.refresh();
     };
     let lines = computed(move || found.with(|p| p.as_ref().map(|p| p.chat.clone()).unwrap_or_default()));
-    view()
+    gives_way(view(), fitted)
         .gap_2()
-        .flex_shrink(1.0)
-        .min_h(px(0.0))
         .child(
             scroll().h(px(150.0)).flex_shrink(1.0).rounded(px(radius::CONTROL)).bg(move || theme().secondary).child(
                 view()

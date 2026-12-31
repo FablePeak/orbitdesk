@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Bỏ chặn thao tác của người dùng",
   "toolbar.unpin": "Tự ẩn thanh công cụ",
   "toolbar.zoomCursor": "Phóng to con trỏ",
+  "tray.open": "Mở %{app}",
+  "tray.quit": "Thoát",
   "tunnels.add": "Chuyển tiếp cổng",
   "tunnels.connections": "%{count} kết nối đang mở",
   "tunnels.empty": "Chưa có cổng nào được chuyển tiếp",
@@ -604,6 +606,7 @@
   "update.onStartup": "Kiểm tra cập nhật khi khởi động",
   "update.thisVersion": "Đây là phiên bản %{version}.",
   "update.title": "Cập nhật",
+  "window.connection": "%{app}: Kết nối",
   "window.fileTransfer": "Truyền tệp",
   "window.portForward": "Chuyển tiếp cổng",
   "window.remoteDesktop": "Máy tính từ xa"

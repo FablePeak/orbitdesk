@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Kullanıcı girişinin engelini kaldır",
   "toolbar.unpin": "Araç çubuğunu otomatik gizle",
   "toolbar.zoomCursor": "İmleci büyüt",
+  "tray.open": "%{app} uygulamasını aç",
+  "tray.quit": "Çıkış",
   "tunnels.add": "Bağlantı noktasını yönlendir",
   "tunnels.connections": "%{count} açık bağlantı",
   "tunnels.empty": "Henüz yönlendirilen port yok",
@@ -604,6 +606,7 @@
   "update.onStartup": "Açılışta güncellemeleri denetle",
   "update.thisVersion": "Bu sürüm %{version}.",
   "update.title": "Güncellemeler",
+  "window.connection": "%{app}: Bağlantı",
   "window.fileTransfer": "Dosya Aktarımı",
   "window.portForward": "Port Yönlendirme",
   "window.remoteDesktop": "Uzak Masaüstü"

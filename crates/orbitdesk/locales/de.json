@@ -574,6 +574,8 @@
   "toolbar.unblockInput": "Benutzereingabe freigeben",
   "toolbar.unpin": "Symbolleiste automatisch ausblenden",
   "toolbar.zoomCursor": "Mauszeiger vergrößern",
+  "tray.open": "%{app} öffnen",
+  "tray.quit": "Beenden",
   "tunnels.add": "Port weiterleiten",
   "tunnels.connections": "%{count} offene Verbindungen",
   "tunnels.empty": "Noch keine Ports weitergeleitet",
@@ -604,6 +606,7 @@
   "update.onStartup": "Beim Start nach Updates suchen",
   "update.thisVersion": "Dies ist Version %{version}.",
   "update.title": "Updates",
+  "window.connection": "%{app}: Verbindung",
   "window.fileTransfer": "Dateiübertragung",
   "window.portForward": "Portweiterleitung",
   "window.remoteDesktop": "Remote-Desktop"
