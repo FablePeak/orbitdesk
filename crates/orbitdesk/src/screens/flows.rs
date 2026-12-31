@@ -1080,6 +1080,21 @@ fn home_says_how_a_visitor_gets_in() {
     );
 }
 
+/// A device trusted while the page is open has the days it was given.
+#[test]
+fn a_device_trusted_while_the_page_is_open_shows_no_day_too_many() {
+    let engine = core(NOWHERE, |c| c.two_factor = Some(orbitdesk_proto::totp::new_totp_secret()));
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.wait_for("text:No trusted devices.").unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    engine.update_cfg(|c| c.trust(&[1], "Laptop", None, crate::recording::now_unix()));
+    engine.changed();
+    app.wait_for("text:Laptop").unwrap();
+    app.wait_for("text:90 days left").unwrap();
+}
+
 #[test]
 fn one_time_passwords_an_organization_turned_off_cannot_be_made() {
     let engine = core(NOWHERE, |c| c.managed.otp_length = Some(0));

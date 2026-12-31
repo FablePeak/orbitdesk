@@ -1,6 +1,8 @@
 //! The window: the rail, and the place it points at. Below 820 points wide
 //! the rail moves to the bottom.
 
+use std::time::Duration;
+
 use nsh_base::{tab, tabs, theme};
 use nsh_core::desktop::WindowMode;
 use nsh_core::element::ImageSrc;
@@ -58,8 +60,10 @@ fn leave_full_screen(store: Store) {
         move || {
             let screen = store.place.get() == Place::Sessions && store.sessions.screen_in_front();
             if !screen && store.full_screen.get_untracked() {
-                store.full_screen.set(false);
                 window.set_mode(WindowMode::Normal);
+                // The flag is written once this has run: written from inside
+                // it, everything that reads it would run within this run.
+                let _ = set_timeout(Duration::ZERO, move || store.full_screen.set(false));
             }
         }
     });

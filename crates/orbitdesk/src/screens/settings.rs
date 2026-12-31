@@ -956,15 +956,20 @@ fn two_step(page: Page) -> impl IntoElement {
 
 fn trusted_devices(page: Page) -> View {
     let cfg = page.store.cfg;
-    let now = crate::recording::now_unix();
-    let trusted = computed(move || cfg.get().trusted.iter().filter(|d| d.until > now).cloned().collect::<Vec<_>>());
+    // The time is read when the list changes, not when the page opened: a
+    // device trusted since would have a day too many.
+    let trusted = computed(move || {
+        let now = crate::recording::now_unix();
+        cfg.get().trusted.iter().filter(|d| d.until > now).cloned().collect::<Vec<_>>()
+    });
     view()
         .gap_2()
         .child(text(|| t!("settings.twoStep.devices")).font_weight(FontWeight::MEDIUM))
         .child(when(move || trusted.with(|t| t.is_empty()), || hint(|| t!("settings.twoStep.noDevices"))))
         .child(dynamic(move || {
-            view().gap_1().children(trusted.get().into_iter().map(|d| {
-                let days = (d.until - now).div_ceil(86_400);
+            let now = crate::recording::now_unix();
+            view().gap_1().children(trusted.get().into_iter().map(move |d| {
+                let days = d.until.saturating_sub(now).div_ceil(86_400);
                 let name = match &d.id {
                     Some(id) => format!("{} ({})", d.name, orbitdesk_proto::id::pretty(id)),
                     None => d.name.clone(),
