@@ -10,8 +10,10 @@ use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
 use crate::core::{Ask, Call, CoreRef, Link, SIGN_IN_REFUSED};
 use nsh_core::prelude::px;
 use nsh_testing::Headless;
+use orbitdesk_proto::crypto::KeyPair;
 use orbitdesk_proto::msg::{Msg, SessionKind};
 use orbitdesk_proto::rendezvous::{LoginResult, SsoBegin, ToServer};
+use orbitdesk_proto::transport;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 #[test]
@@ -822,4 +824,59 @@ fn a_press_from_the_session_answers_no_call() {
     app.press("text:Answer").unwrap();
     app.settle();
     assert!(answered(&mut said));
+}
+
+/// A refusal reaches whoever asked: the host leaves it to them to hang up, as
+/// closing under the reason can lose it.
+#[test]
+fn a_refused_caller_is_left_to_hang_up() {
+    let host = core(NOWHERE, |_| {});
+    host.ui.store(true, std::sync::atomic::Ordering::Relaxed);
+    let listener = host.rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
+    let (to_server, _heard) = unbounded_channel();
+    let serving = host.rt.spawn({
+        let host = host.clone();
+        async move {
+            let (tcp, peer) = listener.accept().await.unwrap();
+            crate::host::run_direct(host, to_server, tcp, peer).await;
+        }
+    });
+    let soon = Duration::from_secs(10);
+    host.rt.block_on(async {
+        let (sink, stream) = transport::tcp_frames(tokio::net::TcpStream::connect(address).await.unwrap());
+        let mut link = transport::handshake(sink, stream, &KeyPair::generate(), true, None).await.unwrap();
+        let hello = Msg::Hello {
+            kind: SessionKind::Control,
+            name: "caller".into(),
+            from_id: None,
+            user: None,
+            version: String::new(),
+        };
+        link.tx.send(&hello).await.unwrap();
+        assert!(matches!(link.rx.recv().await, Ok(Some(Msg::Challenge { .. }))));
+        link.tx.send(&Msg::Auth { proof: None, ask_approval: true }).await.unwrap();
+        let session = tokio::time::timeout(soon, async {
+            loop {
+                if let Some(ask) = host.state.lock().unwrap().asks.first() {
+                    break ask.session.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("never asked");
+        host.answer(&session, false);
+        let reason = match link.rx.recv().await {
+            Ok(Some(Msg::AuthResult { ok: false, reason, .. })) => reason,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason.as_deref(), Some("the other person didn't accept"));
+        // Still open: the host doesn't close first.
+        let more = tokio::time::timeout(Duration::from_millis(500), link.rx.recv()).await;
+        assert!(more.is_err(), "the host closed under the reason: {more:?}");
+        drop(link);
+        // And is done once they have hung up.
+        tokio::time::timeout(Duration::from_secs(3), serving).await.expect("still waiting").unwrap();
+    });
 }

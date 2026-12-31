@@ -318,6 +318,7 @@ async fn serve(
         end_ask(core);
     }
     if !admitted {
+        let_them_hang_up(&mut e.rx).await;
         return Ok(false);
     }
     e.rx.set_max_message(orbitdesk_proto::secure::MAX_MESSAGE);
@@ -1295,6 +1296,14 @@ async fn two_factor(
 
 async fn recv_timeout(rx: &mut transport::SecureStream, secs: u64) -> Result<Option<Msg>> {
     tokio::time::timeout(Duration::from_secs(secs), rx.recv()).await.map_err(|_| anyhow!("peer timed out"))?
+}
+
+/// Waits, not for long, for the other side to close after being refused. The
+/// reason can be lost when this side closes first: what still arrives here (the
+/// relay pings every 30 s, half the wait for an answer) then resets the link.
+async fn let_them_hang_up(rx: &mut transport::SecureStream) {
+    let gone = async { while let Ok(Some(_)) = rx.recv().await {} };
+    let _ = tokio::time::timeout(Duration::from_secs(5), gone).await;
 }
 
 /// Whether this computer's screen is shared through the Wayland portal.
