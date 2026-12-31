@@ -1111,6 +1111,15 @@ fn home_says_how_a_visitor_gets_in() {
         "Your desktop can be accessed with this ID and your permanent password.",
     );
     says(&|c| c.verify = Verify::Permanent, "Each connection to this ID has to be accepted here.");
+    // Set but not taken, a permanent password isn't spoken of.
+    let set = "A permanent password is set";
+    says(&|c| permanent(c), set);
+    let app = &mut start(core(NOWHERE, |c| {
+        permanent(c);
+        c.accept = Accept::Click;
+    }));
+    app.wait_for("text:Each connection to this ID has to be accepted here.").unwrap();
+    assert!(app.screen().layout(&format!("text:{set}")).unwrap().is_none(), "no password is taken here");
     says(
         &|c| {
             c.managed.otp_length = Some(0);

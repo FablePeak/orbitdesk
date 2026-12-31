@@ -14,7 +14,7 @@ use super::peers::{Computer, Tab, from_book, known, matching, tag_match};
 use super::scene::{self, Body};
 use super::store::{Place, Store, store};
 use crate::books::Which;
-use crate::config::{Accept, SceneMode};
+use crate::config::{Accept, Config, SceneMode};
 use crate::core::Link;
 use crate::ui::Toasts;
 use crate::ui::{self, Entry, Icon, Look, motion, radius, toasts};
@@ -301,7 +301,7 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
             let typed = cfg.accept_mode() != Accept::Click;
             if typed && cfg.verify.one_time() && cfg.otp_length() > 0 {
                 t!("home.yourDesktopHint")
-            } else if typed && (cfg.verify.permanent() || cfg.permanent_managed) && cfg.permanent.is_some() {
+            } else if takes_permanent(&cfg) {
                 t!("home.hintPermanent")
             } else if cfg.accept_mode() != Accept::Password {
                 t!("home.hintClick")
@@ -310,7 +310,7 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
             }
         }))
         .child(when(
-            move || store.cfg.get().permanent.is_some(),
+            move || takes_permanent(&store.cfg.get()),
             move || {
                 ui::note(move || {
                     if store.cfg.get().permanent_managed { t!("home.permanentByOrg") } else { t!("home.permanentSet") }
@@ -325,6 +325,12 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
             move || !store.cfg.get().incoming_allowed(),
             move || ui::note(|| t!("home.incomingOffByOrg")).text_color(move || theme().destructive),
         ))
+}
+
+/// Whether a visitor can get in with the permanent password, by the host's
+/// own rule.
+fn takes_permanent(cfg: &Config) -> bool {
+    cfg.accept_mode() != Accept::Click && (cfg.verify.permanent() || cfg.permanent_managed) && cfg.permanent.is_some()
 }
 
 fn app_name() -> String {
@@ -726,7 +732,7 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
                     view()
                         .flex_row()
                         .items_start()
-                        .gap_2()
+                        .gap_1()
                         .child(
                             view()
                                 .flex_1()
@@ -738,22 +744,30 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
                                     move || ui::note(who).truncate(),
                                 )),
                         )
+                        // Side by side and out into the panel's padding, so that
+                        // a short name keeps to one line on the small card.
                         .child(
-                            ui::icon_button(
-                                Look::Quiet,
-                                Icon::Star,
-                                move || if favorite() { t!("peer.unfavorite") } else { t!("peer.favorite") },
-                                move || {
-                                    let Some(id) = current.get_untracked() else { return };
-                                    store.change(|c| {
-                                        let p = c.peers.entry(id).or_default();
-                                        p.favorite = !p.favorite;
-                                    });
-                                },
-                            )
-                            .style_when(favorite, |s| s.text_color(move || theme().primary)),
-                        )
-                        .child(menu),
+                            view()
+                                .flex_row()
+                                .flex_none()
+                                .mr(px(-8.0))
+                                .child(
+                                    ui::icon_button(
+                                        Look::Quiet,
+                                        Icon::Star,
+                                        move || if favorite() { t!("peer.unfavorite") } else { t!("peer.favorite") },
+                                        move || {
+                                            let Some(id) = current.get_untracked() else { return };
+                                            store.change(|c| {
+                                                let p = c.peers.entry(id).or_default();
+                                                p.favorite = !p.favorite;
+                                            });
+                                        },
+                                    )
+                                    .style_when(favorite, |s| s.text_color(move || theme().primary)),
+                                )
+                                .child(menu),
+                        ),
                 )
                 .child(
                     view()
