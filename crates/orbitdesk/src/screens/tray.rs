@@ -2,7 +2,8 @@
 //! Open and Quit. While it is up and this computer can be shared, closing the
 //! main window hides it, so the app keeps sharing.
 //!
-//! On Linux it is a StatusNotifierItem; desktops without a tray don't show it.
+//! On Linux it is a StatusNotifierItem; desktops without a tray don't show it,
+//! and there the window is minimised rather than hidden.
 
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::{MenuItem, WindowRef, on_reopen, quit, set_tray, tray};
@@ -20,6 +21,22 @@ fn wanted(store: Store) -> bool {
 /// computer otherwise, or nobody may connect, and there is nothing to keep.
 pub fn keeps_running(store: Store) -> bool {
     wanted(store) && store.core().host_mode && store.cfg.get().incoming_allowed()
+}
+
+/// Whether something on this desktop shows tray icons. GNOME, say, shows none
+/// by itself: a hidden window would then have no way back. Asked each time, as
+/// a panel may start or stop while the app runs; taken as no when it can't be
+/// asked.
+fn tray_shown() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    std::process::Command::new("dbus-send")
+        .args(["--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus"])
+        // The call and whom it asks about: names on the bus, not words of ours.
+        .args([concat!("org", ".freedesktop.DBus.NameHasOwner"), "string:org.kde.StatusNotifierWatcher"])
+        .output()
+        .is_ok_and(|reply| String::from_utf8_lossy(&reply.stdout).contains("boolean true"))
 }
 
 /// The app's mark as pixels: an SVG icon would be painted in one color.
@@ -54,7 +71,11 @@ pub fn attach(store: Store, window: WindowRef) {
         let window = window.clone();
         move |_| {
             if untracked(|| keeps_running(store)) {
-                window.hide();
+                if tray_shown() {
+                    window.hide();
+                } else {
+                    window.minimize();
+                }
             }
         }
     });
