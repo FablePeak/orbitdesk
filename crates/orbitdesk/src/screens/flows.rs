@@ -134,6 +134,35 @@ fn the_address_book_takes_a_tag_and_a_computer_in_dialogs() {
 }
 
 #[test]
+fn a_tag_and_a_computer_have_menus_of_their_own() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    // The secondary button on a row of the list.
+    app.press("label:List").unwrap();
+    app.right_click("label:Office PC").unwrap();
+    app.press("role:menu >> text:Rename").unwrap();
+    app.wait_for("rename").unwrap();
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("rename", GONE).unwrap();
+    // And on a tag of the address book, whose books are picked from a popup.
+    app.press("text:Address book").unwrap();
+    app.press("label:Address book").unwrap();
+    app.press_key("Escape").unwrap();
+    app.press("tags-menu").unwrap();
+    app.press("role:menu >> text:Add tag").unwrap();
+    app.type_text("tag-name", "lab").unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for_gone("tag-name", GONE).unwrap();
+    for entry in ["Rename tag", "Change color", "Delete tag"] {
+        app.right_click("text:lab").unwrap();
+        app.press(&format!("role:menu >> text:{entry}")).unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        app.press_key("Escape").unwrap();
+        app.settle();
+    }
+    app.wait_for("text:lab").unwrap();
+}
+
+#[test]
 fn the_list_is_sorted_from_its_menu() {
     let mut app = start(core(NOWHERE, |_| {}));
     app.press("label:Sort by").unwrap();

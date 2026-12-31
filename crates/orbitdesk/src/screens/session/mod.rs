@@ -844,6 +844,8 @@ mod tests {
                 s.connected = true;
                 s.perms = orbitdesk_proto::msg::Permissions::ALL;
                 s.size = (1280, 800);
+                s.displays = vec![orbitdesk_proto::msg::DisplayInfo { index: 0, width: 1280, height: 800, name: String::new(), primary: true }];
+                s.resolutions.insert(0, ((1280, 800), vec![(1280, 800), (1024, 768)]));
             });
         }
         // The one in front.
@@ -884,6 +886,30 @@ mod tests {
         app.press("role:menu >> text:en-US.toolbar.newWindow").unwrap();
         app.settle();
         assert_eq!(app.window_ids().unwrap(), ["main", "session-2"]);
+    }
+
+    #[test]
+    fn the_session_bar_menus_choose() {
+        let mut app = two_connected();
+        // The displays, with the sizes the one shown can switch to.
+        app.press("label:en-US.toolbar.displays").unwrap();
+        app.wait_for("role:menu >> text:en-US.toolbar.resolution").unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        // Only looking takes the sizes away.
+        app.press("label:en-US.toolbar.keyboard").unwrap();
+        app.press("role:menu >> text:en-US.peer.viewOnly").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        app.press("label:en-US.toolbar.displays").unwrap();
+        app.wait_for("role:menu").unwrap();
+        app.wait_for_gone("role:menu >> text:en-US.toolbar.resolution", GONE).unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        // An action that asks first opens its dialog.
+        app.press("label:en-US.toolbar.actions").unwrap();
+        app.press("role:menu >> text:en-US.toolbar.restart").unwrap();
+        app.press("text:en-US.common.cancel").unwrap();
+        app.wait_for_gone("text:en-US.common.cancel", GONE).unwrap();
     }
 
     #[test]
