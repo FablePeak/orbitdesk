@@ -324,6 +324,13 @@ fn display_menu(session: Session) -> Vec<Entry> {
     out
 }
 
+/// Wayland has no way for a window to ask to stay above the others.
+fn wayland() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && !std::env::var("GDK_BACKEND").is_ok_and(|backend| backend.starts_with("x11"))
+}
+
 fn picture_menu(store: Store, session: Session, on_top: Signal<bool>) -> Vec<Entry> {
     let s = session.state.get_untracked();
     let opts = s.opts;
@@ -392,6 +399,9 @@ fn picture_menu(store: Store, session: Session, on_top: Signal<bool>) -> Vec<Ent
     let level = {
         let window = window.clone();
         move || {
+            if wayland() {
+                return session.notice(store, t!("session.ontopFailed", reason = t!("ontop.wayland")));
+            }
             let on = !on_top.get_untracked();
             on_top.set(on);
             let mut attributes = WindowAttributes::default();
