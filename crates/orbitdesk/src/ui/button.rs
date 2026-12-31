@@ -51,7 +51,9 @@ fn base(look: Look, on_press: impl Fn() + 'static) -> ButtonElement {
             .text_color(move || theme().primary_foreground)
             .font_weight(FontWeight::SEMIBOLD)
             .hover(|s| s.bg(move || theme().primary.opacity(0.92)))
-            .active(|s| s.h(px(HEIGHT)).mt(px(EDGE)).border_b(px(0.0))),
+            .active(|s| s.h(px(HEIGHT)).mt(px(EDGE)).border_b(px(0.0)))
+            // The light line along its top, as in the design.
+            .child(view().absolute().top(px(0.0)).left(px(radius::CONTROL)).right(px(radius::CONTROL)).h(px(1.0)).bg(tokens::primary_highlight)),
         Look::Soft => button
             .h(px(HEIGHT))
             .bg(move || theme().secondary)
