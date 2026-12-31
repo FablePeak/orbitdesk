@@ -7,9 +7,9 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use nsh_base::{ButtonElement, otp_input, theme};
+use nsh_base::{ButtonElement, OtpInput, OtpInputApi, otp_input, theme};
 use nsh_core::animation::{KeyframeTiming, MotionChannel, MotionSpec};
-use nsh_core::element::set_clipboard_text;
+use nsh_core::element::{component_ref, set_clipboard_text};
 use nsh_core::prelude::*;
 use orbitdesk_proto::rendezvous::{EmailOffer, LoginResult, SsoBegin, SsoButton};
 
@@ -311,8 +311,9 @@ fn card(flow: Flow) -> impl IntoElement {
         if next == now {
             return;
         }
+        // The face is changed from a task: nothing is written while this runs.
         if side(next) == side(now) || reduce_motion() {
-            shown.set(next);
+            jobs.later(async move { shown.set(next) });
             return;
         }
         let half = spin.play(turn(0.0, 90.0));
@@ -451,9 +452,18 @@ fn code_face(flow: Flow, app: bool) -> View {
         .child(link(|| t!("signin.otherAddress").into(), move || flow.go(Step::Email)))
 }
 
-/// The emailed code's boxes; `full` runs when the last one is filled.
+/// The emailed code's boxes, with the cursor in them; `full` runs when the
+/// last one is filled.
 fn code_boxes(code: Signal<String>, full: impl Fn() + 'static) -> impl IntoElement {
+    let field = component_ref::<OtpInput>();
+    // Once the card has turned: what is typed next belongs to them.
+    let _ = set_timeout(Duration::from_millis(tokens::FLIP as u64 / 2 + 30), move || {
+        if let Some(boxes) = field.api::<OtpInputApi>() {
+            boxes.focus();
+        }
+    });
     otp_input()
+        .component_ref(&field)
         .length(CODE_LENGTH)
         .value(move || Some(SharedString::from(code.get())))
         .accessibility_label(t!("signin.verificationCode"))
@@ -615,7 +625,22 @@ mod tests {
     #[component]
     fn Boxes() -> impl IntoElement {
         let code = signal(String::new());
-        view().w(px(360.0)).child(code_boxes(code, || {}))
+        view()
+            .w(px(360.0))
+            .child(code_boxes(code, || {}))
+            .child(text(move || format!("typed:{}", code.get())))
+    }
+
+    #[test]
+    fn what_is_typed_next_goes_into_the_code_boxes() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Boxes>())).unwrap();
+        app.wait_for("code").unwrap();
+        // Past the turn of the card.
+        std::thread::sleep(Duration::from_millis(tokens::FLIP as u64));
+        app.settle();
+        app.press_key("4").unwrap();
+        app.press_key("2").unwrap();
+        app.wait_for("text:typed:42").unwrap();
     }
 
     #[test]

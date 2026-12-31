@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 use super::{AskKind, Dialog, Session};
 use crate::config::ViewStyle;
 use crate::screens::store::Store;
-use crate::ui::{self, Look};
+use crate::ui::{self, Icon, Look};
 
 /// The frame rates the quality dialog steps through.
 const FPS_STEPS: [u16; 19] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 120, 144, 165, 200, 240];
@@ -52,15 +52,11 @@ fn stepper(
         .gap_2()
         .child(text(move || label()).flex_1())
         .child(
-            ui::button(Look::Soft, "−", move || step(false))
-                .w(px(ui::HEIGHT))
-                .accessibility_label(move || Some(format!("− {}", less()).into())),
+            ui::icon_button(Look::Soft, Icon::Minus, move || format!("− {}", less()), move || step(false)),
         )
         .child(view().w(px(64.0)).items_center().child(text(value).font_weight(FontWeight::SEMIBOLD)))
         .child(
-            ui::button(Look::Soft, "+", move || step(true))
-                .w(px(ui::HEIGHT))
-                .accessibility_label(move || Some(format!("+ {}", more()).into())),
+            ui::icon_button(Look::Soft, Icon::Plus, move || format!("+ {}", more()), move || step(true)),
         )
 }
 

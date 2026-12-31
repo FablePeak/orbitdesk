@@ -1402,7 +1402,7 @@ fn account(page: Page) -> View {
     let store = page.store;
     let cfg = store.cfg;
     let online = move || store.link.get() == crate::core::Link::Online;
-    let changing = signal(false);
+    let (id_dialog, change) = change_id(page);
     view()
         .gap_6()
         .child(
@@ -1451,27 +1451,28 @@ fn account(page: Page) -> View {
                         .gap_3()
                         .child(hint(|| t!("id.pickHint")))
                         .child(actions().child(
-                            ui::button(Look::Soft, || t!("home.changeId"), move || changing.set(true))
+                            ui::button(Look::Soft, || t!("home.changeId"), change)
                                 .disabled(move || !online())
                                 .test_id("change-id"),
                         ))
                 })),
         )
-        .child(change_id(page, changing))
+        .child(id_dialog)
 }
 
-fn change_id(page: Page, open: Signal<bool>) -> impl IntoElement {
+/// The dialog that changes the ID, and what opens it.
+fn change_id(page: Page) -> (impl IntoElement, impl Fn() + Copy + 'static) {
     let store = page.store;
+    let open = signal(false);
     let new = signal(String::new());
     let busy = signal(false);
     let error = signal(SharedString::default());
-    effect(move || {
-        if open.get() {
-            new.set(store.id.get_untracked().to_string());
-            busy.set(false);
-            error.set(SharedString::default());
-        }
-    });
+    let start = move || {
+        new.set(store.id.get_untracked().to_string());
+        busy.set(false);
+        error.set(SharedString::default());
+        open.set(true);
+    };
     let finish = move || {
         if busy.get_untracked() {
             return;
@@ -1498,7 +1499,7 @@ fn change_id(page: Page, open: Signal<bool>) -> impl IntoElement {
             }
         });
     };
-    ui::dialog(
+    let dialog = ui::dialog(
         move || open.get(),
         move || open.set(false),
         || t!("home.changeId").into(),
@@ -1531,7 +1532,8 @@ fn change_id(page: Page, open: Signal<bool>) -> impl IntoElement {
                         ),
                 )
         },
-    )
+    );
+    (dialog, start)
 }
 
 fn about(page: Page) -> View {
