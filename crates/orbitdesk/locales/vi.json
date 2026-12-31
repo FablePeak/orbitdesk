@@ -127,6 +127,7 @@
   "error.wrongPassword": "Sai mật khẩu",
   "files.back": "Quay lại",
   "files.badName": "Tên thư mục không được chứa / hay \\",
+  "files.cancelled": "Đã hủy",
   "files.confirmDelete": "Xóa?",
   "files.create": "Tạo",
   "files.done": "Xong, %{size}",

@@ -127,6 +127,7 @@
   "error.wrongPassword": "Wrong password",
   "files.back": "Back",
   "files.badName": "A folder name can't contain / or \\",
+  "files.cancelled": "Cancelled",
   "files.confirmDelete": "Delete?",
   "files.create": "Create",
   "files.done": "Done, %{size}",

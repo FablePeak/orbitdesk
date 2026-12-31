@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 use nsh_core::geometry::Percentage;
 use orbitdesk_proto::msg::{FileEntry, Msg};
 
-use super::Session;
+use super::{Session, engine_words};
 use crate::controller::FileCmd;
 use crate::screens::store::Store;
 use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
@@ -704,7 +704,7 @@ fn transfer_row(session: Session, item: ReadSignal<Transfer>) -> View {
         .child(
                     text(move || {
                         item.with(|t| match (&t.error, t.done) {
-                            (Some(e), _) => e.clone(),
+                            (Some(e), _) => said(e),
                             (None, true) => t!("files.done", size = size_words(t.bytes)).to_string(),
                             // In a folder, which file is going now.
                             (None, false) if t.file != t.name => format!("{}  {}", size_words(t.bytes), t.file),
@@ -736,6 +736,16 @@ fn part(t: &Transfer) -> f32 {
         _ if t.done && t.error.is_none() => 1.0,
         Some(total) if total > 0 => (t.bytes as f32 / total as f32).min(1.0),
         _ => 0.0,
+    }
+}
+
+/// What went wrong with a transfer or a listing: the engine's own words in
+/// the app's language. A file's error begins with its name, and the system's
+/// own words are its own; both stay as they are.
+fn said(error: &str) -> String {
+    match error {
+        "cancelled" | "file transfer isn't allowed in this session" => engine_words(error),
+        _ => error.to_string(),
     }
 }
 
@@ -785,6 +795,15 @@ mod tests {
         assert_eq!(part(&t), 1.0);
         t.error = Some("cancelled".into());
         assert_eq!(part(&t), 0.25);
+    }
+
+    #[test]
+    fn a_stopped_transfer_says_so_in_the_apps_language() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        assert_eq!(said("cancelled"), t!("files.cancelled", locale = crate::i18n::current()));
+        assert_eq!(said("a.txt: access denied"), "a.txt: access denied");
     }
 
     #[test]

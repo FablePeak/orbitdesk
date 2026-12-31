@@ -127,6 +127,7 @@
   "error.wrongPassword": "Password errata",
   "files.back": "Indietro",
   "files.badName": "Il nome di una cartella non può contenere / né \\",
+  "files.cancelled": "Annullato",
   "files.confirmDelete": "Eliminare?",
   "files.create": "Crea",
   "files.done": "Fatto, %{size}",

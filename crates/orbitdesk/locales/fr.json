@@ -127,6 +127,7 @@
   "error.wrongPassword": "Mot de passe incorrect",
   "files.back": "Retour",
   "files.badName": "Un nom de dossier ne peut pas contenir / ni \\",
+  "files.cancelled": "Annulé",
   "files.confirmDelete": "Supprimer ?",
   "files.create": "Créer",
   "files.done": "Terminé, %{size}",

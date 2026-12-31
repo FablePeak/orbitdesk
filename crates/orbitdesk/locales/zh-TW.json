@@ -127,6 +127,7 @@
   "error.wrongPassword": "密碼錯誤",
   "files.back": "上一頁",
   "files.badName": "資料夾名稱不能包含 / 或 \\",
+  "files.cancelled": "已取消",
   "files.confirmDelete": "刪除？",
   "files.create": "建立",
   "files.done": "完成，%{size}",

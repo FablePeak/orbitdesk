@@ -127,6 +127,7 @@
   "error.wrongPassword": "Contraseña incorrecta",
   "files.back": "Atrás",
   "files.badName": "El nombre de una carpeta no puede contener / ni \\",
+  "files.cancelled": "Cancelado",
   "files.confirmDelete": "¿Eliminar?",
   "files.create": "Crear",
   "files.done": "Hecho, %{size}",

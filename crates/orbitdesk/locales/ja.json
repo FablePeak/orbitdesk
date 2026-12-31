@@ -127,6 +127,7 @@
   "error.wrongPassword": "パスワードが違います",
   "files.back": "戻る",
   "files.badName": "フォルダー名に / や \\ は使えません",
+  "files.cancelled": "キャンセル済み",
   "files.confirmDelete": "削除しますか？",
   "files.create": "作成",
   "files.done": "完了、%{size}",

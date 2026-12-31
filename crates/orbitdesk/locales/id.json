@@ -127,6 +127,7 @@
   "error.wrongPassword": "Kata sandi salah",
   "files.back": "Kembali",
   "files.badName": "Nama folder tidak boleh berisi / atau \\",
+  "files.cancelled": "Dibatalkan",
   "files.confirmDelete": "Hapus?",
   "files.create": "Buat",
   "files.done": "Selesai, %{size}",

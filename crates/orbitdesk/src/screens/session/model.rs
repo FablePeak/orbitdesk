@@ -291,6 +291,8 @@ const SAID: &[(&str, &str)] = &[
     ("this computer only lets people in while its Orbitdesk window is open", "error.host.windowClosed"),
     ("seeing the screen isn't allowed on this computer", "error.host.screen"),
     ("file transfer isn't allowed on this computer", "error.host.files"),
+    ("file transfer isn't allowed in this session", "error.host.files"),
+    ("cancelled", "files.cancelled"),
     ("TCP tunnels aren't allowed on this computer", "error.host.tunnel"),
     ("the terminal isn't allowed on this computer", "error.host.terminal"),
     ("the camera isn't allowed on this computer", "error.host.camera"),

@@ -127,6 +127,7 @@
   "error.wrongPassword": "잘못된 비밀번호",
   "files.back": "뒤로",
   "files.badName": "폴더 이름에는 / 나 \\ 를 쓸 수 없습니다",
+  "files.cancelled": "취소됨",
   "files.confirmDelete": "삭제할까요?",
   "files.create": "만들기",
   "files.done": "완료, %{size}",

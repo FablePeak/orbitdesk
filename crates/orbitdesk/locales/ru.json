@@ -127,6 +127,7 @@
   "error.wrongPassword": "Неверный пароль",
   "files.back": "Назад",
   "files.badName": "В имени папки не может быть / и \\",
+  "files.cancelled": "Отменено",
   "files.confirmDelete": "Удалить?",
   "files.create": "Создать",
   "files.done": "Готово, %{size}",

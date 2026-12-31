@@ -127,6 +127,7 @@
   "error.wrongPassword": "Senha incorreta",
   "files.back": "Voltar",
   "files.badName": "O nome de uma pasta não pode conter / nem \\",
+  "files.cancelled": "Cancelado",
   "files.confirmDelete": "Excluir?",
   "files.create": "Criar",
   "files.done": "Concluído, %{size}",

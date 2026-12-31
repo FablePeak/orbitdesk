@@ -127,6 +127,7 @@
   "error.wrongPassword": "Yanlış parola",
   "files.back": "Geri",
   "files.badName": "Klasör adında / veya \\ olamaz",
+  "files.cancelled": "İptal edildi",
   "files.confirmDelete": "Silinsin mi?",
   "files.create": "Oluştur",
   "files.done": "Tamamlandı, %{size}",

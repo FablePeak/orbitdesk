@@ -127,6 +127,7 @@
   "error.wrongPassword": "Błędne hasło",
   "files.back": "Wstecz",
   "files.badName": "Nazwa folderu nie może zawierać / ani \\",
+  "files.cancelled": "Anulowano",
   "files.confirmDelete": "Usunąć?",
   "files.create": "Utwórz",
   "files.done": "Gotowe, %{size}",

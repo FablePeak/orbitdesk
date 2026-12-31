@@ -127,6 +127,7 @@
   "error.wrongPassword": "Onjuist wachtwoord",
   "files.back": "Terug",
   "files.badName": "Een mapnaam mag geen / of \\ bevatten",
+  "files.cancelled": "Geannuleerd",
   "files.confirmDelete": "Verwijderen?",
   "files.create": "Aanmaken",
   "files.done": "Klaar, %{size}",

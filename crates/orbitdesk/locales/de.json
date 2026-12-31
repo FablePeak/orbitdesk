@@ -127,6 +127,7 @@
   "error.wrongPassword": "Falsches Passwort",
   "files.back": "Zurück",
   "files.badName": "Ein Ordnername darf weder / noch \\ enthalten",
+  "files.cancelled": "Abgebrochen",
   "files.confirmDelete": "Löschen?",
   "files.create": "Erstellen",
   "files.done": "Fertig, %{size}",
