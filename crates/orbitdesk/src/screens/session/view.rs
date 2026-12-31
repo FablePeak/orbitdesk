@@ -14,14 +14,30 @@ use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
 /// How far down the screen the bar reaches, with its hide button.
 const BAR_ROOM: f32 = 140.0;
 
-/// The place itself.
-pub fn sessions() -> impl IntoElement {
+/// The Sessions place: every session.
+pub fn sessions() -> View {
+    place(None, "session.none", "session.noneHint")
+}
+
+/// The Files place: the file transfers among them.
+pub fn file_sessions() -> View {
+    place(Some(SessionKind::FileTransfer), "peer.transferFile", "files.noneHint")
+}
+
+/// The tabs of the sessions of one kind (or all) and the chosen one of them.
+fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'static str) -> View {
     let store = store();
     let all = store.sessions;
-    let none = computed(move || all.list.with(|l| l.is_empty()));
+    let listed = computed(move || {
+        let mut list = all.list.get();
+        list.retain(|s| only.is_none_or(|kind| s.state.with_untracked(|state| state.kind) == kind));
+        list
+    });
+    let none = computed(move || listed.with(|l| l.is_empty()));
+    // The one in front, or the newest here when that is of another kind.
     let front = computed(move || {
         let id = all.front.get();
-        all.list.with(|l| l.iter().find(|s| s.id == id).copied())
+        listed.with(|l| l.iter().find(|s| s.id == id).or(l.last()).copied())
     });
     // Stays with the window while the sessions come and go.
     let on_top = signal(false);
@@ -29,21 +45,21 @@ pub fn sessions() -> impl IntoElement {
         .flex_1()
         .min_w(px(0.0))
         .min_h(px(0.0))
-        .child(when(move || none.get(), move || empty(store)))
-        .child(when(move || !none.get(), move || strip(store)))
+        .child(when(move || none.get(), move || empty(store, none_title, none_hint)))
+        .child(when(move || !none.get(), move || strip(store, listed, front)))
         .child(dynamic(move || match front.get() {
             Some(session) => in_front(store, session, on_top).into_element(),
             None => view().into_element(),
         }))
 }
 
-fn empty(store: Store) -> View {
+fn empty(store: Store, title: &'static str, hint: &'static str) -> View {
     view().flex_1().items_center().justify_center().p_6().child(
         ui::panel()
             .w(px(400.0))
             .max_w(relative(1.0))
-            .child(ui::title(|| t!("session.none")))
-            .child(ui::note(|| t!("session.noneHint")))
+            .child(ui::title(move || t!(title)))
+            .child(ui::note(move || t!(hint)))
             .child(
                 view()
                     .flex_row()
@@ -65,8 +81,7 @@ fn kind_icon(kind: SessionKind) -> Icon {
 }
 
 /// The tabs, with one background that slides to the one in front.
-fn strip(store: Store) -> View {
-    let all = store.sessions;
+fn strip(store: Store, listed: Memo<Vec<Session>>, front: Memo<Option<Session>>) -> View {
     let row = tabs()
         .flex_row()
         .flex_none()
@@ -82,9 +97,9 @@ fn strip(store: Store) -> View {
                 .eased(motion::BASE)
         })
         .child(each(
-            move || all.list.get(),
+            move || listed.get(),
             |s: &Session| s.id,
-            move |item: ReadSignal<Session>, _| session_tab(store, item.get_untracked()),
+            move |item: ReadSignal<Session>, _| session_tab(store, item.get_untracked(), front),
         ));
     view()
         .flex_row()
@@ -95,9 +110,9 @@ fn strip(store: Store) -> View {
         .child(scroll().horizontal().flex_1().min_w(px(0.0)).child(row))
 }
 
-fn session_tab(store: Store, session: Session) -> impl IntoElement {
+fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> impl IntoElement {
     let all = store.sessions;
-    let chosen = move || all.front.get() == session.id;
+    let chosen = move || front.get().is_some_and(|s| s.id == session.id);
     let kind = session.state.with_untracked(|s| s.kind);
     let color = move || if chosen() { theme().foreground } else { tokens::stage_muted() };
     tab()

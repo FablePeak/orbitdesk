@@ -5,6 +5,7 @@ mod home;
 mod incoming;
 mod job;
 mod peers;
+mod recordings;
 mod scene;
 mod session;
 mod settings;
@@ -128,18 +129,11 @@ pub fn App(props: AppProps) -> impl IntoElement {
                     Place::Sessions => session::sessions().into_element(),
                     Place::Incoming => incoming::incoming().into_element(),
                     Place::Settings => settings::settings().into_element(),
-                    Place::Files | Place::Recordings => soon(place).into_element(),
+                    Place::Files => session::file_sessions().into_element(),
+                    Place::Recordings => recordings::recordings().into_element(),
                     Place::SignIn => sign_in::sign_in().into_element(),
                 }))
                 .child(toasts.layer())
         })
 }
 
-/// A place not built yet.
-fn soon(place: Place) -> View {
-    let title = match place {
-        Place::Files => "rail.files",
-        _ => "settings.general.recordings",
-    };
-    view().flex_1().items_center().justify_center().child(ui::panel().child(ui::title(move || t!(title))))
-}

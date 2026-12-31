@@ -88,6 +88,17 @@ pub fn icon_text_button(
         .child(text(label).min_w(px(0.0)).flex_shrink(1.0).truncate())
 }
 
+/// An icon button whose picture follows a state, such as play and pause; it
+/// keeps the focus as the picture changes.
+pub fn swap_button<S: Into<SharedString>>(
+    look: Look,
+    which: impl Fn() -> Icon + 'static,
+    label: impl Fn() -> S + 'static,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    base(look, on_press).w(px(HEIGHT)).accessibility_label(move || Some(label().into())).child(dynamic(move || icon(which())))
+}
+
 /// A square button with only an icon; `label` is what screen readers say.
 pub fn icon_button<S: Into<SharedString>>(
     look: Look,

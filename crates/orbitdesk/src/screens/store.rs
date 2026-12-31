@@ -69,6 +69,8 @@ pub struct Store {
     pub orbit: Signal<bool>,
     /// The sessions opened from here.
     pub sessions: Sessions,
+    /// How far a recording's export is, in percent, while one runs.
+    pub exporting: Signal<Option<u32>>,
     pub toasts: Toasts,
 }
 
@@ -90,6 +92,7 @@ impl Store {
             changes: signal(0),
             orbit: signal(true),
             sessions: Sessions::new(),
+            exporting: signal(None),
             toasts,
         };
         store.refresh();

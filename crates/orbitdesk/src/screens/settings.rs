@@ -497,7 +497,7 @@ fn recordings(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
     let folder = crate::recording::dir().display().to_string();
     group(|| t!("settings.general.recordings").into())
-        .child(hint(|| t!("settings.general.recordingsHint", app = "Orbitdesk")))
+        .child(hint(|| t!("settings.general.recordingsHint", format = "Orbitdesk")))
         .child(when(move || cfg.get().record_incoming(), || hint(|| t!("settings.general.orgRecords"))))
         .child(
             text(folder)

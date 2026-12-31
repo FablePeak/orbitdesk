@@ -74,7 +74,7 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 - [x] Terminal window (`terminal.rs`)
 - [x] Tunnels: local port, remote host, remote port, add, remove, open connections, RDP launch (`tunnels.rs`)
-- [ ] Recordings: list, play, export to AVI with progress (`recordings.rs`)
+- [x] Recordings: list, play, export to AVI with progress (`recordings.rs`)
 
 ## Incoming (`cm.rs`)
 
@@ -111,11 +111,18 @@ forward that carries bytes both ways, the count of open connections, a port
 forwarded twice and removing. Remote Desktop was not tried: it would open a
 client onto this same computer. Everything else there is untried.
 
+Recordings, with a made-up recording: the list, the picture, play, pause, the
+end, seeking with the mouse and the keyboard, and the export. The progress of
+an export was not seen, the recording being too short; opening the folder was
+not tried.
+
 - Updates open the release page to download, until nsh's updater replaces
   `update.rs`.
 - A session can't move to a window of its own yet: with "separate windows"
   for displays, each display opens in a tab.
 - A terminal can't paste, as before.
+- The call and sound buttons of the session's toolbar are rebuilt when they
+  change, so they lose the keyboard focus. To fix.
 - The 3D scene appears about three seconds after Home first opens, once its
   shader has compiled; later visits show it at once.
 - The middle, back and forward buttons click but can't be held

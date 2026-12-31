@@ -328,6 +328,57 @@ mod tests {
         assert_eq!(files, LANGS.len(), "a locale file has no language in LANGS");
     }
 
+    /// The nsh interface's sources.
+    fn screen_sources() -> Vec<(std::path::PathBuf, String)> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut folders = vec![root.join("src/screens"), root.join("src/ui")];
+        let mut sources = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    sources.push((path, text));
+                }
+            }
+        }
+        sources
+    }
+
+    /// Every `t!("key", ..)` gives each placeholder its words have.
+    #[test]
+    fn every_placeholder_is_given() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(root.join("locales/en.json")).unwrap();
+        let english: std::collections::BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
+        let mut missing = Vec::new();
+        for (path, source) in screen_sources() {
+            for call in source.split("t!(\"").skip(1) {
+                let Some((key, rest)) = call.split_once('"') else { continue };
+                let Some(words) = english.get(key) else { continue };
+                // The call's arguments run to the parenthesis that closes it.
+                let mut open = 1;
+                let end = rest.find(|c| {
+                    open += match c {
+                        '(' => 1,
+                        ')' => -1,
+                        _ => 0,
+                    };
+                    open == 0
+                });
+                let arguments: String = rest[..end.unwrap_or(rest.len())].split_whitespace().collect();
+                for name in words.split("%{").skip(1).filter_map(|r| r.split_once('}')).map(|(name, _)| name) {
+                    if !arguments.contains(&format!(",{name}=")) {
+                        missing.push(format!("{}: {key} without {name}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "placeholders left in the words: {missing:#?}");
+    }
+
     /// Every key the nsh screens name exists in English.
     #[test]
     fn every_key_the_screens_use_exists() {
@@ -337,20 +388,14 @@ mod tests {
         let spaces: std::collections::BTreeSet<&str> =
             english.keys().filter_map(|k| k.split('.').next()).collect();
         let mut missing = Vec::new();
-        for dir in ["src/screens", "src/ui"] {
-            for file in std::fs::read_dir(root.join(dir)).unwrap() {
-                let path = file.unwrap().path();
-                if !path.extension().is_some_and(|x| x == "rs") {
-                    continue;
-                }
-                // String literals are every other piece between quotes.
-                for literal in std::fs::read_to_string(&path).unwrap().split('"').skip(1).step_by(2) {
-                    let dotted = literal.split_once('.').is_some_and(|(space, rest)| {
-                        spaces.contains(space) && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
-                    });
-                    if dotted && !english.contains_key(literal) {
-                        missing.push(format!("{}: {literal}", path.display()));
-                    }
+        for (path, source) in screen_sources() {
+            // String literals are every other piece between quotes.
+            for literal in source.split('"').skip(1).step_by(2) {
+                let dotted = literal.split_once('.').is_some_and(|(space, rest)| {
+                    spaces.contains(space) && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+                });
+                if dotted && !english.contains_key(literal) {
+                    missing.push(format!("{}: {literal}", path.display()));
                 }
             }
         }
