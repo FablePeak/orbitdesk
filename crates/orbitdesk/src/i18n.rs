@@ -163,16 +163,16 @@ mod tests {
 
     /// The UI's source, where the strings are marked.
     const SOURCES: &[(&str, &str)] = &[
-        ("cm.rs", include_str!("ui/cm.rs")),
-        ("files.rs", include_str!("ui/files.rs")),
-        ("home.rs", include_str!("ui/home.rs")),
-        ("mod.rs", include_str!("ui/mod.rs")),
-        ("ontop.rs", include_str!("ui/ontop.rs")),
-        ("recordings.rs", include_str!("ui/recordings.rs")),
-        ("remote.rs", include_str!("ui/remote.rs")),
-        ("terminal.rs", include_str!("ui/terminal.rs")),
-        ("tunnels.rs", include_str!("ui/tunnels.rs")),
-        ("widgets.rs", include_str!("ui/widgets.rs")),
+        ("cm.rs", include_str!("gpui_ui/cm.rs")),
+        ("files.rs", include_str!("gpui_ui/files.rs")),
+        ("home.rs", include_str!("gpui_ui/home.rs")),
+        ("mod.rs", include_str!("gpui_ui/mod.rs")),
+        ("ontop.rs", include_str!("gpui_ui/ontop.rs")),
+        ("recordings.rs", include_str!("gpui_ui/recordings.rs")),
+        ("remote.rs", include_str!("gpui_ui/remote.rs")),
+        ("terminal.rs", include_str!("gpui_ui/terminal.rs")),
+        ("tunnels.rs", include_str!("gpui_ui/tunnels.rs")),
+        ("widgets.rs", include_str!("gpui_ui/widgets.rs")),
     ];
 
     /// The string literal at the start of `s` (after its opening quote),
