@@ -89,7 +89,13 @@ fn row<T: Copy + PartialEq + 'static>(
                 .justify_center()
                 .rounded(px(radius::INNER))
                 .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring));
-        choice = if wraps { choice.flex_shrink(1.0) } else { choice.h(px(38.0)) };
+        choice = if wraps {
+            // Only a name of several words has somewhere to break: a word on
+            // its own keeps the room it needs, padding and all.
+            choice.flex_shrink(0.0).style_when(move || label().contains(' '), |s| s.flex_shrink(1.0))
+        } else {
+            choice.h(px(38.0))
+        };
         choice = match which {
             None => {
                 let words = text(label).font_weight(FontWeight::MEDIUM).transition_colors().eased(motion::FAST).text_color(ink);
@@ -138,5 +144,10 @@ mod tests {
         let (short, last) = (of("Favoritos"), of("Libreta de direcciones"));
         assert!(last.origin.x + last.size.width <= px(ROOM), "{last:?}");
         assert!(last.size.height > short.size.height, "{short:?} {last:?}");
+        // A name of one word isn't squeezed: there is padding round it still.
+        for (nth, word) in [(1, "Favoritos"), (2, "Descubiertos")] {
+            let (tab, word) = (of(&format!("role:tab >> nth={nth}")), of(word));
+            assert!(tab.size.width >= word.size.width + px(16.0), "{tab:?} {word:?}");
+        }
     }
 }
