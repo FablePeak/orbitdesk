@@ -30,6 +30,11 @@ fn small() -> bool {
     window.width < px(1000.0) || window.height < px(660.0)
 }
 
+/// Too short for the two panels at their usual spacing.
+fn short() -> bool {
+    nsh_core::element::window().height < px(660.0)
+}
+
 fn card_width() -> Points {
     if small() { px(252.0) } else { px(362.0) }
 }
@@ -136,6 +141,9 @@ fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
                 .p_5()
                 .pr_2()
                 .gap_3()
+                // Closer together in a low window, so that the status line
+                // under the panels is in sight.
+                .style_when(short, |s| s.p_3().pr_2().gap_2())
                 .pointer_events(PointerEvents::BoxNone)
                 .child(control_panel(state))
                 .child(desk_panel(change))
@@ -166,6 +174,7 @@ fn control_panel(state: State) -> impl IntoElement {
         },
     );
     ui::panel()
+        .style_when(short, |s| s.p_4().gap_2())
         .child(ui::title(|| t!("home.control")))
         .child(
             ui::text_box(target)
@@ -249,6 +258,7 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
     );
     ui::panel()
         .gap_2()
+        .style_when(short, |s| s.p_4())
         .child(ui::subtitle(|| t!("home.yourDesktop")))
         .child(
             view()
