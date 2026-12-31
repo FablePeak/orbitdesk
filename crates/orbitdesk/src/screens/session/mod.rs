@@ -1113,6 +1113,7 @@ mod tests {
                         });
                         heard.set(now);
                     }))
+                    .child(ui::button(ui::Look::Soft, || "move", move || session.move_out(store)))
                     .child(text(move || format!("heard [{}]", heard.get())))
                     .child(sessions())
             });
@@ -1203,6 +1204,25 @@ mod tests {
         assert!(reaches(&mut app), "with the chat open beside");
         press(&mut app, "chat >> label:en-US.common.close");
         assert!(reaches(&mut app), "after the chat closed");
+    }
+
+    #[test]
+    fn so_it_does_in_a_window_of_the_session_s_own() {
+        let mut app = desktop(Root::of::<Heard>());
+        app.wait_for("text:move").unwrap();
+        app.press("text:move").unwrap();
+        app.settle();
+        assert_eq!(app.window_ids().unwrap(), ["main", "session-1"]);
+        for button in ["label:en-US.toolbar.playSound", "label:en-US.toolbar.unpin"] {
+            app.press(button).unwrap();
+            app.settle();
+            assert!(reaches(&mut app), "after {button}");
+        }
+        app.press("label:en-US.toolbar.actions").unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        app.settle();
+        assert!(reaches(&mut app), "after Escape in a menu");
     }
 
     /// A terminal session, up, whose words to the shell can be read.
