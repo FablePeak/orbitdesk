@@ -1217,6 +1217,30 @@ fn the_command_line_runs_a_terminal_to_its_end() {
     done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with it");
 }
 
+/// A display that sleeps sends no picture: a command that asked for none is
+/// done all the same.
+#[test]
+fn the_command_line_lists_a_folder_though_no_picture_comes() {
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.screen_asleep = true;
+        // This computer's keys, clipboard and sound stay out of it.
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions {
+            input: false,
+            clipboard: false,
+            audio: false,
+            ..crate::config::own_perms_default()
+        };
+    }
+    let (address, done) = serving(&host);
+    let began = Instant::now();
+    command_line(&host, &[&address, "--ls", "."]).unwrap();
+    assert!(began.elapsed() < Duration::from_secs(15), "it waited for a picture");
+    done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with it");
+}
+
 /// A transfer that didn't happen is a failure to whoever scripted it. (A
 /// terminal session is refused files, so none of this screen is shared.)
 #[test]

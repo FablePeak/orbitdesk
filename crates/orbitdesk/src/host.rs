@@ -73,6 +73,17 @@ fn kind_refused(kind: SessionKind, p: Permissions) -> Option<&'static str> {
     }
 }
 
+/// A test's stand-in for a display that sleeps.
+#[cfg(test)]
+fn asleep(core: &CoreRef) -> bool {
+    core.state.lock().unwrap().screen_asleep
+}
+
+#[cfg(not(test))]
+fn asleep(_: &CoreRef) -> bool {
+    false
+}
+
 fn locked_out(core: &CoreRef) -> bool {
     let mut st = core.state.lock().unwrap();
     st.failures.retain(|t| t.elapsed() < Duration::from_secs(60));
@@ -505,7 +516,9 @@ async fn serve(
     let wayland_capture = portal.clone().filter(|_| perms.view);
     #[cfg(not(target_os = "linux"))]
     let wayland_capture: Option<()> = None;
-    let capture_thread = if let Some(p) = wayland_capture {
+    let capture_thread = if asleep(&core) {
+        None
+    } else if let Some(p) = wayland_capture {
         ctl.display.store(0, Ordering::Relaxed);
         #[cfg(target_os = "linux")]
         let t = crate::wayland::spawn_capture(p, ctl.clone(), frame_tx);

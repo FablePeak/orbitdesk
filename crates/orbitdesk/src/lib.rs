@@ -734,6 +734,9 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
     // What didn't happen is an error to whoever scripted it.
     let mut failed: Option<&str> = None;
     let mut finish_at: Option<tokio::time::Instant> = None;
+    // A display that sleeps sends no picture: with none to save, the end
+    // doesn't wait for one.
+    let mut done_without_a_picture: Option<tokio::time::Instant> = None;
     // The other computer types a text letter by letter, and stops when the
     // session ends: it isn't ended before that.
     let mut typed_by = tokio::time::Instant::now();
@@ -744,7 +747,7 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
         if tokio::time::Instant::now() > deadline.max(typed_by) {
             bail!("timed out");
         }
-        if pending == 0 && finish_at.is_some_and(|t| tokio::time::Instant::now() > t.max(typed_by)) {
+        if pending == 0 && finish_at.or(done_without_a_picture).is_some_and(|t| tokio::time::Instant::now() > t.max(typed_by)) {
             if let (Some(path), Some(c)) = (&snapshot, &canvas) {
                 c.save(path)?;
                 println!("saved {path}");
@@ -816,6 +819,8 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
                 if !forwards.is_empty() {
                     // Stay connected until the session ends or we're stopped.
                     deadline = tokio::time::Instant::now() + Duration::from_secs(u32::MAX as u64);
+                } else if snapshot.is_none() {
+                    done_without_a_picture = Some(tokio::time::Instant::now() + Duration::from_millis(2000 + wait * 1000));
                 }
                 if let Some((x, y)) = mv {
                     h.to_host.send(Msg::MouseMove { x, y })?;

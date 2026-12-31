@@ -191,6 +191,9 @@ pub struct State {
     pub switch_out: Vec<(String, String)>,
     /// Computers the server last said are online (the dots on peer cards).
     pub online: std::collections::HashSet<String>,
+    /// Tests stand in a display that sleeps, which gives no pictures.
+    #[cfg(test)]
+    pub screen_asleep: bool,
 }
 
 pub struct SwitchToken {
@@ -268,6 +271,8 @@ impl Core {
                 switch_tokens: Vec::new(),
                 switch_out: Vec::new(),
                 online: Default::default(),
+                #[cfg(test)]
+                screen_asleep: false,
             }),
             to_server: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
