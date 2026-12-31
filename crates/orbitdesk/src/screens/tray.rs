@@ -8,10 +8,8 @@ use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::{MenuItem, WindowRef, on_reopen, quit, set_tray, tray};
 use nsh_core::prelude::*;
 
-use super::store::Store;
+use super::{brand, store::Store};
 use crate::ui;
-
-const APP: &str = "Orbitdesk";
 
 /// A custom client (`hide-tray`) or this variable turns the icon off.
 fn wanted(store: Store) -> bool {
@@ -78,9 +76,9 @@ pub fn attach(store: Store, window: WindowRef) {
         }
         let id = store.id.get();
         let tooltip = if id.is_empty() {
-            APP.to_string()
+            brand::name()
         } else {
-            format!("{APP}\n{} {}", t!("home.id"), orbitdesk_proto::id::pretty(&id))
+            format!("{}\n{} {}", brand::name(), t!("home.id"), orbitdesk_proto::id::pretty(&id))
         };
         let (from_menu, from_click) = (open.clone(), open.clone());
         set_tray(
@@ -88,7 +86,7 @@ pub fn attach(store: Store, window: WindowRef) {
                 .icon(mark())
                 .tooltip(tooltip)
                 .menu([
-                    MenuItem::new(t!("tray.open", app = APP)).on_select(from_menu),
+                    MenuItem::new(t!("tray.open", app = brand::name())).on_select(from_menu),
                     MenuItem::new(t!("tray.quit")).on_select(quit),
                 ])
                 .on_click(move |_| from_click()),

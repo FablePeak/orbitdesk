@@ -43,7 +43,7 @@ fn opened() -> impl IntoElement {
     let tallest = room.map_or(f32::MAX, |r| r.size.height.0 - TITLE - 2.0 * EDGE);
     let shown = window()
         .id("connection")
-        .title(|| t!("window.connection", app = "Orbitdesk").to_string())
+        .title(|| t!("window.connection", app = super::brand::name()).to_string())
         .default_size(size(px(SIZE.0), px(SIZE.1)))
         .attributes(attributes)
         .content(move || {

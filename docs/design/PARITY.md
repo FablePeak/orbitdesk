@@ -86,11 +86,15 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 - [x] Tray: open, quit, tooltip with the ID, double click (left click on Linux); off with `ORBITDESK_NO_TRAY` or the `hide-tray` flag
 - [x] Closing the window keeps the app in the tray while it can take sessions
-- [ ] Organization's branding: app name, accent color, logo
+- [x] Organization's branding: app name, accent color, logo
 - [ ] "Switch sides" opens the session back
 - [x] Theme follows the setting at once
 
 ## Gaps
+
+Branding was looked at with a made-up organization written into the settings
+file. The logo sits above the rail (the first interface showed it on Home),
+and the tray keeps the app's own mark, as before.
 
 "Switch sides" is written and covered by no test yet; it was not tried live
 (on one computer it would have shown the desktop itself).

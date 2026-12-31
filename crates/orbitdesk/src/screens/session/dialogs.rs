@@ -223,7 +223,7 @@ pub fn dialogs(store: Store, session: Session) -> View {
                 view()
                     .gap_3()
                     .child(text(move || t!("dialog.restart.body", who = who())))
-                    .child(ui::note(|| t!("dialog.restart.hint", app = "Orbitdesk")))
+                    .child(ui::note(|| t!("dialog.restart.hint", app = crate::screens::brand::name())))
                     .child(actions(cancel(session), ui::button(Look::Danger, || t!("dialog.restart.confirm"), move || session.restart())))
             },
         ))

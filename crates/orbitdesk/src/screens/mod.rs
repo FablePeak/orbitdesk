@@ -1,6 +1,7 @@
 //! The app's screens, in nsh. `ui` holds the controls they are made of; the
 //! engine stays in the rest of the crate.
 
+mod brand;
 mod browse;
 mod browse_view;
 mod connection;
@@ -59,6 +60,9 @@ static ENGINES: Mutex<Vec<CoreRef>> = Mutex::new(Vec::new());
 
 /// The app's root, over the running engine.
 pub fn root(core: CoreRef) -> platform::Root {
+    let provision = core.cfg().provision;
+    brand::init(&provision);
+    let accent = provision.accent;
     let engine = {
         let mut engines = ENGINES.lock().unwrap();
         engines.push(core);
@@ -67,20 +71,21 @@ pub fn root(core: CoreRef) -> platform::Root {
     let root = platform::Root::new::<App>(move || AppProps { engine: engine.into() })
         .app_id(APP_ID)
         .translations(Translations::from_json(TRANSLATIONS).expect("the build checked the locale files"));
-    ui::theme::install(root)
+    ui::theme::install(root, accent.as_deref())
 }
 
 /// Opens the window and runs the interface until the app quits.
 pub fn run(core: CoreRef) -> anyhow::Result<()> {
     core.ui.store(true, std::sync::atomic::Ordering::Relaxed);
+    let root = root(core);
     let options = platform::AppOptions {
-        title: "Orbitdesk".into(),
+        title: brand::name(),
         app_id: APP_ID.into(),
         size: SIZE,
         ..Default::default()
     };
     // On Windows the run doesn't return: the process exits with the app.
-    let _ = platform::run_app(platform::AppSource::Rust(root(core)), options);
+    let _ = platform::run_app(platform::AppSource::Rust(root), options);
     Ok(())
 }
 
@@ -128,7 +133,7 @@ pub fn App(props: AppProps) -> impl IntoElement {
     }
     app_window()
         .id("main")
-        .title("Orbitdesk")
+        .title(brand::name())
         .attributes(move || attributes(tray::keeps_running(store)))
         .content(move || {
             tray::attach(store, current_window());

@@ -262,7 +262,7 @@ fn desk_panel() -> impl IntoElement {
 }
 
 fn app_name() -> String {
-    "Orbitdesk".to_string()
+    super::brand::name()
 }
 
 fn status_line() -> impl IntoElement {

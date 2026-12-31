@@ -489,7 +489,7 @@ fn password_face(flow: Flow) -> View {
         .child(when(allowed, move || {
             view()
                 .gap_3()
-                .child(ui::note(|| t!("settings.account.hint", app = "Orbitdesk")))
+                .child(ui::note(|| t!("settings.account.hint", app = super::brand::name())))
                 .child(
                     ui::text_box(flow.user)
                         .placeholder(t!("signin.userName"))

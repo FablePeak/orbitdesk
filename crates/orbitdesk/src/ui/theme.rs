@@ -7,10 +7,55 @@ use nsh_core::element::{AdaptiveColor, Root};
 
 const THEME: &str = include_str!("theme.json");
 
-/// Renders `root` with the app's tokens.
-pub fn install(root: Root) -> Root {
-    let theme = Theme::from_json(THEME).expect("the app's theme parses");
+/// Renders `root` with the app's tokens; `accent` (`#rrggbb`) is an
+/// organization's color, in place of the app's own.
+pub fn install(root: Root, accent: Option<&str>) -> Root {
+    let theme = Theme::from_json(&accented(accent)).expect("the app's theme parses");
     root.tokens(theme.into_tokens())
+}
+
+fn accented(accent: Option<&str>) -> String {
+    let Some(accent) = accent.and_then(hex) else { return THEME.to_string() };
+    let mut theme: serde_json::Value = serde_json::from_str(THEME).expect("the app's theme is JSON");
+    // The text on the color: whichever of the two is easier to read.
+    let ink = if luminance(accent) > 0.179 { 0x101010 } else { 0xffffff };
+    let edge = mix(accent, 0x000000, 0.23);
+    let highlight = mix(accent, 0xffffff, 0.45);
+    for (mode, tick) in [("light", edge), ("dark", mix(accent, 0xffffff, 0.25))] {
+        for (name, color) in [
+            ("primary", accent),
+            ("primary-foreground", ink),
+            ("ring", accent),
+            ("primary-edge", edge),
+            ("primary-highlight", highlight),
+            ("tick", tick),
+        ] {
+            theme["cssVars"][mode][name] = format!("#{color:06x}").into();
+        }
+    }
+    theme.to_string()
+}
+
+fn hex(color: &str) -> Option<u32> {
+    let digits = color.trim().trim_start_matches('#');
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u32::from_str_radix(digits, 16).ok())?
+}
+
+/// Relative luminance, as contrast ratios are measured.
+fn luminance(color: u32) -> f32 {
+    let part = |shift: u32| {
+        let c = ((color >> shift) & 0xff) as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+}
+
+/// `color` with `share` of `other` in it.
+fn mix(color: u32, other: u32, share: f32) -> u32 {
+    [16, 8, 0].into_iter().fold(0, |mixed, shift| {
+        let (a, b) = (((color >> shift) & 0xff) as f32, ((other >> shift) & 0xff) as f32);
+        mixed | ((a + (b - a) * share).round() as u32) << shift
+    })
 }
 
 /// A color of the theme by name. A missing one shows as the text color, so it
@@ -112,6 +157,16 @@ mod tests {
         assert_eq!(xterm(vt100::Color::Idx(231)), Some(0xffffff));
         assert_eq!(xterm(vt100::Color::Idx(232)), Some(0x080808));
         assert_eq!(xterm(vt100::Color::Rgb(1, 2, 3)), Some(0x010203));
+    }
+
+    #[test]
+    fn an_organization_color_replaces_the_coral() {
+        let (theme, ignored) = Theme::from_json_lenient(&accented(Some("#1d4ed8"))).unwrap();
+        assert!(ignored.is_empty(), "not read: {ignored:?}");
+        assert_eq!(theme.color("primary"), Some(AdaptiveColor::from(rgb(0x1d4ed8))));
+        assert_eq!(theme.color("primary-foreground"), Some(AdaptiveColor::from(rgb(0xffffff))));
+        assert_eq!(accented(Some("coral")), THEME);
+        assert_eq!(accented(None), THEME);
     }
 
     #[test]

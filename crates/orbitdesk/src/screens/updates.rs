@@ -89,7 +89,7 @@ pub fn banner(store: Store) -> impl IntoElement {
                 .bg(move || theme().card)
                 .text_color(move || theme().card_foreground)
                 .child(
-                    text(move || -> SharedString { t!("update.available", app = "Orbitdesk", version = version()).into() })
+                    text(move || -> SharedString { t!("update.available", app = super::brand::name(), version = version()).into() })
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate(),

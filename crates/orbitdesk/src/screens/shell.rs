@@ -3,10 +3,14 @@
 
 use nsh_base::{tab, tabs, theme};
 use nsh_core::element::ImageSrc;
+use nsh_core::ResizeMode;
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use super::store::{Place, store};
+use super::{
+    brand,
+    store::{Place, store},
+};
 use crate::ui::{self, Eased, Icon, motion, radius};
 
 /// Narrower than this, the rail lies along the bottom.
@@ -46,13 +50,24 @@ fn rail() -> impl IntoElement {
                 .style_when(narrow, |s| s.top(px(4.0)).bottom(px(4.0)))
                 .style_when(move || !narrow(), |s| s.left(px(3.0)).right(px(3.0)))
         });
-    // The app's mark heads the rail; along the bottom there is no room.
-    items = items.child(
-        view()
-            .mb(px(8.0))
-            .style_when(narrow, |s| s.hidden())
-            .child(image(ImageSrc::svg_markup(ui::MARK)).size(px(40.0))),
-    );
+    // The app's mark heads the rail, or the organization's logo, or its name
+    // under the mark; along the bottom there is no room.
+    let named = brand::logo().is_none().then(brand::custom_name).flatten();
+    let mut head = view()
+        .mb(px(8.0))
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .style_when(narrow, |s| s.hidden())
+        .child(
+            image(brand::logo().unwrap_or_else(|| ImageSrc::svg_markup(ui::MARK)))
+                .size(px(40.0))
+                .object_fit(ResizeMode::Contain),
+        );
+    if let Some(name) = named {
+        head = head.child(text(name).max_w(px(68.0)).truncate().text_size(px(10.0)).text_color(ui::theme::stage_foreground));
+    }
+    items = items.child(head);
     for (place, which, key) in PLACES {
         // Settings and Sign in sit at the far end.
         if place == Place::Settings {

@@ -255,7 +255,7 @@ fn managed_summary(page: Page) -> impl IntoElement {
             rows.push((t!("settings.other").into(), list.join(", ")));
         }
         if cfg.locked() {
-            rows.push((t!("settings.title", app = "Orbitdesk").into(), t!("settings.locked").into()));
+            rows.push((t!("settings.title", app = super::brand::name()).into(), t!("settings.locked").into()));
         }
         rows
     };
@@ -421,7 +421,7 @@ fn service(page: Page) -> impl IntoElement {
                 move |r| {
                     match r {
                         Some(Ok(Ok(()))) => page.toasts.say(if on {
-                            t!("service.nowStarts", app = "Orbitdesk")
+                            t!("service.nowStarts", app = super::brand::name())
                         } else {
                             t!("service.removed")
                         }),
@@ -455,7 +455,7 @@ fn service(page: Page) -> impl IntoElement {
                     Some((true, true)) => t!("settings.general.running"),
                     _ => t!("settings.general.stopped"),
                 }))
-                .child(when(move || !host, || hint(|| t!("settings.general.sharedElsewhere", app = "Orbitdesk"))))
+                .child(when(move || !host, || hint(|| t!("settings.general.sharedElsewhere", app = super::brand::name()))))
                 .child(when(move || cfg.get().permanent.is_none(), || hint(|| t!("settings.general.needPassword"))))
         },
     )
@@ -497,7 +497,7 @@ fn recordings(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
     let folder = crate::recording::dir().display().to_string();
     group(|| t!("settings.general.recordings").into())
-        .child(hint(|| t!("settings.general.recordingsHint", format = "Orbitdesk")))
+        .child(hint(|| t!("settings.general.recordingsHint", format = super::brand::name())))
         .child(when(move || cfg.get().record_incoming(), || hint(|| t!("settings.general.orgRecords"))))
         .child(
             text(folder)
@@ -969,7 +969,7 @@ fn incoming(page: Page) -> impl IntoElement {
     group(|| t!("settings.incoming").into())
         .child(toggle(
             page,
-            || t!("settings.security.whileOpen", app = "Orbitdesk").into(),
+            || t!("settings.security.whileOpen", app = super::brand::name()).into(),
             |c| c.only_window_open,
             Config::locked,
             |c, on| c.only_window_open = on,
@@ -1428,7 +1428,7 @@ fn account(page: Page) -> View {
                 .child(when(move || store.account.get().is_none(), move || {
                     view()
                         .gap_3()
-                        .child(hint(|| t!("settings.account.hint", app = "Orbitdesk")))
+                        .child(hint(|| t!("settings.account.hint", app = super::brand::name())))
                         .child(actions().child(
                             ui::button(Look::Primary, || t!("signin.logIn"), move || store.place.set(Place::SignIn))
                                 .disabled(move || !online()),
@@ -1544,14 +1544,14 @@ fn about(page: Page) -> View {
     let mut body = view().gap_6();
     if let Some(key) = provisioned {
         body = body.child(
-            group(|| t!("settings.title", app = "Orbitdesk").into())
+            group(|| t!("settings.title", app = super::brand::name()).into())
                 .child(pair(t!("settings.about.server"), cfg.server.clone()))
                 .child(pair(t!("settings.about.signedBy"), orbitdesk_proto::config::key_fingerprint(&key)))
                 .child(pair(t!("settings.about.configuration"), cfg.provision.client.clone().unwrap_or_default())),
         );
     }
     body.child(
-        group(|| t!("settings.about.title", app = "Orbitdesk").into())
+        group(|| t!("settings.about.title", app = super::brand::name()).into())
             .child(pair(t!("settings.about.version"), env!("CARGO_PKG_VERSION")))
             .child(pair(t!("settings.about.license"), t!("settings.about.mit")))
             .child(pair(t!("settings.about.fingerprint"), orbitdesk_proto::crypto::fingerprint(&cfg.keypair.public)))

@@ -458,7 +458,7 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
             RemoteAction::Elevate => {
                 // Like a restart: the session ends, then comes back.
                 s.restart_asked = Some(now);
-                toast(words!("session.elevating", app = "Orbitdesk").to_string(), &mut out);
+                toast(words!("session.elevating", app = crate::screens::brand::name()).to_string(), &mut out);
             }
             _ => {}
         },
