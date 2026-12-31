@@ -21,17 +21,25 @@ pub enum Section {
     Network,
     Display,
     Account,
+    Updates,
     About,
 }
 
 impl Section {
-    const ALL: [Section; 6] =
-        [Section::General, Section::Security, Section::Network, Section::Display, Section::Account, Section::About];
+    const ALL: [Section; 7] = [
+        Section::General,
+        Section::Security,
+        Section::Network,
+        Section::Display,
+        Section::Account,
+        Section::Updates,
+        Section::About,
+    ];
 
     /// A part a custom client or the server's strategy hides.
     fn hidden(self, cfg: &Config) -> bool {
         match self {
-            Section::General => cfg.flag("hide-general-settings"),
+            Section::General | Section::Updates => cfg.flag("hide-general-settings"),
             Section::Security => cfg.flag("hide-security-settings"),
             Section::Network => cfg.flag("hide-network-settings"),
             Section::Account => cfg.flag("disable-account"),
@@ -46,6 +54,7 @@ impl Section {
             Section::Network => || t!("settings.network.title").into(),
             Section::Display => || t!("settings.display.title").into(),
             Section::Account => || t!("settings.account.title").into(),
+            Section::Updates => || t!("update.title").into(),
             Section::About => || t!("settings.about.tab").into(),
         }
     }
@@ -57,6 +66,7 @@ impl Section {
             Section::Network => Icon::Orbit,
             Section::Display => Icon::Screens,
             Section::Account => Icon::User,
+            Section::Updates => Icon::Spin,
             Section::About => Icon::Info,
         }
     }
@@ -158,6 +168,7 @@ fn body(page: Page) -> impl IntoElement {
                     Section::Network => network(page),
                     Section::Display => display(page),
                     Section::Account => account(page),
+                    Section::Updates => view().child(updates(page)),
                     Section::About => about(page),
                 }
             })),
@@ -326,7 +337,6 @@ fn general(page: Page) -> View {
         .child(windows(page))
         .child(notes(page))
         .child(recordings(page))
-        .child(updates(page))
 }
 
 fn appearance(page: Page) -> impl IntoElement {

@@ -114,7 +114,7 @@ picked tag shows a tick in its color where its dot was.
 | Remote session | the remote screen and its toolbar, always flat; chat, quality, displays, recording | `ui/remote.rs` |
 | Files | two panes leaning slightly toward each other until one is used; the transfer list below | `ui/files.rs` |
 | Incoming | who asks, the permissions, Accept or Dismiss | `ui/cm.rs` |
-| Settings | General, Security, Network, Display, Account, About; everything the current sections have | `ui/home.rs` |
+| Settings | General, Security, Network, Display, Account, Updates, About; everything the current sections have | `ui/home.rs` |
 | Sign in | email and code on two sides of one card; password and single sign-on below | login dialog in `ui/home.rs` |
 | Terminal, Tunnels, Recordings | flat content in the same panels | `ui/terminal.rs`, `ui/tunnels.rs`, `ui/recordings.rs` |
 
