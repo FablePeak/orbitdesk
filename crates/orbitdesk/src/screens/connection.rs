@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use nsh_core::desktop::{SizeToContent, WindowAttributes, WindowFrame, WindowPosition};
+use nsh_core::desktop::{DisplayId, SizeToContent, WindowAttributes, WindowFrame, WindowPosition};
 use nsh_core::element::desktop::{WindowRef, current_window, displays, window};
 use nsh_core::prelude::*;
 
@@ -71,25 +71,18 @@ fn opened() -> impl IntoElement {
 }
 
 /// The window grows and shrinks at its top: its lower edge stays at `lower`,
-/// or wherever the person has since dragged it.
+/// or wherever the person has since dragged it, and growing never takes it
+/// off the screen.
 fn keep_lower_edge(me: &WindowRef, lower: f32) {
-    // The height and the lower edge as last seen.
-    let last = stored(None::<(f32, f32)>);
+    let held = stored(Held { edge: lower, height: None, asked: None });
     let window = me.clone();
     let hold = move |b: Bounds<Points>| {
-        let (top, height) = (b.origin.y.0, b.size.height.0);
-        let edge = last.with(|last| {
-            let edge = match *last {
-                // Moved and not resized: that was the person.
-                Some((before, _)) if (before - height).abs() < 0.5 => top + height,
-                Some((_, edge)) => edge,
-                None => lower,
-            };
-            *last = Some((height, edge));
-            edge
-        });
-        if (edge - top - height).abs() >= 0.5 {
-            window.set_bounds(WindowFrame { y: Some(px(edge - height)), ..Default::default() });
+        let state = window.state();
+        let minimized = state.as_ref().is_some_and(|s| s.minimized);
+        let screen = usable(state.and_then(|s| s.display));
+        let to = held.with(|held| held.follow(b.origin.y.0, b.size.height.0, minimized, screen));
+        if let Some(top) = to {
+            window.set_bounds(WindowFrame { y: Some(px(top)), ..Default::default() });
         }
     };
     me.on_bounds_change(hold.clone());
@@ -100,4 +93,93 @@ fn keep_lower_edge(me: &WindowRef, lower: f32) {
             hold(state.bounds);
         }
     });
+}
+
+/// Where the usable part of `display` begins and ends, top to bottom; the
+/// primary one's when the window's isn't told.
+fn usable(display: Option<DisplayId>) -> (f32, f32) {
+    let all = untracked(displays);
+    let on = all.iter().find(|d| Some(d.id) == display).or_else(|| all.iter().find(|d| d.primary));
+    on.map_or((f32::MIN, f32::MAX), |d| {
+        let room = d.visible_bounds;
+        (room.origin.y.0, room.origin.y.0 + room.size.height.0)
+    })
+}
+
+/// What is kept of the window between two reports of its bounds.
+struct Held {
+    /// The lower edge it keeps.
+    edge: f32,
+    /// The height last reported.
+    height: Option<f32>,
+    /// The top last asked for, so that its report isn't taken for a drag.
+    asked: Option<f32>,
+}
+
+impl Held {
+    /// Takes a report of the window at `top`, `height` tall, on a screen
+    /// usable from `screen.0` down to `screen.1`; where its top should go
+    /// instead, if anywhere.
+    fn follow(&mut self, top: f32, height: f32, minimized: bool, screen: (f32, f32)) -> Option<f32> {
+        // A minimised window is reported off every screen, the size of its
+        // icon: answering that would bring it back, somewhere else.
+        if minimized {
+            return None;
+        }
+        if self.height.is_some_and(|h| (h - height).abs() < 0.5) {
+            // Moved and not resized: that was the person, unless it is where
+            // it was just put.
+            if !self.asked.take().is_some_and(|asked| (asked - top).abs() < 1.0) {
+                self.edge = top + height;
+            }
+            return None;
+        }
+        self.height = Some(height);
+        let to = (self.edge.min(screen.1) - height).max(screen.0);
+        ((to - top).abs() >= 0.5).then(|| {
+            self.asked = Some(to);
+            to
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Held;
+
+    const SCREEN: (f32, f32) = (0.0, 1040.0);
+
+    /// A window of 320 just opened, settled on a lower edge of 1024.
+    fn opened() -> Held {
+        let mut held = Held { edge: 1024.0, height: None, asked: None };
+        assert_eq!(held.follow(700.0, 320.0, false, SCREEN), Some(704.0));
+        assert_eq!(held.follow(704.0, 320.0, false, SCREEN), None);
+        held
+    }
+
+    #[test]
+    fn minimised_it_is_left_alone_and_comes_back_where_it_was() {
+        let mut held = opened();
+        assert_eq!(held.follow(-32000.0, 28.0, true, SCREEN), None);
+        assert_eq!(held.follow(704.0, 320.0, false, SCREEN), None);
+        // And it still grows from the same lower edge.
+        assert_eq!(held.follow(704.0, 600.0, false, SCREEN), Some(424.0));
+    }
+
+    #[test]
+    fn dragged_up_it_grows_no_higher_than_the_screen() {
+        let mut held = opened();
+        assert_eq!(held.follow(10.0, 320.0, false, SCREEN), None);
+        assert_eq!(held.follow(10.0, 689.0, false, SCREEN), Some(0.0));
+        assert_eq!(held.follow(0.0, 689.0, false, SCREEN), None);
+        // Smaller again, it is back where the person had put it.
+        assert_eq!(held.follow(0.0, 320.0, false, SCREEN), Some(10.0));
+    }
+
+    #[test]
+    fn dragged_below_the_screen_it_grows_upwards_into_it() {
+        let mut held = opened();
+        assert_eq!(held.follow(900.0, 320.0, false, SCREEN), None);
+        assert_eq!(held.follow(900.0, 600.0, false, SCREEN), Some(440.0));
+    }
 }
