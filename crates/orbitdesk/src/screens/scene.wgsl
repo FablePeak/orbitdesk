@@ -110,6 +110,10 @@ fn scene(px: vec2f) -> vec3f {
     let top = uniforms.plate;
     var col = uniforms.stage * (1.06 - 0.22 * length((px - nsh.size * 0.5) / nsh.size));
     var nearest = 1e9;
+    // Where the screens shade the scene, and how dark they may make it there
+    // (1: not at all). One place calls `lit`, see `shade`.
+    var shade_at = vec3f(0.0);
+    var darkest = 1.0;
 
     // The plate.
     let plate = disc_hit(ro, rd, 5.35, -0.42, 0.0);
@@ -143,7 +147,8 @@ fn scene(px: vec2f) -> vec3f {
             // The ring under the chosen computer.
             let m = length(p.xz - uniforms.mark.xy);
             col = mix(col, uniforms.coral, uniforms.mark.z * ss(0.03, 0.0, abs(m - 0.56) - 0.022));
-            col *= mix(0.52, 1.0, lit(p));
+            shade_at = p;
+            darkest = 0.52;
         } else {
             col = top * (0.42 + 0.3 * max(dot(plate.normal, LIGHT), 0.0));
         }
@@ -155,17 +160,22 @@ fn scene(px: vec2f) -> vec3f {
         nearest = stand.t;
         let p = ro + rd * stand.t;
         col = uniforms.coral;
+        darkest = 1.0;
         let r = length(p.xz);
         if (stand.normal.y > 0.5) {
             col *= 1.02;
             if (abs(r - 0.9) < 0.018) {
                 col *= 0.8;
             }
-            col *= mix(0.55, 1.0, lit(p));
+            shade_at = p;
+            darkest = 0.55;
         } else {
             col *= 0.5 + 0.42 * max(dot(stand.normal, LIGHT), 0.0);
         }
         col *= 1.0 - 0.14 * night;
+    }
+    if (darkest < 1.0) {
+        col *= mix(darkest, 1.0, lit(shade_at));
     }
 
     // The computers: a screen, its neck and its foot.
@@ -243,14 +253,19 @@ fn shade(uv: vec2f) -> vec4f {
     var p = uv * nsh.size;
     p.y = 2.0 * uniforms.mid.y - p.y;
     let off = 0.25 / nsh.scale;
+    // 1, 2 or 4 samples of the one call of `scene`. Direct3D's compiler writes
+    // a function out again at every call, and seven copies of the scene took it
+    // many seconds to build, with nothing on screen meanwhile.
+    let count = select(select(4, 2, uniforms.aa == 2), 1, uniforms.aa <= 1);
     var c = vec3f(0.0);
-    if (uniforms.aa <= 1) {
-        c = scene(p);
-    } else if (uniforms.aa == 2) {
-        c = (scene(p + vec2f(-off, off)) + scene(p + vec2f(off, -off))) * 0.5;
-    } else {
-        c = (scene(p + vec2f(-off, -off)) + scene(p + vec2f(off, -off)) + scene(p + vec2f(-off, off))
-            + scene(p + vec2f(off, off))) * 0.25;
+    for (var s = 0; s < count; s++) {
+        var at = vec2f(0.0);
+        if (count == 2) {
+            at = select(vec2f(off, -off), vec2f(-off, off), s == 0);
+        } else if (count == 4) {
+            at = vec2f(select(-off, off, s == 1 || s == 3), select(-off, off, s >= 2));
+        }
+        c += scene(p + at);
     }
-    return vec4f(c, 1.0);
+    return vec4f(c / f32(count), 1.0);
 }

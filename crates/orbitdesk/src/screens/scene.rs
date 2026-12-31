@@ -392,6 +392,8 @@ pub fn scene(
 ) -> View {
     let motor = Motor { world: stored(World::default()), shown: signal(Frame::default()), owner: Owner::current() };
     let size = signal((0.0f32, 0.0f32));
+    // The picture takes a moment to build the first time.
+    let drawn = signal(false);
     effect(move || {
         let (list, pick, view_size, left, still) = (bodies(), chosen(), size.get(), covered_left(), still());
         if view_size.0 <= 0.0 {
@@ -450,6 +452,7 @@ pub fn scene(
                     .absolute()
                     .inset_0()
                     .source(program)
+                    .on_ready(move |_: &()| drawn.set(true))
                     .on_error(move |_: &ShaderErrorEvent| on_failed())
                     .uniform("stage", move || color(ui::theme::stage()))
                     .uniform("plate", move || color(ui::theme::plate()))
@@ -473,11 +476,21 @@ pub fn scene(
             on_failed();
         }
     }
-    root.child(mine(shown)).child(each(
-        move || shown.with(|f| f.tags.clone()),
-        |tag: &Tag| tag.id.clone(),
-        move |tag: ReadSignal<Tag>, _| computer(tag, on_pick),
-    ))
+    // The names come with the picture: over an empty stage they float.
+    root.child(
+        view()
+            .absolute()
+            .inset_0()
+            .opacity(move || if drawn.get() { 1.0_f32 } else { 0.0 })
+            .transition_opacity()
+            .eased(motion::FAST)
+            .child(mine(shown))
+            .child(each(
+                move || shown.with(|f| f.tags.clone()),
+                |tag: &Tag| tag.id.clone(),
+                move |tag: ReadSignal<Tag>, _| computer(tag, on_pick),
+            )),
+    )
 }
 
 /// "This computer", under its stand.
