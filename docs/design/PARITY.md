@@ -66,9 +66,9 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Files (`files.rs`)
 
-- [ ] Local and remote panes: path, back, parent, refresh, show name, modified, size
-- [ ] New folder, delete (asks first), select, send, receive
-- [ ] Transfers list with progress and result
+- [x] Local and remote panes: path, back, parent, refresh, show name, modified, size
+- [x] New folder, delete (asks first), select, send, receive
+- [x] Transfers list with progress and result
 
 ## Terminal, tunnels, recordings
 
@@ -99,7 +99,9 @@ Settings and Incoming is written but not tried yet, so it stays unticked.
 The session window was tried on Windows between two copies on one computer,
 over a direct connection: password, the picture, the toolbar, the display and
 actions menus, the custom quality dialog, a chat message out, the quality
-monitor, disconnecting and moving the mouse. Buttons, keys and the wheel are
+monitor, disconnecting and moving the mouse; in a file session: listing both
+sides, opening folders, a new folder and its deletion on the other side, a
+file each way, and the keyboard in a list. Buttons, keys and the wheel are
 covered by tests of what is sent, not tried live (on one computer they would
 have driven the desktop itself). Everything else there is untried.
 
@@ -107,6 +109,6 @@ have driven the desktop itself). Everything else there is untried.
   `update.rs`.
 - A session can't move to a window of its own yet: with "separate windows"
   for displays, each display opens in a tab.
-- File transfer, terminal and tunnel sessions connect but show nothing yet.
+- Terminal and tunnel sessions connect but show nothing yet.
 - The middle, back and forward buttons click but can't be held
   (longbridge/nsh#9365, FablePeak/orbitdesk#1).

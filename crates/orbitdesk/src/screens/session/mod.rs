@@ -3,6 +3,7 @@
 //! `toolbar` and `dialogs`.
 
 mod dialogs;
+mod files;
 mod input;
 mod model;
 mod picture;
@@ -19,6 +20,7 @@ use orbitdesk_proto::msg::{Key, MouseButton, Msg, RemoteAction, SessionKind};
 use orbitdesk_proto::rendezvous::{AuditEvent, ToServer};
 use tokio::sync::Notify;
 
+use self::files::{Files, Side};
 use self::input::{Held, KeyIn};
 pub use self::model::{AskKind, Call, ChatLine, Dialog, State};
 use self::model::{Effect, Setup, apply};
@@ -26,7 +28,7 @@ use self::picture::Picture;
 pub use self::view::sessions;
 use super::store::{Place, Store};
 use crate::config::ViewOpts;
-use crate::controller::{self, Event};
+use crate::controller::{self, Event, FileCmd};
 
 /// What a session holds that no screen reads as it is.
 struct Live {
@@ -48,6 +50,8 @@ pub struct Session {
     pub id: u64,
     owner: Owner,
     pub state: Signal<State>,
+    /// The two folders and the transfers of a file transfer session.
+    files: Signal<Files>,
     live: Stored<Live>,
 }
 
@@ -94,7 +98,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     let setup = Setup { split_displays: cfg.displays_in_windows, want_display: display, ask_for_note: cfg.ask_for_note() };
     let ring = Arc::new(Notify::new());
     let rung = ring.clone();
-    let (owner, (state, live)) = create_root(move || {
+    let (owner, (state, files, live)) = create_root(move || {
         let live = Live {
             target,
             password,
@@ -105,9 +109,10 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
             held: Held::default(),
             meter: (Instant::now(), 0, 0),
         };
-        (signal(State::new(kind, cfg.quality, cfg.codec, opts)), stored(live))
+        let files = if kind == SessionKind::FileTransfer { Files::new() } else { Files::default() };
+        (signal(State::new(kind, cfg.quality, cfg.codec, opts)), signal(files), stored(live))
     });
-    let session = Session { id, owner, state, live };
+    let session = Session { id, owner, state, files, live };
     session.connect(store);
     owner.run(move || {
         spawn(async move {
@@ -195,7 +200,19 @@ impl Session {
                     });
                     state.size = size;
                 }
-                other => effects.extend(apply(&mut state, &setup, now, other)),
+                Event::Fs(m) => self.browse(|f| f.answered(m)),
+                Event::Transfer { xfer, file, bytes, done, error } => {
+                    self.browse(|f| f.progress(xfer, file, bytes, done, error))
+                }
+                other => {
+                    if let Event::Connected { info, .. } = &other {
+                        if state.kind == SessionKind::FileTransfer {
+                            let windows = info.as_ref().is_some_and(|i| i.os == "windows");
+                            self.browse(|f| Some(f.connected(windows)));
+                        }
+                    }
+                    effects.extend(apply(&mut state, &setup, now, other))
+                }
             }
         }
         let retry = state.retry_at;
@@ -219,6 +236,36 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// Does something with the folders and sends what that asks.
+    fn browse(&self, f: impl FnOnce(&mut Files) -> Option<Msg>) {
+        let mut files = self.files.get_untracked();
+        let msg = f(&mut files);
+        self.files.set(files);
+        if let Some(msg) = msg {
+            self.send(msg);
+        }
+    }
+
+    /// Sends what is selected on one side to the other.
+    fn transfer(&self, from: Side) {
+        let mut files = self.files.get_untracked();
+        let Some(cmd) = files.transfer(from) else { return };
+        self.files.set(files);
+        self.file_command(cmd);
+    }
+
+    fn stop_transfer(&self, xfer: u32) {
+        self.file_command(FileCmd::Cancel(xfer));
+    }
+
+    fn file_command(&self, cmd: FileCmd) {
+        self.live.with(|l| {
+            if let Some(handle) = &l.handle {
+                let _ = handle.files.send(cmd);
+            }
+        });
     }
 
     /// Tries again while the other computer restarts.

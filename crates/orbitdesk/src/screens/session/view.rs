@@ -7,7 +7,7 @@ use nsh_base::{tab, tabs, theme};
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Call, Session, dialogs, screen, toolbar};
+use super::{Call, Session, dialogs, files, screen, toolbar};
 use crate::screens::store::{Place, Store, store};
 use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
 
@@ -151,7 +151,11 @@ fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
             bar_open.set(false);
         }
     };
-    let body = if has_screen(kind) { screen::screen(session, on_move) } else { view().flex_1() };
+    let body = match kind {
+        _ if has_screen(kind) => screen::screen(session, on_move),
+        SessionKind::FileTransfer => files::files_view(store, session),
+        _ => view().flex_1(),
+    };
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -161,7 +165,11 @@ fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
             move || has_screen(kind) && live.get(),
             move || toolbar::toolbar(store, session, bar_open, on_top),
         ))
-        .child(pills(session, move || has_screen(kind) && live.get() && bar_open.get()))
+        // Recording, the quality monitor and the like belong to a screen.
+        .child(when(
+            move || has_screen(kind),
+            move || pills(session, move || live.get() && bar_open.get()),
+        ))
         .child(key_warning(session))
         .child(when(move || chat.get(), move || chat_box(session)))
         .child(dialogs::connect_card(store, session))

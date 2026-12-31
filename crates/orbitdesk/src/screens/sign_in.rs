@@ -322,12 +322,13 @@ fn card(flow: Flow) -> impl IntoElement {
             spin.play(turn(-90.0, 0.0));
         });
     });
-    ui::panel()
-        .w(px(400.0))
-        .max_w(relative(1.0))
-        .perspective(px(1100.0))
-        .bind_motion(&spin)
-        .child(dynamic(move || face(flow, shown.get())))
+    // nsh gives depth to an element's children, so the perspective is on a
+    // box around the card that turns.
+    view().w(px(400.0)).max_w(relative(1.0)).perspective(px(1100.0)).child(
+        ui::panel()
+            .bind_motion(&spin)
+            .child(dynamic(move || face(flow, shown.get()))),
+    )
 }
 
 fn error_line(flow: Flow) -> impl IntoElement {
