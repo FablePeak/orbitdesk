@@ -63,6 +63,8 @@ pub fn go(app: &mut Headless, name: &str) {
 /// The code that signs in, and the authenticator's after it.
 pub const MAIL_CODE: &str = "246810";
 pub const APP_CODE: &str = "135790";
+/// The password that goes with the name "someone".
+pub const PASSWORD: &str = "headless-only";
 
 /// A server that only signs in: what the sign-in screen asks of one. Returns
 /// its address.
@@ -96,6 +98,16 @@ async fn answer(tcp: tokio::net::TcpStream) {
                         LoginResult::Ok { token: "t".into(), account: "someone".into() }
                     }
                     _ => LoginResult::Failed("Wrong code".into()),
+                };
+                FromServer::LoginResult { req, result }
+            }
+            ToServer::Login { req, username, password, code } => {
+                let result = match (username.as_str(), password.as_str(), code.as_deref()) {
+                    ("someone", PASSWORD, Some(APP_CODE)) => {
+                        LoginResult::Ok { token: "t".into(), account: "someone".into() }
+                    }
+                    ("someone", PASSWORD, _) => LoginResult::NeedCode,
+                    _ => LoginResult::Failed("Wrong password".into()),
                 };
                 FromServer::LoginResult { req, result }
             }

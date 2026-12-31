@@ -767,6 +767,7 @@ fn permanent_password(page: Page) -> impl IntoElement {
                                 page.store.change(|c| c.set_permanent(None));
                                 page.toasts.say(t!("settings.security.passwordRemoved"));
                             })
+                            .test_id("remove-permanent-password")
                         },
                     ))
                     .child(ui::button(Look::Primary, || t!("common.set"), set).test_id("set-permanent-password")),
@@ -1094,6 +1095,7 @@ fn default_password(page: Page) -> impl IntoElement {
                 .masked(true)
                 .label(|| t!("settings.security.defaultPassword"))
                 .placeholder(|| t!("settings.security.password"))
+                .test_id("default-password")
                 .on_submit(move |_: &str| set()),
         )
         .child(
@@ -1106,6 +1108,7 @@ fn default_password(page: Page) -> impl IntoElement {
                             password.set(String::new());
                             page.toasts.say(t!("settings.security.defaultPasswordRemoved"));
                         })
+                            .test_id("remove-default-password")
                     },
                 ))
                 .child(ui::button(Look::Primary, || t!("common.set"), set)),
@@ -1160,6 +1163,7 @@ fn pin(page: Page) -> impl IntoElement {
                                     page.store.change(|c| c.set_pin(None));
                                     page.toasts.say(t!("settings.security.pinRemoved"));
                                 })
+                                .test_id("remove-pin")
                             },
                         ))
                         .child(ui::button(Look::Primary, || t!("common.set"), set)),

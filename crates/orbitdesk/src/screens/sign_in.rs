@@ -645,6 +645,7 @@ fn password_face(flow: Flow) -> View {
                                 ui::text_box(flow.code)
                                     .placeholder(t!("signin.verificationCode"))
                                     .label(t!("signin.verificationCode"))
+                                    .test_id("password-code")
                                     .on_submit(move |_: &str| flow.by_password()),
                             )
                     },

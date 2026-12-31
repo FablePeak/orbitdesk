@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, core, go, sign_in_server, start};
+use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, core, go, sign_in_server, start};
 use crate::config::{Accept, CodecPref, Config, Verify};
 use nsh_testing::Headless;
 
@@ -213,4 +213,82 @@ fn a_password_a_pin_and_a_whitelist_are_set_and_taken_away() {
     app.type_text("pin-unlock", "2468").unwrap();
     app.press_key("Enter").unwrap();
     app.wait_for("permanent-password").unwrap();
+}
+
+#[test]
+fn a_name_and_password_sign_in_and_out() {
+    let mut app = start(core(&sign_in_server(), |_| {}));
+    go(&mut app, "Sign in");
+    app.wait_for("email").unwrap();
+    app.press("text:Use a password instead").unwrap();
+    app.wait_for("user").unwrap();
+    app.type_text("user", "someone").unwrap();
+    app.type_text("password", PASSWORD).unwrap();
+    app.press("log-in").unwrap();
+    // The account has a second step.
+    app.wait_for("password-code").unwrap();
+    app.type_text("password-code", APP_CODE).unwrap();
+    app.press("log-in").unwrap();
+    app.wait_for("account-name").unwrap();
+    app.press("log-out").unwrap();
+    app.wait_for("email").unwrap();
+}
+
+#[test]
+fn the_id_and_password_are_copied_and_the_password_made_anew() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    let password = || engine.state.lock().unwrap().otp.clone();
+    app.press("label:Copy ID").unwrap();
+    app.wait_for("text:ID copied").unwrap();
+    app.press("label:Copy password").unwrap();
+    app.wait_for("text:Password copied").unwrap();
+    let before = password();
+    app.press("label:Make a new one now").unwrap();
+    app.settle();
+    assert_ne!(password(), before);
+}
+
+#[test]
+fn every_way_to_connect_opens_a_session() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    app.type_text("remote-id", "123456789").unwrap();
+    app.press("text:Connect >> nth=0").unwrap();
+    app.wait_for("text:123 456 789").unwrap();
+    for way in ["Transfer file", "View only", "TCP tunneling", "Terminal", "View camera"] {
+        go(&mut app, "Home");
+        app.type_text("remote-id", "123456789").unwrap();
+        app.press("label:More ways to connect >> nth=0").unwrap();
+        app.press(&format!("role:menu >> text:{way}")).unwrap();
+        app.wait_for_gone("remote-id", GONE).unwrap();
+    }
+}
+
+#[test]
+fn saved_passwords_are_taken_away_again() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.type_text("permanent-password", PASSWORD).unwrap();
+    app.type_text("permanent-password-again", PASSWORD).unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    app.press("remove-permanent-password").unwrap();
+    app.settle();
+    assert!(engine.cfg().permanent.is_none());
+    app.type_text("default-password", PASSWORD).unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    assert_eq!(engine.cfg().default_password, PASSWORD);
+    app.press("remove-default-password").unwrap();
+    app.settle();
+    assert!(engine.cfg().default_password.is_empty());
+    app.type_text("new-pin", "2468").unwrap();
+    app.type_text("new-pin-again", "2468").unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    app.press("remove-pin").unwrap();
+    app.settle();
+    assert!(engine.cfg().settings_pin.is_none());
 }
