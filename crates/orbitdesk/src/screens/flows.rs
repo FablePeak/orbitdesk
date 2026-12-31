@@ -979,6 +979,18 @@ fn the_command_line_runs_a_terminal_to_its_end() {
     done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with it");
 }
 
+/// A transfer that didn't happen is a failure to whoever scripted it. (A
+/// terminal session is refused files, so none of this screen is shared.)
+#[test]
+fn a_failed_transfer_fails_the_command_line() {
+    let host = host_apart();
+    let (address, _done) = serving(&host);
+    let into = std::env::temp_dir().display().to_string();
+    let ran = command_line(&host, &[&address, "--terminal", "exit", "--get", "nothing", "--into", &into]);
+    let why = ran.expect_err("the transfer failed and the command didn't").to_string();
+    assert!(why.contains("transfer"), "{why}");
+}
+
 /// The app's own terminal, from the Home page to the shell's prompt and back.
 #[test]
 fn the_app_s_terminal_reaches_the_shell() {

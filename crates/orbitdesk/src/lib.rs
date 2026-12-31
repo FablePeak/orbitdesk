@@ -731,6 +731,8 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
     let mut pending = 0usize;
     let mut canvas: Option<image::RgbaImage> = None;
     let mut frames = 0;
+    // A transfer that didn't all happen is an error to whoever scripted it.
+    let mut transfer_failed = false;
     let mut finish_at: Option<tokio::time::Instant> = None;
     let wait: u64 = flag(args, "--wait").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(30 + wait);
@@ -746,6 +748,9 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
             }
             h.to_host.send(Msg::Bye("done".into()))?;
             tokio::time::sleep(Duration::from_millis(300)).await;
+            if transfer_failed {
+                bail!("a file transfer failed");
+            }
             return Ok(());
         }
         let ev = match events.try_recv() {
@@ -909,6 +914,8 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
                 }
             }
             controller::Event::Transfer { xfer, file, bytes, done, error } => {
+                // One file can fail while the rest go through.
+                transfer_failed |= error.is_some();
                 if done {
                     pending = pending.saturating_sub(1);
                     match error {
