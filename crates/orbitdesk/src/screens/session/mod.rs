@@ -71,6 +71,10 @@ pub struct Session {
     live: Stored<Live>,
     /// What is said in its own window, when it has one.
     toasts: Toasts,
+    /// Counts the times the keyboard was sent back to where it types.
+    keys: Signal<u64>,
+    /// The chat box had it last, so that is where it goes back to.
+    chatting: Stored<bool>,
 }
 
 impl PartialEq for Session {
@@ -258,7 +262,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     let setup = Setup { split_displays: cfg.displays_in_windows, want_display: display, ask_for_note: cfg.ask_for_note() };
     let ring = Arc::new(Notify::new());
     let rung = ring.clone();
-    let (owner, (state, files, terminal, term_version, tunnels, live, toasts)) = create_root(move || {
+    let (owner, (state, files, terminal, term_version, tunnels, live, toasts, keys, chatting)) = create_root(move || {
         let live = Live {
             target,
             password,
@@ -272,9 +276,10 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
         };
         let files = if kind == SessionKind::FileTransfer { Files::new() } else { Files::default() };
         let state = signal(State::new(kind, cfg.quality, cfg.codec, opts));
-        (state, signal(files), stored(Terminal::default()), signal(0_u64), signal(Tunnels::default()), stored(live), Toasts::new())
+        let (terminal, term_version) = (stored(Terminal::default()), signal(0_u64));
+        (state, signal(files), terminal, term_version, signal(Tunnels::default()), stored(live), Toasts::new(), signal(0_u64), stored(false))
     });
-    let session = Session { id, owner, state, files, terminal, term_version, tunnels, live, toasts };
+    let session = Session { id, owner, state, files, terminal, term_version, tunnels, live, toasts, keys, chatting };
     session.connect(store);
     owner.run(move || {
         spawn(async move {
@@ -318,6 +323,27 @@ impl Session {
 
     fn picture(&self) -> Arc<Picture> {
         self.live.with(|l| l.picture.clone())
+    }
+
+    /// What was pressed over the session has had its turn, or what was asked
+    /// over it is gone: the keyboard goes back to the picture, the shell or
+    /// the chat box, whichever was typing.
+    pub fn keys_back(&self) {
+        let keys = self.keys;
+        // After the press, and after the popup's own giving back.
+        self.owner.run(move || after_answer(move || keys.update(|n| *n = n.wrapping_add(1))));
+    }
+
+    /// Runs `take` each time the keyboard is sent back.
+    fn on_keys_back(&self, take: impl Fn() + 'static) {
+        let keys = self.keys;
+        let seen = stored(keys.get_untracked());
+        effect(move || {
+            let now = keys.get();
+            if seen.replace(now) != now {
+                untracked(&take);
+            }
+        });
     }
 
     pub fn send(&self, msg: Msg) {
@@ -1074,13 +1100,18 @@ mod tests {
                 view()
                     .flex_1()
                     .child(ui::button(ui::Look::Soft, || "listen", move || {
+                        // What was said since the last time, or nothing.
+                        let mut now = String::new();
                         said.with(|said| {
                             while let Ok(msg) = said.try_recv() {
-                                if let Msg::Text(words) = msg {
-                                    heard.set(words);
+                                match msg {
+                                    Msg::Text(words) => now = words,
+                                    Msg::Key { key, down: true } => now = format!("{key:?}"),
+                                    _ => {}
                                 }
                             }
-                        })
+                        });
+                        heard.set(now);
                     }))
                     .child(text(move || format!("heard [{}]", heard.get())))
                     .child(sessions())
@@ -1100,6 +1131,78 @@ mod tests {
         app.settle();
         app.press("text:listen").unwrap();
         app.wait_for("text:heard [typed over there]").unwrap();
+    }
+
+    /// Whether a key typed now reaches the other computer. F5 is nothing to
+    /// anything here, so it says where the keyboard is.
+    fn reaches(app: &mut Headless) -> bool {
+        app.press_key("f5").unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.settle();
+        app.screen().layout("text:heard [F(5)]").unwrap().is_some()
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_the_picture_after_the_bar() {
+        let mut app = desktop(Root::of::<Heard>());
+        app.wait_for("label:en-US.toolbar.actions").unwrap();
+        app.settle();
+        // Each check below starts from the picture, which what was done
+        // before it gave the keyboard back to: `listen` takes it away.
+        let press = |app: &mut Headless, what: &str| {
+            app.press(what).unwrap();
+            app.settle();
+        };
+        for button in ["label:en-US.toolbar.playSound", "label:en-US.toolbar.unpin", "label:en-US.toolbar.hide"] {
+            press(&mut app, button);
+            assert!(reaches(&mut app), "after {button}");
+        }
+        press(&mut app, "label:en-US.toolbar.show");
+        assert!(reaches(&mut app), "after showing the bar");
+        // A menu left without choosing, and one chosen from.
+        press(&mut app, "label:en-US.toolbar.actions");
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        app.settle();
+        assert!(reaches(&mut app), "after Escape in a menu");
+        press(&mut app, "label:en-US.toolbar.actions");
+        press(&mut app, "role:menu >> text:en-US.toolbar.restart");
+        press(&mut app, "text:en-US.common.cancel");
+        assert!(reaches(&mut app), "after a question");
+        // Walked to with Tab, a button keeps the keyboard until Escape. From
+        // `listen`, the first stop, going back comes to the end of the bar.
+        app.press_key("shift+tab").unwrap();
+        app.settle();
+        app.press_key("f5").unwrap();
+        app.settle();
+        app.press_key("Escape").unwrap();
+        app.settle();
+        app.press_key("f6").unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.wait_for("text:heard [F(6)]").unwrap();
+        // And what is done with it from the keyboard gives it back too.
+        app.press_key("shift+tab").unwrap();
+        app.press_key("enter").unwrap();
+        app.settle();
+        assert!(reaches(&mut app), "after a button used from the keyboard");
+        press(&mut app, "label:en-US.toolbar.show");
+        // The chat box keeps it while it is what was typed in.
+        press(&mut app, "label:en-US.session.chat");
+        press(&mut app, "label:en-US.toolbar.muteSound");
+        app.press_key("f7").unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.settle();
+        assert!(app.screen().layout("text:heard [F(7)]").unwrap().is_none(), "taken from the chat box");
+        // Typed on the screen again, the screen is what it goes back to.
+        app.right_click("remote-screen").unwrap();
+        app.settle();
+        press(&mut app, "label:en-US.toolbar.playSound");
+        assert!(reaches(&mut app), "with the chat open beside");
+        press(&mut app, "chat >> label:en-US.common.close");
+        assert!(reaches(&mut app), "after the chat closed");
     }
 
     /// A terminal session, up, whose words to the shell can be read.
@@ -1162,8 +1265,11 @@ mod tests {
         app.press("role:menu >> text:en-US.session.paste").unwrap();
         app.wait_for_gone("role:menu", GONE).unwrap();
         app.settle();
+        // The terminal has the keyboard again: Return runs what was pasted.
+        app.press_key("enter").unwrap();
+        app.settle();
         app.press("text:listen").unwrap();
-        app.wait_for("text:heard [whoami]").unwrap();
+        app.wait_for("text:heard [/]").unwrap();
     }
 
     /// What the engine of [`Asked`] says is sent here, and then rung.

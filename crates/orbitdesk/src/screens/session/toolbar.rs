@@ -4,6 +4,7 @@
 
 use nsh_base::theme;
 use nsh_core::element::desktop::current_window;
+use nsh_core::keyboard::KeyEvent;
 use nsh_core::prelude::*;
 use nsh_core::desktop::{WindowAttributes, WindowLevel, WindowMode};
 use orbitdesk_proto::msg::{Msg, RemoteAction, SessionKind};
@@ -55,22 +56,32 @@ fn codec_words(c: CodecPref) -> String {
 }
 
 /// A button of the bar: an icon, with its words on hover and for screen
-/// readers.
+/// readers. The keyboard goes back to the session once it has done its thing.
 fn tool(
+    session: Session,
     which: Icon,
     look: Look,
     words: impl Fn() -> String + Clone + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let said = words.clone();
+    let press = move || {
+        press();
+        session.keys_back();
+    };
     ui::tip(ui::icon_button(look, which, move || words(), press), move || said().into())
 }
 
 /// A button of the bar that opens a menu.
-fn tool_menu(which: Icon, words: impl Fn() -> String + Clone + 'static, entries: impl Fn() -> Vec<Entry> + 'static) -> impl IntoElement {
+fn tool_menu(
+    session: Session,
+    which: Icon,
+    words: impl Fn() -> String + Clone + 'static,
+    entries: impl Fn() -> Vec<Entry> + 'static,
+) -> impl IntoElement {
     let said = words.clone();
     let trigger = ui::tip(ui::icon_button(Look::Quiet, which, move || words(), || {}), move || said().into());
-    ui::menu(trigger, entries)
+    ui::menu_then(trigger, entries, move || session.keys_back())
 }
 
 /// The bar, hanging from the top of the screen while `open`.
@@ -83,6 +94,14 @@ pub fn toolbar(store: Store, session: Session, open: Signal<bool>, on_top: Signa
         .items_center()
         .gap(px(4.0))
         .pointer_events(PointerEvents::BoxNone)
+        // A press on the bar, or between its buttons, leaves the keyboard be.
+        .focusable(false)
+        // Who walked here with Tab gives the keyboard back with Escape.
+        .on_key_down(move |e: &KeyEvent| {
+            if e.key == "Escape" {
+                session.keys_back();
+            }
+        })
         .child(when(move || open.get(), move || bar(store, session, on_top)))
         .child(
             dynamic(move || {
@@ -91,7 +110,10 @@ pub fn toolbar(store: Store, session: Session, open: Signal<bool>, on_top: Signa
                     Look::Soft,
                     if shown { Icon::Fold } else { Icon::Down },
                     move || if shown { t!("toolbar.hide") } else { t!("toolbar.show") },
-                    move || open.set(!shown),
+                    move || {
+                        open.set(!shown);
+                        session.keys_back();
+                    },
                 )
                 .h(px(22.0))
                 .w(px(56.0))
@@ -103,6 +125,7 @@ pub fn toolbar(store: Store, session: Session, open: Signal<bool>, on_top: Signa
 /// A button of the bar whose state changes while the keyboard may be on it: it
 /// stays the same button, lit as `lit` while `on`.
 fn toggle_tool(
+    session: Session,
     which: impl Fn() -> Icon + 'static,
     lit: Look,
     words: impl Fn() -> String + Clone + 'static,
@@ -110,6 +133,10 @@ fn toggle_tool(
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let said = words.clone();
+    let press = move || {
+        press();
+        session.keys_back();
+    };
     ui::tip(ui::lit_button(lit, which, words, on, press), move || said().into())
 }
 
@@ -159,7 +186,7 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
         .child(
             view()
                 .relative()
-                .child(tool_menu(Icon::Screens, || t!("toolbar.displays").to_string(), move || display_menu(session)))
+                .child(tool_menu(session, Icon::Screens, || t!("toolbar.displays").to_string(), move || display_menu(session)))
                 .child(
                     view()
                         .absolute()
@@ -177,14 +204,14 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
         )
         .child(when(
             move || !shown.get().hidden.display,
-            move || tool_menu(Icon::Window, || t!("toolbar.picture").to_string(), move || picture_menu(store, session, on_top)),
+            move || tool_menu(session, Icon::Window, || t!("toolbar.picture").to_string(), move || picture_menu(store, session, on_top)),
         ))
         .child(when(
             move || {
                 let s = shown.get();
                 s.control && (s.input || s.clipboard) && !s.hidden.keyboard
             },
-            move || tool_menu(Icon::Keys, || t!("toolbar.keyboard").to_string(), move || keyboard_menu(store, session)),
+            move || tool_menu(session, Icon::Keys, || t!("toolbar.keyboard").to_string(), move || keyboard_menu(store, session)),
         ))
         .child(when(
             move || {
@@ -193,6 +220,7 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
             },
             move || {
                 toggle_tool(
+                    session,
                     || Icon::Mic,
                     Look::Danger,
                     move || if call.get() { t!("toolbar.endCall") } else { t!("toolbar.call") }.to_string(),
@@ -205,6 +233,7 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
             move || shown.get().audio,
             move || {
                 toggle_tool(
+                    session,
                     move || if sound.get() { Icon::Sound } else { Icon::Mute },
                     Look::Quiet,
                     move || if sound.get() { t!("toolbar.muteSound") } else { t!("toolbar.playSound") }.to_string(),
@@ -220,6 +249,7 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
             },
             move || {
                 toggle_tool(
+                    session,
                     || Icon::Record,
                     Look::Danger,
                     move || if recording.get() { t!("toolbar.stopRecording") } else { t!("toolbar.record") }.to_string(),
@@ -235,6 +265,7 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
             },
             move || {
                 toggle_tool(
+                    session,
                     || Icon::ScreenOff,
                     Look::Soft,
                     move || if private.get() { t!("toolbar.privacyOff") } else { t!("toolbar.privacyOn") }.to_string(),
@@ -248,14 +279,14 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
         ))
         .child(when(
             move || shown.get().control,
-            move || tool_menu(Icon::Zap, || t!("toolbar.actions").to_string(), move || action_menu(store, session)),
+            move || tool_menu(session, Icon::Zap, || t!("toolbar.actions").to_string(), move || action_menu(store, session)),
         ))
         .child(when(
             move || shown.get().chat,
             move || {
                 view()
                     .relative()
-                    .child(tool(Icon::Chat, Look::Quiet, || t!("session.chat").to_string(), move || {
+                    .child(tool(session, Icon::Chat, Look::Quiet, || t!("session.chat").to_string(), move || {
                         session.show_chat(!state.with_untracked(|s| s.chat_open))
                     }))
                     .child(
@@ -273,15 +304,15 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
         ))
         .child(when(
             move || shown.get().files,
-            move || tool(Icon::Folder, Look::Quiet, || t!("peer.transferFile").to_string(), move || open_beside(store, session, SessionKind::FileTransfer)),
+            move || tool(session, Icon::Folder, Look::Quiet, || t!("peer.transferFile").to_string(), move || open_beside(store, session, SessionKind::FileTransfer)),
         ))
         .child(dynamic(move || {
             let on = pinned.get();
-            tool(Icon::Pin, if on { Look::Soft } else { Look::Quiet }, move || if on { t!("toolbar.unpin") } else { t!("toolbar.pin") }.to_string(), move || {
+            tool(session, Icon::Pin, if on { Look::Soft } else { Look::Quiet }, move || if on { t!("toolbar.unpin") } else { t!("toolbar.pin") }.to_string(), move || {
                 store.change(|c| c.toolbar_unpinned = on)
             })
         }))
-        .child(tool(Icon::X, Look::Danger, || t!("toolbar.disconnect").to_string(), move || session.close(store)))
+        .child(tool(session, Icon::X, Look::Danger, || t!("toolbar.disconnect").to_string(), move || session.close(store)))
 }
 
 /// Another kind of session with the same computer and password.

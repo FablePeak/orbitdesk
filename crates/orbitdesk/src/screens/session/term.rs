@@ -352,6 +352,11 @@ pub fn terminal_view(session: Session) -> View {
             focus.focus();
         }
     });
+    session.on_keys_back(move || {
+        if state.with_untracked(|s| s.connected && s.dialog.is_none() && !(s.chat_open && session.chatting.get())) {
+            focus.focus();
+        }
+    });
     let grid = view().test_id("terminal-lines").child(each(
         move || (0..count.get()).collect::<Vec<_>>(),
         |row: &usize| *row,
@@ -361,7 +366,12 @@ pub fn terminal_view(session: Session) -> View {
             view().h(px(LINE)).child(dynamic(move || line_view(&line.get(), cell.get())))
         },
     ));
-    let grid = ui::context(grid, move || vec![Entry::plain(t!("session.paste"), move || session.paste_terminal())]);
+    // The menu gives the keyboard back to the lines, which take none.
+    let paste = move || {
+        session.paste_terminal();
+        session.keys_back();
+    };
+    let grid = ui::context(grid, move || vec![Entry::plain(t!("session.paste"), paste)]);
     let os = nsh_core::element::os();
     // Unseen: its box says how wide one character is.
     let measure = view()
@@ -391,6 +401,7 @@ pub fn terminal_view(session: Session) -> View {
             }
         })
         .on_press_down(move |_: &()| focus.focus())
+        .on_focus(move || { session.chatting.replace(false); })
         .on_key_down(move |e: &KeyEvent| {
             if e.is_composing || e.modifiers.alt_graph {
                 return;

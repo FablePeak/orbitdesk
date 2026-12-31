@@ -164,12 +164,24 @@ impl Entry {
 
 /// Commands behind `trigger`. `entries` is read each time the menu opens.
 pub fn menu(trigger: impl IntoElement, entries: impl Fn() -> Vec<Entry> + 'static) -> impl IntoElement {
+    menu_then(trigger, entries, || {})
+}
+
+/// The same, with `closed` told each time it closes, however it does.
+pub fn menu_then(
+    trigger: impl IntoElement,
+    entries: impl Fn() -> Vec<Entry> + 'static,
+    closed: impl Fn() + 'static,
+) -> impl IntoElement {
     let open = signal(false);
     base_menu()
         .trigger(trigger)
         .on_open_change(move |e: &nsh_base::MenuEvent| {
             if let nsh_base::MenuEvent::OpenChange(next, _) = e {
                 open.set(*next);
+                if !*next {
+                    closed();
+                }
             }
         })
         .offset(px(8.0))

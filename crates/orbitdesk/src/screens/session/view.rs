@@ -172,6 +172,7 @@ fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> 
             if all.get(session.id).is_some() {
                 all.front.set(session.id);
                 all.leave_deck();
+                session.keys_back();
             }
         })
         .cursor_pointer()
@@ -252,6 +253,16 @@ fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
             bar_open.set(false);
         }
     };
+    // What was asked over the session is gone: the keyboard goes back.
+    let asked = computed(move || state.with(|s| (s.dialog.is_some(), s.chat_open)));
+    let before = stored(asked.get_untracked());
+    effect(move || {
+        let now = asked.get();
+        let was = before.replace(now);
+        if (was.0 && !now.0) || (was.1 && !now.1) {
+            session.keys_back();
+        }
+    });
     let body = match kind {
         _ if has_screen(kind) => screen::screen(store.sessions, session, on_move),
         SessionKind::FileTransfer => files::files_view(store, session),
@@ -398,6 +409,14 @@ fn chat_box(session: Session) -> View {
         session.say(draft.get_untracked());
         draft.set(String::new());
     };
+    // It takes the keyboard as it appears.
+    session.chatting.replace(true);
+    let field = element_ref();
+    session.on_keys_back(move || {
+        if session.chatting.get() && state.with_untracked(|s| s.chat_open && s.dialog.is_none()) {
+            field.focus();
+        }
+    });
     // The newest line is the one read.
     let end = element_ref();
     let lines = computed(move || state.with(|s| s.chat.len()));
@@ -466,6 +485,8 @@ fn chat_box(session: Session) -> View {
         .child(
             view().p_2().child(
                 ui::text_box(draft)
+                    .element_ref(&field)
+                    .on_focus(move || { session.chatting.replace(true); })
                     .label(t!("session.typeMessage"))
                     .placeholder(t!("session.typeMessage"))
                     .auto_focus(true)

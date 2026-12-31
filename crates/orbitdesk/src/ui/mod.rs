@@ -24,7 +24,7 @@ pub use dialog::dialog;
 pub use field::{password_box, text_box};
 pub use icon::{Icon, icon};
 pub use motion::Eased;
-pub use popup::{Entry, context, menu, pick};
+pub use popup::{Entry, context, menu, menu_then, pick};
 pub use rows::{managed, option_row};
 pub use sections::sections;
 pub use segmented::{choice, compact, segmented, segmented_icons};

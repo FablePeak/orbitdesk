@@ -204,6 +204,12 @@ fn input_view(session: Session, map: bool, fitted: Memo<Fit>, pointer: Signal<(f
             focus.focus();
         }
     });
+    // Sent back after a press over it: the picture's, unless the chat box was typing.
+    session.on_keys_back(move || {
+        if state.with_untracked(|s| s.connected && s.dialog.is_none() && !(s.chat_open && session.chatting.get())) {
+            focus.focus();
+        }
+    });
     let at = move |x: f32, y: f32| fitted.get_untracked().remote(x, y);
     let layer = view()
         .absolute()
@@ -224,6 +230,7 @@ fn input_view(session: Session, map: bool, fitted: Memo<Fit>, pointer: Signal<(f
             }
         })
         .on_key_up(move |e: &KeyEvent| session.key(key_in(e), false))
+        .on_focus(move || { session.chatting.replace(false); })
         .on_blur(move || session.release_all())
         .on_press_down(move |e: &PressEvent| {
             focus.focus();
