@@ -49,8 +49,9 @@ its ID and password.
   part of the one MIT-licensed server, with no user or device limits.
 - **End-to-end encrypted.** Noise_XX with X25519 and ChaCha20-Poly1305; the
   server and relays only pass ciphertext.
-- **Native app.** The desktop app is Rust with a [GPUI](https://www.gpui.rs)
-  window: RustDesk's layout with a Material 3 look.
+- **Native app.** The desktop app is Rust with an [nsh](https://nsh.dev)
+  window: your computers on a turning 3D plate, or as a plain list, in 16
+  languages.
 - **Written from scratch.** No RustDesk code, so nothing from its AGPL license
   carries over.
 
@@ -85,12 +86,7 @@ client.
 - `orbitdeskd`: the server (rendezvous, relay, web console and REST API) on one
   port, 21800.
 - `orbitdesk`: the desktop app for macOS, Windows and Linux. The window UI is
-  native, built with [GPUI](https://www.gpui.rs) (Apache-2.0), the Rust UI
-  framework from the Zed editor. It keeps RustDesk's layout with a Material 3
-  look (colors, shapes, type and controls from
-  [gpui-kit-material](https://github.com/mizorewww/gpui-kit-material), MIT;
-  icons are Material Symbols, Apache-2.0). A new 3D interface on
-  [nsh](https://nsh.dev) is being built; its design is in
+  native, built with [nsh](https://nsh.dev) from Longbridge; its design is in
   [docs/design](https://github.com/FablePeak/orbitdesk/blob/main/docs/design/DESIGN.md).
 - `orbitdesk-web`: the web client, the same protocol compiled to WebAssembly;
   `orbitdeskd` serves it at `/web/`.
@@ -99,7 +95,9 @@ client.
 
 ## Download
 
-Releases are on the [Releases page](https://github.com/FablePeak/orbitdesk/releases):
+Releases are on the [Releases page](https://github.com/FablePeak/orbitdesk/releases).
+The app needs Windows 10 or newer, macOS 14 or newer, or Linux with GTK 4.14
+or newer (Ubuntu 24.04, Debian 13, Fedora 40).
 
 - Windows: `orbitdesk-<version>-windows-x86_64-setup.exe` (installer, with an
   uninstaller under Settings › Apps) or the `.zip` with just `orbitdesk.exe`.
@@ -701,8 +699,8 @@ cargo build --release -p orbitdesk-desktop
 Linux build packages (Debian/Ubuntu):
 
 ```sh
-sudo apt install build-essential pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev \
-  libwayland-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libxtst-dev \
+sudo apt install build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libxtst-dev \
   libvulkan1 libegl-dev libgbm-dev libdbus-1-dev libpipewire-0.3-dev \
   libasound2-dev cmake
 ```

@@ -39,7 +39,7 @@ The crates:
 
 - `crates/orbitdesk-proto`: the shared protocol and encryption.
 - `crates/orbitdeskd`: the server (rendezvous, relay, web console, REST API).
-- `crates/orbitdesk`: the desktop app (GPUI) and its command line.
+- `crates/orbitdesk`: the desktop app (nsh) and its command line.
 - `crates/orbitdesk-web`: the web client, compiled to WebAssembly.
 
 ## Pull requests

@@ -37,7 +37,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   LINUX_PACKAGES: >-
-    build-essential pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev
+    build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev
     libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shm0-dev
     libxcb-xkb-dev libxrandr-dev libxi-dev libxtst-dev libxdo-dev libegl-dev
     libgbm-dev libdbus-1-dev libpipewire-0.3-dev libfontconfig-dev

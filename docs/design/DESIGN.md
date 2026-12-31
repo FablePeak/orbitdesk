@@ -5,8 +5,8 @@ The look and behavior of the Orbitdesk desktop app. The clickable prototype is
 prototype differ, this page wins. Where this page is silent, nsh's own Design
 Guides (`.claude/skills/nsh-design-guides`) decide.
 
-The app in this repository still has its first interface (GPUI, Material 3).
-This design is for the version built on [nsh](https://nsh.dev).
+The app is built on [nsh](https://nsh.dev). Its first interface (GPUI,
+Material 3), which this design replaced, is in the history.
 
 ## The idea
 

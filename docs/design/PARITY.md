@@ -1,7 +1,8 @@
 # Parity with the first interface
 
-Every setting and action of the GPUI interface (`crates/orbitdesk/src/gpui_ui/`),
-listed by where it was, to tick off as the nsh interface gets it. A box is
+Every setting and action of the first, GPUI, interface (`src/gpui_ui/`, in the
+history before it was removed), listed by where it was, to tick off as the nsh
+interface gets it. A box is
 ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Home (`home.rs`)
@@ -173,6 +174,10 @@ not tried.
   has its place; only a screen can have a window of its own. Moving a
   connected screen out from its menu was not tried in the running app.
 - A terminal can't paste, as before.
+- It needs macOS 14 or newer and Linux with GTK 4.14 or newer. The first
+  interface ran on macOS 11 and on older Linux desktops.
+- A change of view turns the new one in; the old one leaves at once instead
+  of fading.
 - The 3D scene appears about three seconds after Home first opens, once its
   shader has compiled; later visits show it at once.
 - The middle, back and forward buttons click but can't be held

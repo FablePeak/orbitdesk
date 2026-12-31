@@ -94,7 +94,7 @@ impl Drop for Shell {
     }
 }
 
-/// The bytes a key sends to a terminal, for a key GPUI names `key` with
+/// The bytes a key sends to a terminal, for the key named `key` with
 /// these modifiers, or None for keys the terminal doesn't take.
 /// `app_cursor` is the terminal's "application cursor keys" mode.
 pub fn key_bytes(key: &str, ctrl: bool, alt: bool, shift: bool, app_cursor: bool) -> Option<Vec<u8>> {

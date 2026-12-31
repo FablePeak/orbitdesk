@@ -144,7 +144,7 @@ fn form_fields(st: &Shared, headers: &HeaderMap, cc: Option<&CustomClient>) -> M
                 }
             }
             input type="text" name="accent" maxlength="7" spellcheck="false" placeholder="Or a hex color, like #0b57d0" value=[(!seeded).then_some(accent)];
-            span.help { "The app builds its light and dark Material colors from it." }
+            span.help { "The app colors its buttons and selection with it, light and dark." }
         }
         div.field {
             label for="cl" { "Logo" }
