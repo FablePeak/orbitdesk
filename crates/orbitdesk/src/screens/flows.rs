@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, core, go, sign_in_server, start};
+use crate::config::{Accept, CodecPref, Verify};
 
 #[test]
 fn an_email_and_its_codes_sign_in() {
@@ -98,4 +99,51 @@ fn the_id_is_changed_in_a_dialog() {
     app.wait_for("new-id").unwrap();
     app.press_key("Escape").unwrap();
     app.wait_for_gone("new-id", GONE).unwrap();
+}
+
+#[test]
+fn the_address_book_takes_a_tag_and_a_computer_in_dialogs() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    app.press("text:Address book").unwrap();
+    app.press("tags-menu").unwrap();
+    app.press("role:menu >> text:Add tag").unwrap();
+    app.wait_for("tag-name").unwrap();
+    app.type_text("tag-name", "lab").unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for_gone("tag-name", GONE).unwrap();
+    app.wait_for("text:lab").unwrap();
+    app.press("book-add").unwrap();
+    app.wait_for("book-id").unwrap();
+    app.press_key("Escape").unwrap();
+    app.wait_for_gone("book-id", GONE).unwrap();
+}
+
+#[test]
+fn the_list_is_sorted_from_its_menu() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    app.press("label:Sort by").unwrap();
+    app.press("role:menu >> text:Remote ID").unwrap();
+    app.wait_for_gone("role:menu", GONE).unwrap();
+}
+
+#[test]
+fn settings_choices_come_from_popups() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.press("label:Accept incoming connections").unwrap();
+    app.press("text:Accept sessions via password").unwrap();
+    app.wait_for_gone("text:Accept sessions via click", GONE).unwrap();
+    assert!(matches!(engine.cfg().accept, Accept::Password));
+    app.press("label:Password verification").unwrap();
+    app.press("text:Use one-time password").unwrap();
+    app.settle();
+    assert!(matches!(engine.cfg().verify, Verify::OneTime));
+    go(&mut app, "Display");
+    app.press("label:Codec").unwrap();
+    app.press("text:H.264").unwrap();
+    app.settle();
+    assert!(matches!(engine.cfg().codec, CodecPref::H264));
 }
