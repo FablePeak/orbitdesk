@@ -16,7 +16,7 @@ full feature list and rounds.
 - Ctrl+Alt+Del: sends the keys, or the real secure attention sequence from the
   Windows service; not tested against a real login screen.
 - HTTPS / `wss://` behind a reverse proxy or Cloudflare tunnel: supported by
-  `TETHER_PUBLIC_URL`, not tested end to end.
+  `ORBITDESK_PUBLIC_URL`, not tested end to end.
 
 ## Round 2, in progress
 
@@ -31,10 +31,10 @@ full feature list and rounds.
 - [x] Window rebuilt to match RustDesk's layout and colors, light and dark
 - [x] Connection window on the host: accept, live permissions, chat,
       disconnect
-- [x] Address book with tags, kept on this computer (`tether book` on the
+- [x] Address book with tags, kept on this computer (`orbitdesk book` on the
       command line too). Sharing it through the server comes with accounts.
 - [x] TCP tunnels (port forwarding): "TCP tunneling" in the connect menu or a
-      peer's menu opens a Port Forward window; `tether connect <id> --forward
+      peer's menu opens a Port Forward window; `orbitdesk connect <id> --forward
       8080:localhost:80` on the command line
 
 ## Round 3, accounts
@@ -43,7 +43,7 @@ Built:
 
 - [x] Users in SQLite (Argon2id passwords), roles admin and user, disable,
       delete. The first admin gets a random password (log and
-      `initial_admin_password`, mode 0600) or `TETHER_ADMIN_PASSWORD`, and
+      `initial_admin_password`, mode 0600) or `ORBITDESK_ADMIN_PASSWORD`, and
       must change it at the first login. No API or app token is handed out
       before that change.
 - [x] Two-step verification (TOTP): QR code (SVG) and key, confirm with a
@@ -56,11 +56,11 @@ Built:
       script file. Server-side sessions, CSRF on every form, strict CSP.
 - [x] API tokens (`tth_`, SHA-256 hashed, optional expiry, revocable) and a
       REST API (README, "API").
-- [x] App login: Settings › Account and `tether login/logout/whoami`. The
+- [x] App login: Settings › Account and `orbitdesk login/logout/whoami`. The
       device is bound to the account; the controller's account name is shown
       in the host's accept prompt and connection window.
 - [x] Change ID from the app (Settings › Account, the ⋮ menu by the ID,
-      `tether change-id`) and from the console or API, rate-limited and
+      `orbitdesk change-id`) and from the console or API, rate-limited and
       audited; an online device gets its new ID at once.
 - [x] Audit: connection requests (accepted, rejected, denied, offline, no
       answer), session start and end with duration, files, tunnels, alarms,
@@ -87,8 +87,8 @@ Gaps:
 - Admins can't see or revoke another user's API tokens or app logins from the
   console (disabling the user stops them all).
 - The API has no endpoints to create users or tokens; that is console only.
-- `tether login`, `logout` and `change-id` connect as this computer for a
-  moment. While the app or `tether host` is running with the same settings
+- `orbitdesk login`, `logout` and `change-id` connect as this computer for a
+  moment. While the app or `orbitdesk host` is running with the same settings
   folder they briefly take over its server connection, and the running app
   may later save its settings over the new login. Use the app's Settings
   while it's open.
@@ -146,7 +146,7 @@ Built:
       the server when writable, and reloads when the server says a book
       changed. The first time an account is used on a computer, that
       computer's own address book is copied into "My address book" (once),
-      and the app says so. `tether books` lists, shows and edits them.
+      and the app says so. `orbitdesk books` lists, shows and edits them.
 - [x] Group, role, rule, strategy and book changes are console actions in the
       audit log.
 - [x] No limit on concurrent sessions (six at once to one host tested; the
@@ -186,7 +186,7 @@ Gaps:
   there is no "deny" rule.
 - The address book picker isn't remembered between runs (it starts on "My
   address book" when logged in). Notes on entries show in the console and
-  `tether books`, not in the app window yet.
+  `orbitdesk books`, not in the app window yet.
 - Setting a strategy over the API replaces all of its settings (leave
   `permanent_password` out to keep the password).
 
@@ -220,12 +220,12 @@ Built:
 - [x] LDAP / Active Directory: `ldap://` (with StartTLS) or `ldaps://`,
       optional extra CA certificate, bind DN and password (a secret, never
       shown back), search base, filter with `{username}` (RFC 4515 escaped),
-      name and email attributes. Tether searches
+      name and email attributes. Orbitdesk searches
       as the bind account, then binds as the user's DN to check the
       password. Empty passwords are refused before the directory is asked.
       LDAP users log in with the normal form (console, app, CLI,
-      `/api/login`), and Tether's two-step verification still applies.
-      A Tether user is made at the first LDAP login, and their name and
+      `/api/login`), and Orbitdesk's two-step verification still applies.
+      A Orbitdesk user is made at the first LDAP login, and their name and
       email (counted as confirmed) are refreshed at every login. As in
       RustDesk, LDAP groups aren't used and local users can't be switched to
       LDAP. A Test button checks the
@@ -252,14 +252,14 @@ Built:
       Single sign-on, LDAP, Email) with an overview of the ways to sign in;
       the Users list shows how each user signs in; a user's page shows and
       sets their email, emailed codes, linked accounts (unlink) and whether
-      their password is checked by Tether or LDAP; My account lists the
+      their password is checked by Orbitdesk or LDAP; My account lists the
       sign-in methods, links new ones (through the provider) and unlinks
       (only while another way in remains).
 - [x] Disabled users can't sign in by any method; the same lockout,
       forced-password-change and audit paths are used. Single sign-on users
       with an authenticator are asked for its code after the provider.
 - [x] App and CLI single sign-on: the login dialog has a "Sign in with ..."
-      button per provider; `tether login --sso <provider>` (no provider:
+      button per provider; `orbitdesk login --sso <provider>` (no provider:
       list them; `--no-browser` prints the link). The app asks the server
       over the rendezvous connection, opens the browser on a one-time page
       bound to this device that expires in 5 minutes, and both sides show
@@ -306,7 +306,7 @@ Tested (Linux, local server, all against local stand-ins, no real provider):
   everyone" policy (refused until the admin has a second factor; LDAP user
   gets a code; user without email refused; SMTP down answers 503). 57
   checks.
-- App and CLI: `tether login --sso` against the stand-in (success, cancel in
+- App and CLI: `orbitdesk login --sso` against the stand-in (success, cancel in
   the browser, provider failure reaching the CLI, single-use device link,
   device page form from another browser refused, TOTP in the browser, expired
   sign-in, disabled user), and the app's dialog under Xvfb with the browser
@@ -341,9 +341,9 @@ Gaps:
 - Nested AD groups aren't followed: only direct `member`, `uniqueMember`,
   `memberUid` or the user's `memberOf`.
 - Single sign-on users are checked by their provider: the "required for
-  everyone" emailed codes don't apply to them (Tether TOTP does, if set).
+  everyone" emailed codes don't apply to them (Orbitdesk TOTP does, if set).
 - The forgotten-password page needs a public web address (Settings ›
-  General or `TETHER_PUBLIC_URL`) and working SMTP; without them the link
+  General or `ORBITDESK_PUBLIC_URL`) and working SMTP; without them the link
   isn't shown.
 - Cancel in the app stops waiting, but the browser page stays usable until it
   expires (5 minutes); the login it would make is thrown away because nobody
@@ -359,21 +359,21 @@ Gaps:
 Built (first half of round 6; the second half is under "Round 6, scale and
 distribution" below):
 
-- [x] Headless host and system service: `tether service install|uninstall|
+- [x] Headless host and system service: `orbitdesk service install|uninstall|
       start|stop|status` and Settings › General › "Run as a service". Linux
       systemd user unit (or `--system --user <name>` for an X11 auto-login
       computer), macOS LaunchAgent, Windows service (LocalSystem) that starts
-      `tether host --service` in the console session and again when it
+      `orbitdesk host --service` in the console session and again when it
       changes. One host at a time through a lock file: the service steps
       aside while the app is open. The Windows installer has a checkbox for
       it and the uninstaller removes it.
 - [x] Session recording: a record button in the toolbar saves picture (JPEG
-      tiles, a full frame every 30 s) and sound (Opus) to a `.tether-rec`
+      tiles, a full frame every 30 s) and sound (Opus) to a `.orbitdesk-rec`
       file in the Recordings folder. The other side sees "They are
       recording". A strategy can make hosts record every incoming session
       (`record_incoming`), saved on the host. Recordings start and end in the
       audit log with their length. A Recordings window lists, plays, seeks
-      and exports to AVI (Motion JPEG); `tether recordings [export]` does the
+      and exports to AVI (Motion JPEG); `orbitdesk recordings [export]` does the
       same from the command line.
 - [x] Sound: the host's output (loopback) goes to the controller as Opus,
       48 kHz stereo, 20 ms frames, 96 kbit/s; a toolbar button mutes it.
@@ -385,22 +385,22 @@ distribution" below):
 - [x] Ctrl+Alt+Del, lock and restart from a power menu in the
       toolbar. Restart asks first, then shows "Restarting…" and reconnects
       when the computer is back (up to 10 minutes). Results go back to the
-      controller and to the audit log. `TETHER_TEST_NO_REBOOT=1` makes restart
+      controller and to the audit log. `ORBITDESK_TEST_NO_REBOOT=1` makes restart
       only log what it would do. (Log out was dropped in round 7: RustDesk
       doesn't have it.)
 
 Tested on Linux only (cloud machine, Xvfb X11 with Composite, PulseAudio,
-a local tetherd, no systemd running):
+a local orbitdeskd, no systemd running):
 
 - Sound end to end: a 440 Hz tone played into a PulseAudio null sink on the
   host came out at the controller (written to a WAV with
-  `TETHER_AUDIO_DUMP`) at the right pitch and level for 35 s.
+  `ORBITDESK_AUDIO_DUMP`) at the right pitch and level for 35 s.
 - Recording on the controller and, through a strategy, on the host; listed,
   played and seeked in the Recordings window, exported to AVI and decoded
   with ffmpeg (frames match the session's clock).
 - Privacy mode: the host's real screen (read with xwd) was black with the
   message while the controller saw the desktop; off again after the session.
-- Restart with `TETHER_TEST_NO_REBOOT=1`, then the host killed and started
+- Restart with `ORBITDESK_TEST_NO_REBOOT=1`, then the host killed and started
   again: the controller waited and reconnected by itself. Lock failed here
   (no logind) and the error reached the controller and the audit log.
 - Service files: the user and system units pass `systemd-analyze verify`;
@@ -438,7 +438,7 @@ Not done or not tested, by system:
 
 Built (second half of round 6):
 
-- [x] Distributed relay servers: `tetherd relay` (or `TETHER_MODE=relay`)
+- [x] Distributed relay servers: `orbitdeskd relay` (or `ORBITDESK_MODE=relay`)
       runs only the relay and reports to the main server every 10 s with a
       heartbeat signed by its key (HMAC-SHA256). Settings › Relays and
       `/api/relays` add, edit, disable and delete nodes, show health and load,
@@ -455,8 +455,8 @@ Built (second half of round 6):
       key; the app pins the key on first use, refuses another key, takes the
       branding (window title, Material 3 colors from the accent, logo) and
       enrolls into the group and strategy (`Enroll`). Packages per system are
-      made from the release files in `TETHER_CLIENT_DIR`.
-- [x] Web client at `/web/`: `crates/tether-web`, the protocol compiled to
+      made from the release files in `ORBITDESK_CLIENT_DIR`.
+- [x] Web client at `/web/`: `crates/orbitdesk-web`, the protocol compiled to
       WebAssembly (wasm-bindgen, web-sys); `cargo xtask web` writes the
       one-line module that starts it. ID and password, screen (JPEG tiles on a canvas), mouse,
       wheel, keyboard, pasting text (Ctrl+V or the "Type it" box), view only,
@@ -569,7 +569,7 @@ Added from RustDesk Pro in round 7:
       Others are refused before the password, over the relay and on the
       LAN. Empty lets everyone in. Tested live: refused outside the list,
       connected inside it.
-- [x] `tether assign` (RustDesk's `--assign`): with an API token, files the
+- [x] `orbitdesk assign` (RustDesk's `--assign`): with an API token, files the
       computer under a user, strategy, device group, note and an address
       book entry. Tested live, including a read-only token, an unknown
       strategy and a bad token.
@@ -587,7 +587,7 @@ Kept though RustDesk lacks them: the login lockout after wrong passwords
       strategy's "Ask for a note"), and the pencil in the toolbar adds one
       during the session. The server stores it in the audit log next to the
       session, only from the controller of that session. Tested live in the
-      app and with `tether connect --note`. Not possible for direct LAN
+      app and with `orbitdesk connect --note`. Not possible for direct LAN
       sessions, which the server never sees.
 - [x] View options like RustDesk's toolbar: original size (scrolls with the
       mouse when it is bigger than the window), shrink to fit, stretch to fit;
@@ -629,18 +629,18 @@ Kept though RustDesk lacks them: the login lockout after wrong passwords
       "Admin roles" token scope. Audited. Tested with unit tests (scoping,
       types, cleanup) and a real HTTP round trip; the console pages were
       built but not clicked through in a browser. Not used yet, because
-      Tether has nothing they change: users.edit_note, users.change_strategy,
+      Orbitdesk has nothing they change: users.edit_note, users.change_strategy,
       users.change_control_role, users.edit_display_name and audits.edit.
       Changing a device's ID stays with its owner and admins (RustDesk has no
       permission for it). Sessions and address books don't follow roles.
 - [x] Relay choice by location (RustDesk Pro's GeoIP): with MaxMind's
-      GeoLite2 City database in the data folder (or `TETHER_GEOIP_FILE`), each
+      GeoLite2 City database in the data folder (or `ORBITDESK_GEOIP_FILE`), each
       session goes through the online relay nearest the two computers, then
       the least busy. Geo override per relay and for this server's own relay,
       a Reload button, and a new file is picked up within a minute. This
       replaces the "networks" (IP prefixes) of round 6, which RustDesk
       doesn't have; old values are ignored. Tested with MaxMind's
-      GeoIP2-City-Test database (set `TETHER_TEST_GEOIP` to run that test)
+      GeoIP2-City-Test database (set `ORBITDESK_TEST_GEOIP` to run that test)
       and in the console; not with the real GeoLite2 file, which needs a
       MaxMind account. Computers on a private network have no location, so
       their sessions go by load.
@@ -662,7 +662,7 @@ Kept though RustDesk lacks them: the login lockout after wrong passwords
       server on one machine, both on and off on each side. Not tried through
       real routers yet: symmetric NAT (many mobile networks) won't punch and
       uses the relay. IPv6 candidates and TCP punching aren't done. A server
-      behind a Cloudflare tunnel gets no UDP: set `TETHER_STUN_ADDR` to a
+      behind a Cloudflare tunnel gets no UDP: set `ORBITDESK_STUN_ADDR` to a
       reachable `host:port` or leave punching to fail over to the relay.
       Older apps keep using the relay.
 - [x] H.264 video (one of RustDesk's codecs), built from Cisco's OpenH264
@@ -684,7 +684,7 @@ Kept though RustDesk lacks them: the login lockout after wrong passwords
 - **Session menus (part).** The actions button is a lightning bolt, as in
   RustDesk. Its menu: Transfer file, TCP tunneling, Note, Insert Ctrl + Alt
   + Del, Insert Lock, OS password (typed over there with Enter, not saved),
-  Send clipboard keystrokes, Take screenshot (PNG in Pictures/Tether),
+  Send clipboard keystrokes, Take screenshot (PNG in Pictures/Orbitdesk),
   Restart remote device and Switch sides. The display menu lists the
   resolutions of the display shown; picking one changes it over there, and
   the host puts the old size back when the session ends. Linux (X11 RandR)
@@ -775,7 +775,7 @@ Tested here (Linux, X11 under Xvfb, local server):
   recycle bin, tag colours, passwords) and device edits: server tests and the
   console pages.
 - Block user input on X11: the physical mouse and keyboard switch off and
-  back on (an ignored test, `DISPLAY=:99 cargo test -p tether-desktop blocks_and_unblocks -- --ignored`).
+  back on (an ignored test, `DISPLAY=:99 cargo test -p orbitdesk-desktop blocks_and_unblocks -- --ignored`).
 - Linux headless: with no desktop, a wrong Linux password is refused, the
   right one starts Xvfb and the account's desktop (openbox here) as that
   account, and the session shows it. The login screen part (following the X
@@ -786,7 +786,7 @@ Tested here (Linux, X11 under Xvfb, local server):
 Not done or not tested:
 
 - Windows, never run: remote printer (Microsoft Print To PDF on a file port,
-  added by the installer or `tether printer install`), request elevation and
+  added by the installer or `orbitdesk printer install`), request elevation and
   "Run with administrator rights" (UAC prompt), the service following the
   input desktop to the sign-in screen and UAC prompts, block input's hooks,
   the self-update, the MSI (installed and removed in CI only).
@@ -846,8 +846,8 @@ Measured here (Linux, release build):
   local, and no conversion or comparison when the picture didn't change.
   Wayland keeps xcap and the portal; ssh -X falls back to the socket.
 - Server image: distroless (no shell), same user id 10001 so data volumes
-  keep working; `tetherd health` is the health check. Built and run here:
-  healthy, console and web client answer, `tetherd doctor` works in it.
+  keep working; `orbitdeskd health` is the health check. Built and run here:
+  healthy, console and web client answer, `orbitdeskd doctor` works in it.
 
 Not done or not measured:
 
@@ -860,10 +860,10 @@ Not done or not measured:
 ## 0.1.2, speed
 
 Measured here (Linux x86_64, 4 cores, release build, 1920x1080, quality
-70). "Screenshot" is tether's own login screen tiled to fill the picture;
+70). "Screenshot" is orbitdesk's own login screen tiled to fill the picture;
 "busy" is a synthetic desktop with text and a noisy photo. Benchmarks:
-`cargo test --release -p tether-desktop bench_ -- --ignored --nocapture`
-(`TETHER_BENCH_IMAGE=<png>` for a real picture).
+`cargo test --release -p orbitdesk-desktop bench_ -- --ignored --nocapture`
+(`ORBITDESK_BENCH_IMAGE=<png>` for a real picture).
 
 | What | Before | After |
 | --- | --- | --- |
@@ -901,8 +901,8 @@ home screen in a virtual X display).
 
 | What | Before | After |
 | --- | --- | --- |
-| Desktop app (`tether`) | 75.5 MB | 47.5 MB |
-| Server (`tetherd`) | 14.4 MB | 12.4 MB |
+| Desktop app (`orbitdesk`) | 75.5 MB | 47.5 MB |
+| Server (`orbitdeskd`) | 14.4 MB | 12.4 MB |
 | App code in memory | 35 MB | 30 MB |
 | Server memory, idle | 11.5 MB | 10.7 MB |
 | CI build files kept | 90 days (about 7.5 GB) | 7 days |
@@ -926,7 +926,7 @@ home screen in a virtual X display).
 
 Not changed: the server was already small (no frame copies in the relay,
 one previous frame on the host). Most of the app's memory on a real
-computer is the graphics driver and the system libraries, not tether.
+computer is the graphics driver and the system libraries, not orbitdesk.
 
 ## Known gaps
 
@@ -936,11 +936,11 @@ computer is the graphics driver and the system libraries, not tether.
   hidden files" switch (dot files are hidden), no drag and drop, no resume of
   a broken transfer, and it doesn't ask before overwriting (it keeps both by
   naming the new copy "name (1)").
-- A headless host (`tether host`) logs chat messages but can't reply.
-- A headless host (`tether host`) has no window, so it only takes passwords, never "click to accept".
+- A headless host (`orbitdesk host`) logs chat messages but can't reply.
+- A headless host (`orbitdesk host`) has no window, so it only takes passwords, never "click to accept".
 - Image clipboard and file clipboard (copy a file, paste on the other side)
   aren't planned for round 2; text only.
-- The logo is a placeholder (the word "tether") until there's a real one.
+- The logo is a placeholder (the word "orbitdesk") until there's a real one.
 - Peer cards: no online/offline dot yet, and the OS icon only shows after a
   first connection.
 - Port forwarding: the list of forwards isn't saved, so you add them again
@@ -951,7 +951,7 @@ computer is the graphics driver and the system libraries, not tether.
   session.
 - Text boxes have no cursor you can move: you type and delete at the end,
   and Ctrl/Cmd+A selects everything.
-- `tether direct-access on|off` changes the saved setting, but a `tether host`
+- `orbitdesk direct-access on|off` changes the saved setting, but a `orbitdesk host`
   that is already running keeps its old setting until it restarts. The
   toggle in Settings → Network takes effect at once.
 - Wake-on-LAN only knows a computer's network card after it has been seen on
@@ -967,7 +967,7 @@ The windows use the Material 3 Baseline colors, shapes and type scale, and
 gpui-kit-material's buttons, icon buttons, radios, checkboxes and input chips.
 What's still not Material, or rough:
 
-- Text boxes, menus, dialogs, tabs and the toast are tether's own widgets
+- Text boxes, menus, dialogs, tabs and the toast are orbitdesk's own widgets
   restyled to look Material, not the kit's. The kit's text field has no
   Submit event, secret field with a reveal button or big ID field; its menus,
   dialogs and snackbar need the kit's Root and overlay system, which the app
@@ -991,31 +991,31 @@ What's still not Material, or rough:
 
 Built: CI on every pull request (build and test on Linux, macOS and Windows,
 plus the server image), a Release workflow for `v*` tags (Linux tar.gz, macOS
-Tether.app zips for Apple silicon and Intel, Windows installer and zip, server
-binary, SHA256SUMS, GitHub Release, `ghcr.io/p1e2r/tetherd`), the Windows
-version resource (product name Tether and the version), and the README's code
+Orbitdesk.app zips for Apple silicon and Intel, Windows installer and zip, server
+binary, SHA256SUMS, GitHub Release, `ghcr.io/fablepeak/orbitdeskd`), the Windows
+version resource (product name Orbitdesk and the version), and the README's code
 signing policy.
 
 Still open:
 
 - No release has been tagged yet, so the Release and Docker publish steps have
   only been checked as far as a pull request can (builds, no publishing).
-- Code signing waits for SignPath Foundation to accept the project; the
-  workflow then needs a signing step and the SignPath secrets.
+- The Windows files aren't signed: that needs a code signing certificate and
+  a signing step in the workflow.
 - macOS builds are not signed or notarized (needs an Apple Developer account),
   so the first launch needs right-click › Open.
-- No app icon yet ("logo later"): the installer, .exe and Tether.app use the
+- No app icon yet ("logo later"): the installer, .exe and Orbitdesk.app use the
   default icons.
 - The server image is built for x86_64 only, not arm64.
 - The first image pushed to ghcr.io may start out private; if so, set the
-  `tetherd` package to public under the GitHub profile's Packages tab.
+  `orbitdeskd` package to public under the GitHub profile's Packages tab.
 - Linux ships as a tar.gz and a .deb (no AppImage, Flatpak or .rpm).
-- The Windows installer is Tether's own Rust program (crates/tether-setup,
+- The Windows installer is Orbitdesk's own Rust program (crates/orbitdesk-setup,
   built by `cargo xtask windows-installer`), replacing Inno Setup. It installs
   for this user or for everyone, adds Start menu and desktop shortcuts, can
-  install the Tether service (for everyone), registers in Settings › Apps and
+  install the Orbitdesk service (for everyone), registers in Settings › Apps and
   takes /S, /ALLUSERS, /DESKTOP, /SERVICE, /NORUN and /D= for silent installs.
   It was cross-built on Linux (Wine crashes on this cloud machine, so it
   wasn't run here); CI runs a silent install and uninstall on Windows. Its
-  window hasn't been seen on a real Windows desktop. It isn't signed
-  until SignPath is set up, so SmartScreen warns.
+  window hasn't been seen on a real Windows desktop. It isn't signed,
+  so SmartScreen warns.

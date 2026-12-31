@@ -1,5 +1,5 @@
 name: Feature request
-description: An idea for something tether should do.
+description: An idea for something orbitdesk should do.
 labels: [enhancement]
 body:
   - type: textarea

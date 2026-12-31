@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Orbitdesk
+GenericName=Remote Desktop
+Comment=Share this screen or control another computer
+Exec=orbitdesk
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote;desktop;vnc;support;
+Icon=orbitdesk

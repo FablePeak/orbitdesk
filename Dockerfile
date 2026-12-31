@@ -1,19 +1,19 @@
-# Tether server image: tetherd and the web client it serves at /web/.
+# Orbitdesk server image: orbitdeskd and the web client it serves at /web/.
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # Only the server and the protocol are needed in the image.
-RUN sed -i 's#members = .*#members = ["crates/tether-proto", "crates/tetherd"]#' Cargo.toml \
- && cargo build --release -p tetherd
+RUN sed -i 's#members = .*#members = ["crates/orbitdesk-proto", "crates/orbitdeskd"]#' Cargo.toml \
+ && cargo build --release -p orbitdeskd
 
-# The web client and the console's script: crates/tether-web and
-# crates/tether-console built to WebAssembly.
+# The web client and the console's script: crates/orbitdesk-web and
+# crates/orbitdesk-console built to WebAssembly.
 FROM rust:1-bookworm AS web
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN sed -i 's#members = .*#members = ["crates/tether-proto", "crates/tether-web", "crates/tether-console", "crates/xtask"]#' Cargo.toml \
+RUN sed -i 's#members = .*#members = ["crates/orbitdesk-proto", "crates/orbitdesk-web", "crates/orbitdesk-console", "crates/xtask"]#' Cargo.toml \
  && cargo run -q -p xtask -- web /web
 
 # An empty /data owned by the server's user, for the final image (it has no
@@ -26,11 +26,11 @@ RUN mkdir -p /data && chown 10001:10001 /data && chmod 700 /data
 # data volumes keep working.
 FROM gcr.io/distroless/cc-debian12
 COPY --from=data --chown=10001:10001 /data /data
-COPY --from=build /src/target/release/tetherd /usr/local/bin/tetherd
-COPY --from=web /web /usr/share/tether/web
+COPY --from=build /src/target/release/orbitdeskd /usr/local/bin/orbitdeskd
+COPY --from=web /web /usr/share/orbitdesk/web
 USER 10001:10001
-ENV TETHER_DATA=/data TETHER_BIND=0.0.0.0:21800
+ENV ORBITDESK_DATA=/data ORBITDESK_BIND=0.0.0.0:21800
 VOLUME /data
 EXPOSE 21800 21800/udp
-HEALTHCHECK --interval=30s --timeout=3s CMD ["/usr/local/bin/tetherd", "health"]
-ENTRYPOINT ["/usr/local/bin/tetherd"]
+HEALTHCHECK --interval=30s --timeout=3s CMD ["/usr/local/bin/orbitdeskd", "health"]
+ENTRYPOINT ["/usr/local/bin/orbitdeskd"]

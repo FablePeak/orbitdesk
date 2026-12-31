@@ -1,14 +1,14 @@
 # Builds the apps for Windows, macOS and Linux and the server for Linux.
 # Pushing a tag like v0.2.0 also publishes a GitHub Release with the files
-# and pushes the server image to ghcr.io/p1e2r/tetherd.
+# and pushes the server image to ghcr.io/fablepeak/orbitdeskd.
 # Running it by hand (Actions > Release > Run workflow) builds the files, and
 # two checkboxes there publish a GitHub Release (tag v + the version in
 # Cargo.toml, made on the commit that was built) and push the server image.
 # Both are off by default and only work from main. A pull request that
 # changes packaging only builds the files.
 # With a CARGO_REGISTRY_TOKEN repository secret, publishing a release also
-# publishes the crates (tether-proto, tetherd, tether-desktop, tether-web,
-# tether-console) to crates.io.
+# publishes the crates (orbitdesk-proto, orbitdeskd, orbitdesk-desktop, orbitdesk-web,
+# orbitdesk-console) to crates.io.
 name: Release
 
 on:
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       build_docker:
-        description: Build and push the server image to ghcr.io/p1e2r/tetherd
+        description: Build and push the server image to ghcr.io/fablepeak/orbitdeskd
         type: boolean
         default: false
   # Also build (never publish) on pull requests that change packaging.
@@ -29,7 +29,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - packaging/**
-      - crates/tether/build.rs
+      - crates/orbitdesk/build.rs
 
 permissions:
   contents: read
@@ -83,7 +83,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --release --locked -p tether-desktop -p tetherd
+      - run: cargo build --release --locked -p orbitdesk-desktop -p orbitdeskd
       - name: Web client
         run: cargo xtask web "$PWD/target/web"
         env:
@@ -91,26 +91,26 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          app=tether-$VERSION-linux-x86_64
+          app=orbitdesk-$VERSION-linux-x86_64
           mkdir -p $app
-          cp target/release/tether packaging/linux/tether.desktop LICENSE README.md $app/
+          cp target/release/orbitdesk packaging/linux/orbitdesk.desktop LICENSE README.md $app/
           tar czf dist/$app.tar.gz $app
-          srv=tetherd-$VERSION-linux-x86_64
+          srv=orbitdeskd-$VERSION-linux-x86_64
           mkdir -p $srv
-          cp target/release/tetherd LICENSE $srv/
+          cp target/release/orbitdeskd LICENSE $srv/
           cp -r target/web $srv/web
           tar czf dist/$srv.tar.gz $srv
       - name: Debian package
-        run: cargo xtask deb "$VERSION" target/release/tether dist
+        run: cargo xtask deb "$VERSION" target/release/orbitdesk dist
       - name: RPM package
         run: |
           sudo apt-get install -y --no-install-recommends rpm
-          cargo xtask rpm "$VERSION" target/release/tether dist
+          cargo xtask rpm "$VERSION" target/release/orbitdesk dist
       - name: AppImage
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          APPIMAGETOOL=$PWD/appimagetool APPIMAGE_EXTRACT_AND_RUN=1 cargo xtask appimage "$VERSION" target/release/tether dist
+          APPIMAGETOOL=$PWD/appimagetool APPIMAGE_EXTRACT_AND_RUN=1 cargo xtask appimage "$VERSION" target/release/orbitdesk dist
           rm appimagetool
       - uses: actions/upload-artifact@v4
         with:
@@ -140,20 +140,20 @@ jobs:
         with:
           key: ${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --release --locked -p tether-desktop --target ${{ matrix.target }}
-      - name: Package Tether.app
+      - run: cargo build --release --locked -p orbitdesk-desktop --target ${{ matrix.target }}
+      - name: Package Orbitdesk.app
         run: |
-          app=dist/Tether.app/Contents
+          app=dist/Orbitdesk.app/Contents
           mkdir -p $app/MacOS $app/Resources
-          cp target/${{ matrix.target }}/release/tether $app/MacOS/tether
+          cp target/${{ matrix.target }}/release/orbitdesk $app/MacOS/orbitdesk
           sed "s/APP_VERSION/$VERSION/g" packaging/macos/Info.plist > $app/Info.plist
           cd dist
-          ditto -c -k --keepParent Tether.app tether-$VERSION-macos-${{ matrix.arch }}.zip
-          # The disk image: Tether.app beside a link to Applications, to drag across.
+          ditto -c -k --keepParent Orbitdesk.app orbitdesk-$VERSION-macos-${{ matrix.arch }}.zip
+          # The disk image: Orbitdesk.app beside a link to Applications, to drag across.
           mkdir dmg
-          mv Tether.app dmg/
+          mv Orbitdesk.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "Tether $VERSION" -srcfolder dmg -ov -format UDZO tether-$VERSION-macos-${{ matrix.arch }}.dmg
+          hdiutil create -volname "Orbitdesk $VERSION" -srcfolder dmg -ov -format UDZO orbitdesk-$VERSION-macos-${{ matrix.arch }}.dmg
           rm -rf dmg
       - uses: actions/upload-artifact@v4
         with:
@@ -173,44 +173,44 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --release --locked -p tether-desktop
+      - run: cargo build --release --locked -p orbitdesk-desktop
       - name: Check the version resource
         shell: pwsh
         run: |
-          $info = (Get-Item target\release\tether.exe).VersionInfo
+          $info = (Get-Item target\release\orbitdesk.exe).VersionInfo
           "$($info.ProductName) $($info.ProductVersion)"
-          if ($info.ProductName -ne "Tether" -or $info.ProductVersion -ne $env:VERSION) { exit 1 }
+          if ($info.ProductName -ne "Orbitdesk" -or $info.ProductVersion -ne $env:VERSION) { exit 1 }
       - name: Installer
         shell: pwsh
         run: |
-          cargo xtask windows-installer $env:VERSION target\release\tether.exe dist
+          cargo xtask windows-installer $env:VERSION target\release\orbitdesk.exe dist
           if ($LASTEXITCODE -ne 0) { exit 1 }
           # Try it: install for this user without asking, check, then remove it.
-          $setup = "dist\tether-$env:VERSION-windows-x86_64-setup.exe"
+          $setup = "dist\orbitdesk-$env:VERSION-windows-x86_64-setup.exe"
           $p = Start-Process $setup -ArgumentList "/S", "/CURRENTUSER", "/NORUN" -Wait -PassThru
           if ($p.ExitCode -ne 0) { "setup exited with $($p.ExitCode)"; exit 1 }
-          $dir = Join-Path $env:LOCALAPPDATA "Programs\Tether"
-          if (-not (Test-Path "$dir\tether.exe")) { "tether.exe wasn't installed in $dir"; exit 1 }
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Orbitdesk"
+          if (-not (Test-Path "$dir\orbitdesk.exe")) { "orbitdesk.exe wasn't installed in $dir"; exit 1 }
           $p = Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait -PassThru
           if ($p.ExitCode -ne 0) { "uninstall exited with $($p.ExitCode)"; exit 1 }
           Start-Sleep -Seconds 5
-          if (Test-Path "$dir\tether.exe") { "tether.exe is still in $dir"; exit 1 }
+          if (Test-Path "$dir\orbitdesk.exe") { "orbitdesk.exe is still in $dir"; exit 1 }
           # The MSI for deploying to many computers: build it, install it
           # without the service, check, then remove it.
           dotnet tool install --global wix --version 5.0.2
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          cargo xtask msi $env:VERSION target\release\tether.exe dist
+          cargo xtask msi $env:VERSION target\release\orbitdesk.exe dist
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $msi = (Resolve-Path "dist\tether-$env:VERSION-windows-x86_64.msi").Path
+          $msi = (Resolve-Path "dist\orbitdesk-$env:VERSION-windows-x86_64.msi").Path
           $p = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "SERVICE=0", "/l*v", "msi-install.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content msi-install.log -Tail 40; "msiexec /i exited with $($p.ExitCode)"; exit 1 }
-          if (-not (Test-Path "$env:ProgramFiles\Tether\tether.exe")) { "the MSI didn't install tether.exe"; exit 1 }
+          if (-not (Test-Path "$env:ProgramFiles\Orbitdesk\orbitdesk.exe")) { "the MSI didn't install orbitdesk.exe"; exit 1 }
           $p = Start-Process msiexec -ArgumentList "/x", "`"$msi`"", "/qn" -Wait -PassThru
           if ($p.ExitCode -ne 0) { "msiexec /x exited with $($p.ExitCode)"; exit 1 }
-          if (Test-Path "$env:ProgramFiles\Tether\tether.exe") { "tether.exe is still there after removing the MSI"; exit 1 }
-          $zip = "tether-$env:VERSION-windows-x86_64"
+          if (Test-Path "$env:ProgramFiles\Orbitdesk\orbitdesk.exe") { "orbitdesk.exe is still there after removing the MSI"; exit 1 }
+          $zip = "orbitdesk-$env:VERSION-windows-x86_64"
           New-Item -ItemType Directory -Force $zip | Out-Null
-          Copy-Item target\release\tether.exe, LICENSE, README.md $zip
+          Copy-Item target\release\orbitdesk.exe, LICENSE, README.md $zip
           Compress-Archive -Path $zip -DestinationPath "dist\$zip.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -242,12 +242,12 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/p1e2r/tetherd:${{ needs.version.outputs.version }}
-            ghcr.io/p1e2r/tetherd:latest
+            ghcr.io/fablepeak/orbitdeskd:${{ needs.version.outputs.version }}
+            ghcr.io/fablepeak/orbitdeskd:latest
           labels: |
-            org.opencontainers.image.source=https://github.com/p1e2r/tether
+            org.opencontainers.image.source=https://github.com/FablePeak/orbitdesk
             org.opencontainers.image.licenses=MIT
-            org.opencontainers.image.description=Tether server (rendezvous and relay)
+            org.opencontainers.image.description=Orbitdesk server (rendezvous and relay)
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -294,7 +294,7 @@ jobs:
             gh release create "$tag" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Tether $VERSION" \
+              --title "Orbitdesk $VERSION" \
               --generate-notes
           fi
 
@@ -318,8 +318,8 @@ jobs:
             exit 0
           fi
           # A rerun after the crates went out has nothing to do.
-          code=$(curl -s -o /dev/null -w '%{http_code}' -A 'tether-release (https://github.com/p1e2r/tether)' \
-            "https://crates.io/api/v1/crates/tether-desktop/$VERSION")
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A 'orbitdesk-release (https://github.com/FablePeak/orbitdesk)' \
+            "https://crates.io/api/v1/crates/orbitdesk-desktop/$VERSION")
           if [[ "$code" == 200 ]]; then
             echo "Version $VERSION is already on crates.io."
             echo "go=false" >> "$GITHUB_OUTPUT"
@@ -338,6 +338,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Publish
         if: steps.token.outputs.go == 'true'
-        # In dependency order (tether-proto first); each crate is built from
+        # In dependency order (orbitdesk-proto first); each crate is built from
         # its packaged copy before it is uploaded.
-        run: cargo publish --locked --workspace --exclude tether-setup --exclude xtask
+        run: cargo publish --locked --workspace --exclude orbitdesk-setup --exclude xtask

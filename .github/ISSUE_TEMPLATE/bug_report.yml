@@ -22,7 +22,7 @@ body:
       label: Which part
       options:
         - Desktop app
-        - Server (tetherd)
+        - Server (orbitdeskd)
         - Web console
         - Web client
         - Other
@@ -37,5 +37,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: "Server: docker compose logs tetherd. App: run it from a terminal with RUST_LOG=debug."
+      description: "Server: docker compose logs orbitdeskd. App: run it from a terminal with RUST_LOG=debug."
       render: text

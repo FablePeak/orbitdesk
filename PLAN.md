@@ -1,6 +1,6 @@
-# Tether plan
+# Orbitdesk plan
 
-Tether is a self-hosted remote desktop, written from scratch in Rust and released
+Orbitdesk is a self-hosted remote desktop, written from scratch in Rust and released
 under the MIT license. It aims to match RustDesk feature for feature, including
 everything RustDesk sells in its Server Pro plans, with no license keys and no
 user or device limits. No RustDesk code is used.
@@ -9,13 +9,13 @@ It is built in rounds. Each round ends with a working, tested build.
 
 ## Architecture
 
-- **tether-proto**: shared protocol. Noise_XX (X25519, ChaCha20-Poly1305, BLAKE2s)
+- **orbitdesk-proto**: shared protocol. Noise_XX (X25519, ChaCha20-Poly1305, BLAKE2s)
   end-to-end encryption between the two computers, postcard-encoded messages,
   WebSocket and TCP transports.
-- **tetherd**: the server. One HTTP port (default 21800) serves the rendezvous
+- **orbitdeskd**: the server. One HTTP port (default 21800) serves the rendezvous
   service, the relay and (later) the web console and API, so it works behind a
   reverse proxy or a Cloudflare tunnel. SQLite storage. Docker image.
-- **tether**: the desktop app for macOS, Windows and Linux, with a small native UI built on GPUI
+- **orbitdesk**: the desktop app for macOS, Windows and Linux, with a small native UI built on GPUI
   (the UI framework from the Zed editor, written in Rust).
   The same app shares its own screen (host) and controls other computers.
 
@@ -89,12 +89,10 @@ view-only) and the GPUI window. macOS and Windows builds are not tested yet.
 - [x] **Release round, signed builds**: tagged releases built by GitHub
       Actions for Windows, macOS and Linux; a Windows installer with an
       uninstaller; product name and version set in the Windows files; a
-      published Docker image for the server; a "Code signing policy" section
-      with team roles and a privacy line, as SignPath Foundation asks. Signing
-      itself starts once SignPath accepts the project (still to do).
+      published Docker image for the server. The files aren't signed yet.
 - [x] **Round 3, accounts**: web console, users, 2FA, managed devices, audit log,
       change ID, API tokens. The app logs in to an account (Settings › Account
-      or `tether login`), and the console can disconnect live sessions.
+      or `orbitdesk login`), and the console can disconnect live sessions.
 - [x] **Round 4, control**: user and device groups, access control, cross-group
       access, control roles, strategies, shared address books. The server
       checks every connection; the app applies the strategy it is sent.

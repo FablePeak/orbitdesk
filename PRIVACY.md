@@ -2,16 +2,16 @@
 
 Last updated: 19 December 2026
 
-Tether is free, open source software (MIT license) for remote desktop access.
-It is made by the tether project at <https://github.com/p1e2r/tether>. This
-page says what data the tether app, the tether server (`tetherd`) and the web
+Orbitdesk is free, open source software (MIT license) for remote desktop access.
+It is made by the orbitdesk project at <https://github.com/FablePeak/orbitdesk>. This
+page says what data the orbitdesk app, the orbitdesk server (`orbitdeskd`) and the web
 client handle, and where that data goes.
 
 ## The short version
 
-- The tether project runs no servers and collects nothing. There is no
-  telemetry, analytics, crash reporting or advertising in any part of tether.
-- You, or whoever runs your tether server, decide where your data lives. The
+- The orbitdesk project runs no servers and collects nothing. There is no
+  telemetry, analytics, crash reporting or advertising in any part of orbitdesk.
+- You, or whoever runs your orbitdesk server, decide where your data lives. The
   server is software you host yourself, and its data stays on that machine.
 - Remote sessions are end-to-end encrypted between the two computers. The
   server and relays pass the encrypted traffic along and can't read it.
@@ -28,7 +28,7 @@ The app connects to:
 - **The computers you connect to**, and the computers that connect to you
   once you allow them.
 - **Your local network**, when you use LAN discovery or Wake-on-LAN, so that
-  tether computers on the same network can find and wake each other.
+  orbitdesk computers on the same network can find and wake each other.
 - **GitHub** (`api.github.com` and `github.com`), to check for and download
   new releases. This happens when the app starts, unless "Check for updates on
   startup" is off in Settings, and when you press the update button. GitHub
@@ -45,7 +45,7 @@ other computers are kept as one-way verifiers, never as the password itself.
 
 ## The server
 
-`tetherd` is run by you or by your organization, not by the tether project.
+`orbitdeskd` is run by you or by your organization, not by the orbitdesk project.
 The person who runs it (the operator) is responsible for the data on it. It
 stores, in a database in its own data folder:
 
@@ -72,7 +72,7 @@ The server only connects to other services that its operator sets up:
 - an LDAP directory, when LDAP sign-in is turned on;
 - a mail server or Microsoft 365, when email (invites, login codes, alarms)
   is turned on;
-- other tether relays, when the operator adds them.
+- other orbitdesk relays, when the operator adds them.
 
 For choosing the nearest relay, the server can read a MaxMind GeoLite2
 database file that the operator downloads and puts in the data folder. The
@@ -80,7 +80,7 @@ lookup happens on the server; no IP address is sent to MaxMind.
 
 ## The web client and web console
 
-Both are served by your own tether server and talk only to that server; their
+Both are served by your own orbitdesk server and talk only to that server; their
 security settings stop them loading anything from other websites. The web
 console uses one cookie to keep you signed in, and short-lived cookies that
 protect the sign-in forms. None of them are used for tracking. With single
@@ -88,8 +88,8 @@ sign-on, your browser visits the sign-in provider the operator chose.
 
 ## Your rights
 
-The tether project holds no data about you, so there is nothing for it to
-show, change or delete. For data on a tether server, ask the person or
+The orbitdesk project holds no data about you, so there is nothing for it to
+show, change or delete. For data on a orbitdesk server, ask the person or
 organization that runs it. An admin can see, change and delete accounts,
 computers and audit entries from the web console, and command line tools
 are documented in the [README](README.md).
@@ -102,5 +102,5 @@ so every version and its date are in the history of this file.
 ## Contact
 
 Questions about this policy: open an issue at
-<https://github.com/p1e2r/tether/issues>. Security problems: see
+<https://github.com/FablePeak/orbitdesk/issues>. Security problems: see
 [SECURITY.md](SECURITY.md).

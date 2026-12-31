@@ -1,8 +1,8 @@
 //! Release build steps, in Rust so the repository needs no shell scripts:
 //!
-//! - `cargo xtask web [OUT]`: the browser parts tetherd serves at
-//!   `/web/assets/` (default `target/web`): the web client (crates/tether-web)
-//!   and the console's behaviours (crates/tether-console) built to
+//! - `cargo xtask web [OUT]`: the browser parts orbitdeskd serves at
+//!   `/web/assets/` (default `target/web`): the web client (crates/orbitdesk-web)
+//!   and the console's behaviours (crates/orbitdesk-console) built to
 //!   WebAssembly, and `web-client.js` and `console.js`, the one-line modules
 //!   that start each (browsers start WebAssembly from a script). Installs
 //!   the wasm-bindgen command that matches Cargo.lock when it's missing.
@@ -13,7 +13,7 @@
 //! - `cargo xtask appimage VERSION BIN OUT`: the app as an AppImage, built by
 //!   `appimagetool` (on the PATH, or `APPIMAGETOOL`).
 //! - `cargo xtask windows-installer VERSION EXE OUT`: the Windows installer
-//!   (crates/tether-setup) with `EXE` inside it, plus its uninstaller.
+//!   (crates/orbitdesk-setup) with `EXE` inside it, plus its uninstaller.
 //! - `cargo xtask msi VERSION EXE OUT`: the Windows Installer package for
 //!   deploying to many computers, built by WiX (`wix` on the PATH). It
 //!   installs for everyone and adds the service unless `SERVICE=0`.
@@ -117,10 +117,10 @@ fn web(out: &Path) -> Result {
     }
     // Only needs doing once; fine if rustup isn't there and the target is.
     let _ = Command::new("rustup").args(["target", "add", "wasm32-unknown-unknown"]).status();
-    run(locked(cargo().args(["build", "-p", "tether-web", "-p", "tether-console", "--target", "wasm32-unknown-unknown", "--profile", "wasm"])))?;
+    run(locked(cargo().args(["build", "-p", "orbitdesk-web", "-p", "orbitdesk-console", "--target", "wasm32-unknown-unknown", "--profile", "wasm"])))?;
     fs::create_dir_all(out).map_err(|e| format!("can't make {}: {e}", out.display()))?;
     let wasm = target_dir().join("wasm32-unknown-unknown/wasm");
-    for name in ["tether_web", "tether_console"] {
+    for name in ["orbitdesk_web", "orbitdesk_console"] {
         run(Command::new("wasm-bindgen")
             .args(["--target", "web", "--no-typescript", "--remove-name-section", "--remove-producers-section", "--out-dir"])
             .arg(out)
@@ -130,8 +130,8 @@ fn web(out: &Path) -> Result {
     // so instead of showing "Loading…" for ever.
     write(
         &out.join("web-client.js"),
-        r#"import init from "./tether_web.js";
-init({ module_or_path: "/web/assets/tether_web_bg.wasm" }).catch((e) => {
+        r#"import init from "./orbitdesk_web.js";
+init({ module_or_path: "/web/assets/orbitdesk_web_bg.wasm" }).catch((e) => {
   const m = document.getElementById("w-msg");
   if (m) m.textContent = "The web client didn't load: " + e;
   document.getElementById("w-loading")?.setAttribute("hidden", "");
@@ -140,8 +140,8 @@ init({ module_or_path: "/web/assets/tether_web_bg.wasm" }).catch((e) => {
     )?;
     write(
         &out.join("console.js"),
-        r#"import init from "./tether_console.js";
-init({ module_or_path: "/web/assets/tether_console_bg.wasm" });
+        r#"import init from "./orbitdesk_console.js";
+init({ module_or_path: "/web/assets/orbitdesk_console_bg.wasm" });
 "#,
     )?;
     for entry in fs::read_dir(out).map_err(|e| e.to_string())?.flatten() {
@@ -187,16 +187,16 @@ fn mkdirs(base: &Path, dirs: &[&str]) -> Result {
 /// The app's files under `usr/` in `dir`, as Linux packages install them.
 fn linux_tree(bin: &Path, dir: &Path) -> Result {
     let root = root();
-    mkdirs(dir, &["usr/bin", "usr/share/applications", "usr/share/doc/tether", "usr/share/icons/hicolor/scalable/apps"])?;
-    install(bin, &dir.join("usr/bin/tether"), 0o755)?;
-    install(&root.join("packaging/linux/tether.desktop"), &dir.join("usr/share/applications/tether.desktop"), 0o644)?;
-    install(&root.join("LICENSE"), &dir.join("usr/share/doc/tether/copyright"), 0o644)?;
-    write(&dir.join("usr/share/icons/hicolor/scalable/apps/tether.svg"), ICON_SVG)
+    mkdirs(dir, &["usr/bin", "usr/share/applications", "usr/share/doc/orbitdesk", "usr/share/icons/hicolor/scalable/apps"])?;
+    install(bin, &dir.join("usr/bin/orbitdesk"), 0o755)?;
+    install(&root.join("packaging/linux/orbitdesk.desktop"), &dir.join("usr/share/applications/orbitdesk.desktop"), 0o644)?;
+    install(&root.join("LICENSE"), &dir.join("usr/share/doc/orbitdesk/copyright"), 0o644)?;
+    write(&dir.join("usr/share/icons/hicolor/scalable/apps/orbitdesk.svg"), ICON_SVG)
 }
 
 /// A scratch folder for one package build, emptied first.
 fn scratch(name: &str) -> Result<PathBuf> {
-    let work = env::temp_dir().join(format!("tether-{name}-{}", std::process::id()));
+    let work = env::temp_dir().join(format!("orbitdesk-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     Ok(work)
@@ -205,34 +205,34 @@ fn scratch(name: &str) -> Result<PathBuf> {
 fn deb(version: &str, bin: &Path, out: &Path) -> Result {
     let arch = output(Command::new("dpkg").arg("--print-architecture"))?.trim().to_string();
     let work = scratch("deb")?;
-    let pkg = work.join(format!("tether_{version}_{arch}"));
+    let pkg = work.join(format!("orbitdesk_{version}_{arch}"));
     mkdirs(&pkg, &["DEBIAN", "../debian"])?;
     linux_tree(bin, &pkg)?;
     // dpkg-shlibdeps wants a debian/control next to it.
-    write(&work.join("debian/control"), "Source: tether\n")?;
-    let shlibs = output(Command::new("dpkg-shlibdeps").current_dir(&work).arg("-O").arg(pkg.join("usr/bin/tether")))?;
+    write(&work.join("debian/control"), "Source: orbitdesk\n")?;
+    let shlibs = output(Command::new("dpkg-shlibdeps").current_dir(&work).arg("-O").arg(pkg.join("usr/bin/orbitdesk")))?;
     let deps = shlibs.lines().find_map(|l| l.strip_prefix("shlibs:Depends=")).unwrap_or("").trim().to_string();
     let size = dir_size(&pkg.join("usr")).div_ceil(1024);
     write(
         &pkg.join("DEBIAN/control"),
         &format!(
-            "Package: tether
+            "Package: orbitdesk
 Version: {version}
 Architecture: {arch}
-Maintainer: Tether <https://github.com/p1e2r/tether>
+Maintainer: Orbitdesk <https://github.com/FablePeak/orbitdesk>
 Installed-Size: {size}
 Depends: {deps}
 Section: net
 Priority: optional
-Homepage: https://github.com/p1e2r/tether
+Homepage: https://github.com/FablePeak/orbitdesk
 Description: Remote desktop: share this screen or control another computer
- Tether connects to other computers by ID through your own self-hosted
+ Orbitdesk connects to other computers by ID through your own self-hosted
  server, with screen sharing, remote control, file transfer, chat and more.
 "
         ),
     )?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let file = out.join(format!("tether_{version}_{arch}.deb"));
+    let file = out.join(format!("orbitdesk_{version}_{arch}.deb"));
     run(Command::new("dpkg-deb").args(["--root-owner-group", "--build"]).arg(&pkg).arg(&file))?;
     let _ = fs::remove_dir_all(&work);
     println!("{}", file.display());
@@ -246,32 +246,32 @@ fn rpm(version: &str, bin: &Path, out: &Path) -> Result {
     let work = scratch("rpm")?;
     let tree = work.join("tree");
     linux_tree(bin, &tree)?;
-    let spec = work.join("tether.spec");
+    let spec = work.join("orbitdesk.spec");
     write(
         &spec,
         &format!(
-            "Name: tether
+            "Name: orbitdesk
 Version: {version}
 Release: 1
 Summary: Remote desktop: share this screen or control another computer
 License: MIT
-URL: https://github.com/p1e2r/tether
+URL: https://github.com/FablePeak/orbitdesk
 %global debug_package %{{nil}}
 %global _build_id_links none
 %global __strip /bin/true
 
 %description
-Tether connects to other computers by ID through your own self-hosted
+Orbitdesk connects to other computers by ID through your own self-hosted
 server, with screen sharing, remote control, file transfer, chat and more.
 
 %install
 cp -a {tree}/usr %{{buildroot}}/
 
 %files
-/usr/bin/tether
-/usr/share/applications/tether.desktop
-/usr/share/icons/hicolor/scalable/apps/tether.svg
-%license /usr/share/doc/tether/copyright
+/usr/bin/orbitdesk
+/usr/share/applications/orbitdesk.desktop
+/usr/share/icons/hicolor/scalable/apps/orbitdesk.svg
+%license /usr/share/doc/orbitdesk/copyright
 ",
             tree = tree.display()
         ),
@@ -302,15 +302,15 @@ cp -a {tree}/usr %{{buildroot}}/
 fn appimage(version: &str, bin: &Path, out: &Path) -> Result {
     let arch = std::env::consts::ARCH;
     let work = scratch("appimage")?;
-    let app = work.join("Tether.AppDir");
+    let app = work.join("Orbitdesk.AppDir");
     linux_tree(bin, &app)?;
-    install(&root().join("packaging/linux/tether.desktop"), &app.join("tether.desktop"), 0o644)?;
-    write(&app.join("tether.svg"), ICON_SVG)?;
+    install(&root().join("packaging/linux/orbitdesk.desktop"), &app.join("orbitdesk.desktop"), 0o644)?;
+    write(&app.join("orbitdesk.svg"), ICON_SVG)?;
     write(&app.join(".DirIcon"), ICON_SVG)?;
     #[cfg(unix)]
-    std::os::unix::fs::symlink("usr/bin/tether", app.join("AppRun")).map_err(|e| e.to_string())?;
+    std::os::unix::fs::symlink("usr/bin/orbitdesk", app.join("AppRun")).map_err(|e| e.to_string())?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let file = out.join(format!("tether-{version}-linux-{arch}.AppImage"));
+    let file = out.join(format!("orbitdesk-{version}-linux-{arch}.AppImage"));
     let tool = env::var_os("APPIMAGETOOL").unwrap_or_else(|| "appimagetool".into());
     run(Command::new(tool).env("ARCH", arch).env("VERSION", version).arg("--no-appstream").arg(&app).arg(&file))?;
     let _ = fs::remove_dir_all(&work);
@@ -328,30 +328,30 @@ fn xml(text: &str) -> String {
 fn wxs(version: &str, exe: &Path, license: &Path) -> String {
     format!(
         r#"<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Tether" Manufacturer="Tether" Version="{version}" UpgradeCode="6c1f4f2e-8d0a-4b8e-9a43-2f6f2b0c7e11" Scope="perMachine" Compressed="yes">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Tether is already installed." Schedule="afterInstallInitialize" />
+  <Package Name="Orbitdesk" Manufacturer="Orbitdesk" Version="{version}" UpgradeCode="57264bcb-b310-40c1-91e2-737b51cc7fd5" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Orbitdesk is already installed." Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="SERVICE" Value="1" Secure="yes" />
     <Property Id="DESKTOPSHORTCUT" Value="0" Secure="yes" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/p1e2r/tether" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/FablePeak/orbitdesk" />
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="Tether">
+      <Directory Id="INSTALLFOLDER" Name="Orbitdesk">
         <Component Id="App">
-          <File Id="TetherExe" Source="{exe}" KeyPath="yes" />
+          <File Id="OrbitdeskExe" Source="{exe}" KeyPath="yes" />
           <File Id="License" Name="LICENSE.txt" Source="{license}" />
         </Component>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenu">
-        <Shortcut Id="StartShortcut" Name="Tether" Target="[INSTALLFOLDER]tether.exe" WorkingDirectory="INSTALLFOLDER" />
-        <RegistryValue Root="HKLM" Key="Software\Tether\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="StartShortcut" Name="Orbitdesk" Target="[INSTALLFOLDER]orbitdesk.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\Orbitdesk\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
     <StandardDirectory Id="DesktopFolder">
       <Component Id="Desktop" Condition="DESKTOPSHORTCUT = &quot;1&quot;">
-        <Shortcut Id="DesktopShortcut" Name="Tether" Target="[INSTALLFOLDER]tether.exe" WorkingDirectory="INSTALLFOLDER" />
-        <RegistryValue Root="HKLM" Key="Software\Tether\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="DesktopShortcut" Name="Orbitdesk" Target="[INSTALLFOLDER]orbitdesk.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\Orbitdesk\Installer" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
     <Feature Id="Main">
@@ -359,8 +359,8 @@ fn wxs(version: &str, exe: &Path, license: &Path) -> String {
       <ComponentRef Id="StartMenu" />
       <ComponentRef Id="Desktop" />
     </Feature>
-    <CustomAction Id="InstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]tether.exe&quot; --install-service" Execute="deferred" Impersonate="no" Return="ignore" />
-    <CustomAction Id="UninstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]tether.exe&quot; --uninstall-service" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="InstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; --install-service" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="UninstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; --uninstall-service" Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="UninstallService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
       <Custom Action="InstallService" After="InstallFiles" Condition="NOT REMOVE AND SERVICE = &quot;1&quot;" />
@@ -380,25 +380,25 @@ fn msi(version: &str, exe: &Path, out: &Path) -> Result {
     }
     let exe = exe.canonicalize().map_err(|e| format!("{}: {e}", exe.display()))?;
     let work = scratch("msi")?;
-    let source = work.join("tether.wxs");
+    let source = work.join("orbitdesk.wxs");
     write(&source, &wxs(version, &exe, &root().join("LICENSE")))?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let file = out.join(format!("tether-{version}-windows-x86_64.msi"));
+    let file = out.join(format!("orbitdesk-{version}-windows-x86_64.msi"));
     run(Command::new("wix").args(["build", "-arch", "x64", "-o"]).arg(&file).arg(&source))?;
     let _ = fs::remove_dir_all(&work);
     println!("{}", file.display());
     Ok(())
 }
 
-/// Builds crates/tether-setup twice: first on its own, which is the
+/// Builds crates/orbitdesk-setup twice: first on its own, which is the
 /// uninstaller copied into the install folder, then with the app and that
 /// uninstaller inside it, which is the installer.
 fn windows_installer(version: &str, exe: &Path, out: &Path) -> Result {
-    // TETHER_SETUP_TARGET (say x86_64-pc-windows-gnu) builds it from another system.
-    let cross = env::var("TETHER_SETUP_TARGET").ok().filter(|t| !t.is_empty());
+    // ORBITDESK_SETUP_TARGET (say x86_64-pc-windows-gnu) builds it from another system.
+    let cross = env::var("ORBITDESK_SETUP_TARGET").ok().filter(|t| !t.is_empty());
     let build = |envs: &[(&str, &Path)]| -> Result {
         let mut c = cargo();
-        c.args(["build", "--release", "-p", "tether-setup"]);
+        c.args(["build", "--release", "-p", "orbitdesk-setup"]);
         if let Some(t) = &cross {
             c.args(["--target", t]);
         }
@@ -408,18 +408,18 @@ fn windows_installer(version: &str, exe: &Path, out: &Path) -> Result {
         run(locked(&mut c))
     };
     let built = match &cross {
-        Some(t) => target_dir().join(t).join("release/tether-setup.exe"),
-        None => target_dir().join("release/tether-setup.exe"),
+        Some(t) => target_dir().join(t).join("release/orbitdesk-setup.exe"),
+        None => target_dir().join("release/orbitdesk-setup.exe"),
     };
-    let work = target_dir().join("tether-setup");
+    let work = target_dir().join("orbitdesk-setup");
     fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let uninstaller = work.join("uninstall.exe");
     build(&[])?;
     fs::copy(&built, &uninstaller).map_err(|e| format!("{}: {e}", built.display()))?;
     let exe = exe.canonicalize().map_err(|e| format!("{}: {e}", exe.display()))?;
-    build(&[("TETHER_SETUP_APP", &exe), ("TETHER_SETUP_UNINSTALLER", &uninstaller)])?;
+    build(&[("ORBITDESK_SETUP_APP", &exe), ("ORBITDESK_SETUP_UNINSTALLER", &uninstaller)])?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let file = out.join(format!("tether-{version}-windows-x86_64-setup.exe"));
+    let file = out.join(format!("orbitdesk-{version}-windows-x86_64-setup.exe"));
     fs::copy(&built, &file).map_err(|e| e.to_string())?;
     println!("{}", file.display());
     Ok(())
@@ -429,7 +429,7 @@ fn windows_installer(version: &str, exe: &Path, out: &Path) -> Result {
 mod tests {
     #[test]
     fn msi_source() {
-        let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\tether.exe"), std::path::Path::new("LICENSE"));
+        let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\orbitdesk.exe"), std::path::Path::new("LICENSE"));
         assert!(w.contains(r#"Version="1.2.3""#) && w.contains("a&amp;b"));
     }
 

@@ -53,7 +53,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test -p tether-web --locked
+      - run: cargo test -p orbitdesk-web --locked
       - run: cargo xtask web "$PWD/target/web"
         env:
           CARGO_LOCKED: --locked
