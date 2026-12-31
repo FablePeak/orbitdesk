@@ -94,6 +94,7 @@ jobs:
           app=orbitdesk-$VERSION-linux-x86_64
           mkdir -p $app
           cp target/release/orbitdesk packaging/linux/orbitdesk.desktop LICENSE README.md $app/
+          cp crates/orbitdesk/assets/fonts/bevietnampro/OFL.txt $app/BeVietnamPro-OFL.txt
           tar czf dist/$app.tar.gz $app
           srv=orbitdeskd-$VERSION-linux-x86_64
           mkdir -p $srv
@@ -147,6 +148,7 @@ jobs:
           mkdir -p $app/MacOS $app/Resources
           cp target/${{ matrix.target }}/release/orbitdesk $app/MacOS/orbitdesk
           sed "s/APP_VERSION/$VERSION/g" packaging/macos/Info.plist > $app/Info.plist
+          cp crates/orbitdesk/assets/fonts/bevietnampro/OFL.txt $app/Resources/BeVietnamPro-OFL.txt
           cd dist
           ditto -c -k --keepParent Orbitdesk.app orbitdesk-$VERSION-macos-${{ matrix.arch }}.zip
           # The disk image: Orbitdesk.app beside a link to Applications, to drag across.
@@ -211,6 +213,7 @@ jobs:
           $zip = "orbitdesk-$env:VERSION-windows-x86_64"
           New-Item -ItemType Directory -Force $zip | Out-Null
           Copy-Item target\release\orbitdesk.exe, LICENSE, README.md $zip
+          Copy-Item crates\orbitdesk\assets\fonts\bevietnampro\OFL.txt $zip\BeVietnamPro-OFL.txt
           Compress-Archive -Path $zip -DestinationPath "dist\$zip.zip"
       - uses: actions/upload-artifact@v4
         with:

@@ -44,6 +44,8 @@ pub const IS_INSTALLER: bool = cfg!(payload);
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg_attr(not(windows), allow(dead_code))]
 const LICENSE: &str = include_str!("../../../LICENSE");
+/// Of the font inside the app, installed beside it.
+const FONT_LICENSE: &str = include_str!("../../orbitdesk/assets/fonts/bevietnampro/OFL.txt");
 
 /// The app's name, and its settings file for a custom client: from a
 /// `orbitdesk.cfg` next to this program (the installer's, or the installed

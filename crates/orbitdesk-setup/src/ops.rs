@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::RegKey;
 
-use crate::{brand, inflate, Install, APP, LICENSE, UNINSTALLER, VERSION};
+use crate::{brand, inflate, Install, APP, FONT_LICENSE, LICENSE, UNINSTALLER, VERSION};
 
 fn uninstall_key() -> String {
     format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{}", brand().key())
@@ -201,6 +201,7 @@ pub fn install(i: &Install) -> Result<(), String> {
     put(&app, &inflate(APP)?)?;
     put(&dir.join("uninstall.exe"), &inflate(UNINSTALLER)?)?;
     put(&dir.join("LICENSE.txt"), LICENSE.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes())?;
+    put(&dir.join("BeVietnamPro-OFL.txt"), FONT_LICENSE.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes())?;
     // A custom client's settings, signed by its server, go beside the app,
     // which reads them on start.
     if let Some(cfg) = &brand().cfg {
@@ -240,7 +241,7 @@ fn uninstall(dir: &Path, all_users: bool) -> Result<(), String> {
     }
     close_orbitdesk();
     std::thread::sleep(Duration::from_millis(300));
-    for file in ["orbitdesk.exe", "LICENSE.txt", "orbitdesk.cfg"] {
+    for file in ["orbitdesk.exe", "LICENSE.txt", "BeVietnamPro-OFL.txt", "orbitdesk.cfg"] {
         let p = dir.join(file);
         if p.exists() {
             fs::remove_file(&p).map_err(|e| format!("can't remove {}: {e}", p.display()))?;

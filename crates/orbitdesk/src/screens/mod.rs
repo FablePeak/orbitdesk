@@ -63,6 +63,16 @@ impl PartialEq for Handle {
 /// root component is told which engine by its place here.
 static ENGINES: Mutex<Vec<CoreRef>> = Mutex::new(Vec::new());
 
+/// The interface's face, Be Vietnam Pro, in the four weights the screens ask
+/// for. Its licence (SIL Open Font License) lies beside the files, and every
+/// package carries it.
+const FACES: [&[u8]; 4] = [
+    include_bytes!("../../assets/fonts/bevietnampro/BeVietnamPro-Regular.ttf"),
+    include_bytes!("../../assets/fonts/bevietnampro/BeVietnamPro-Medium.ttf"),
+    include_bytes!("../../assets/fonts/bevietnampro/BeVietnamPro-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/bevietnampro/BeVietnamPro-Bold.ttf"),
+];
+
 /// The app's root, over the running engine.
 pub fn root(core: CoreRef) -> platform::Root {
     let provision = core.cfg().provision;
@@ -73,9 +83,12 @@ pub fn root(core: CoreRef) -> platform::Root {
         engines.push(core);
         engines.len() as u32 - 1
     };
-    let root = platform::Root::new::<App>(move || AppProps { engine: engine.into() })
+    let mut root = platform::Root::new::<App>(move || AppProps { engine: engine.into() })
         .app_id(APP_ID)
         .translations(Translations::from_json(TRANSLATIONS).expect("the build checked the locale files"));
+    for face in FACES {
+        root = root.font(face);
+    }
     ui::theme::install(root, accent.as_deref())
 }
 

@@ -188,6 +188,10 @@ fn mkdirs(base: &Path, dirs: &[&str]) -> Result {
     Ok(())
 }
 
+/// The licence of the interface's font, which is inside the app: it goes where
+/// the app goes.
+const FONT_LICENSE: &str = "crates/orbitdesk/assets/fonts/bevietnampro/OFL.txt";
+
 /// The app's files under `usr/` in `dir`, as Linux packages install them.
 fn linux_tree(bin: &Path, dir: &Path) -> Result {
     let root = root();
@@ -195,6 +199,7 @@ fn linux_tree(bin: &Path, dir: &Path) -> Result {
     install(bin, &dir.join("usr/bin/orbitdesk"), 0o755)?;
     install(&root.join("packaging/linux/orbitdesk.desktop"), &dir.join("usr/share/applications/orbitdesk.desktop"), 0o644)?;
     install(&root.join("LICENSE"), &dir.join("usr/share/doc/orbitdesk/copyright"), 0o644)?;
+    install(&root.join(FONT_LICENSE), &dir.join("usr/share/doc/orbitdesk/BeVietnamPro-OFL.txt"), 0o644)?;
     write(&dir.join("usr/share/icons/hicolor/scalable/apps/orbitdesk.svg"), ICON_SVG)
 }
 
@@ -276,6 +281,7 @@ cp -a {tree}/usr %{{buildroot}}/
 /usr/share/applications/orbitdesk.desktop
 /usr/share/icons/hicolor/scalable/apps/orbitdesk.svg
 %license /usr/share/doc/orbitdesk/copyright
+%license /usr/share/doc/orbitdesk/BeVietnamPro-OFL.txt
 ",
             tree = tree.display()
         ),
@@ -329,7 +335,7 @@ fn xml(text: &str) -> String {
 
 /// The MSI's WiX source. Its UpgradeCode never changes, so a newer MSI
 /// replaces an older one.
-fn wxs(version: &str, exe: &Path, license: &Path) -> String {
+fn wxs(version: &str, exe: &Path, license: &Path, font_license: &Path) -> String {
     format!(
         r#"<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Orbitdesk" Manufacturer="Orbitdesk" Version="{version}" UpgradeCode="57264bcb-b310-40c1-91e2-737b51cc7fd5" Scope="perMachine" Compressed="yes">
@@ -343,6 +349,7 @@ fn wxs(version: &str, exe: &Path, license: &Path) -> String {
         <Component Id="App">
           <File Id="OrbitdeskExe" Source="{exe}" KeyPath="yes" />
           <File Id="License" Name="LICENSE.txt" Source="{license}" />
+          <File Id="FontLicense" Name="BeVietnamPro-OFL.txt" Source="{font_license}" />
         </Component>
       </Directory>
     </StandardDirectory>
@@ -375,6 +382,7 @@ fn wxs(version: &str, exe: &Path, license: &Path) -> String {
         version = xml(version),
         exe = xml(&exe.display().to_string()),
         license = xml(&license.display().to_string()),
+        font_license = xml(&font_license.display().to_string()),
     )
 }
 
@@ -385,7 +393,7 @@ fn msi(version: &str, exe: &Path, out: &Path) -> Result {
     let exe = exe.canonicalize().map_err(|e| format!("{}: {e}", exe.display()))?;
     let work = scratch("msi")?;
     let source = work.join("orbitdesk.wxs");
-    write(&source, &wxs(version, &exe, &root().join("LICENSE")))?;
+    write(&source, &wxs(version, &exe, &root().join("LICENSE"), &root().join(FONT_LICENSE)))?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let file = out.join(format!("orbitdesk-{version}-windows-x86_64.msi"));
     run(Command::new("wix").args(["build", "-arch", "x64", "-o"]).arg(&file).arg(&source))?;
@@ -500,8 +508,9 @@ mod tests {
 
     #[test]
     fn msi_source() {
-        let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\orbitdesk.exe"), std::path::Path::new("LICENSE"));
-        assert!(w.contains(r#"Version="1.2.3""#) && w.contains("a&amp;b"));
+        let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\orbitdesk.exe"), std::path::Path::new("LICENSE"), std::path::Path::new(super::FONT_LICENSE));
+        assert!(w.contains(r#"Version="1.2.3""#) && w.contains("a&amp;b") && w.contains("BeVietnamPro-OFL.txt"));
+        assert!(super::root().join(super::FONT_LICENSE).is_file());
     }
 
     #[test]
