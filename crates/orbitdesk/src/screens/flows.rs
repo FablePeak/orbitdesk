@@ -808,6 +808,27 @@ fn a_request_says_what_saying_yes_would_give_away() {
     }
 }
 
+/// Maximised, the request window is painted to its edges, so its stage is at
+/// least as large as the largest screen.
+#[test]
+fn the_request_window_is_painted_however_large_it_is_made() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    let (answer, _answered) = tokio::sync::oneshot::channel();
+    engine.state.lock().unwrap().asks.push(Ask {
+        session: "asks".into(),
+        who: "Second (987 654 321)".into(),
+        user: None,
+        kind: SessionKind::Control,
+        answer: Arc::new(Mutex::new(Some(answer))),
+    });
+    engine.changed();
+    app.wait_for("accept").unwrap();
+    app.settle();
+    let stage = app.screen().layout("connection-stage").unwrap().expect("no stage").bounds;
+    assert!(f32::from(stage.size.width) >= 7680.0 && f32::from(stage.size.height) >= 4320.0, "{stage:?}");
+}
+
 /// A request opens its window without taking the keyboard from anyone.
 #[test]
 fn a_request_takes_the_keyboard_from_nobody() {

@@ -21,6 +21,8 @@ const EDGE: f32 = 16.0;
 const TITLE: f32 = 32.0;
 /// Long enough for a window just opened to have its size.
 const SETTLED: Duration = Duration::from_millis(100);
+/// Wider and taller than any screen (an 8K one is 7680 across).
+const PAST_ANY_SCREEN: f32 = 8192.0;
 
 /// The window while there is anyone to answer or to watch; nothing otherwise.
 pub fn connection_window(store: Store) -> impl IntoElement {
@@ -69,14 +71,14 @@ fn opened(store: Store) -> impl IntoElement {
                 .font_family("Be Vietnam Pro")
                 // The view is as tall as what is in it, which is what the
                 // window fits. Maximised, or dragged taller, the stage still
-                // goes to the window's edges.
+                // goes to the window's edges: it reaches past any screen, as
+                // `element::window()` is the main window's size, not this one's.
                 .child(
                     view()
                         .absolute()
                         .top(px(0.0))
                         .left(px(0.0))
-                        .w(move || nsh_core::element::window().width)
-                        .h(move || nsh_core::element::window().height)
+                        .size(px(PAST_ANY_SCREEN))
                         .bg(ui::theme::stage)
                         .test_id("connection-stage"),
                 )
