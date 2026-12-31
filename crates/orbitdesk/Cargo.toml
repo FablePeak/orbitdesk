@@ -129,3 +129,6 @@ nsh-testing = { version = "0.12.0", default-features = false }
 # Tests check the built-in SVGs against the font.
 gpui-material-symbols = { version = "0.6", default-features = false, features = ["gpui-kit", "rounded"] }
 ed25519-dalek = { version = "3", default-features = false }
+# The tests answer the app as a server would, over a real socket.
+futures-util.workspace = true
+tokio-tungstenite.workspace = true

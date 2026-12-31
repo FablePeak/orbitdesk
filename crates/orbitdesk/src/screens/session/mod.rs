@@ -750,42 +750,14 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::LazyLock;
-    use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
-    use nsh_core::platform::Os;
-    use nsh_engine::{EngineConfig, Root};
+    use nsh_engine::Root;
     use nsh_testing::Headless;
 
     use super::*;
-    use crate::core::{Core, CoreRef};
+    use crate::screens::testing::{NOWHERE, core, desktop, start};
     use crate::ui;
-
-    static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap()
-    });
-
-    /// An engine whose server is nowhere and which saves nothing.
-    fn core(new_window: bool) -> CoreRef {
-        let mut cfg: crate::config::Config = serde_json::from_value(serde_json::json!({
-            "server": "ws://127.0.0.1:9", "uuid": "u", "secret": "s",
-            "keypair": orbitdesk_proto::crypto::KeyPair::generate(), "salt": [1, 2]
-        }))
-        .unwrap();
-        cfg.new_window = new_window;
-        cfg.language = "en".into();
-        let core = Core::start_as(cfg, RUNTIME.handle().clone(), false);
-        // As the command line has it: the app asks GitHub for nothing.
-        core.ui.store(false, Ordering::Relaxed);
-        core
-    }
-
-    /// The app on a desktop, where it has windows.
-    fn desktop(root: nsh_engine::Root) -> Headless {
-        let mut config = EngineConfig::new(root);
-        config.environment.os = Os::Windows;
-        Headless::start(config).unwrap()
-    }
 
     /// Opens a session from Home, as a user does.
     fn connect(app: &mut Headless) {
@@ -793,15 +765,9 @@ mod tests {
         app.press("connect").unwrap();
     }
 
-    fn start(new_window: bool) -> Headless {
-        let mut app = desktop(crate::screens::root(core(new_window)));
-        app.wait_for("remote-id").unwrap();
-        app
-    }
-
     #[test]
     fn a_session_stays_in_the_main_window() {
-        let mut app = start(false);
+        let mut app = start(core(NOWHERE, |_| {}));
         connect(&mut app);
         app.wait_for("text:123 456 789").unwrap();
         assert_eq!(app.window_ids().unwrap(), ["main"]);
@@ -809,7 +775,7 @@ mod tests {
 
     #[test]
     fn a_session_gets_its_own_window_when_asked_for() {
-        let mut app = start(true);
+        let mut app = start(core(NOWHERE, |c| c.new_window = true));
         connect(&mut app);
         app.settle();
         assert_eq!(app.window_ids().unwrap(), ["main", "session-1"]);
@@ -825,7 +791,7 @@ mod tests {
     #[component]
     fn Apart() -> impl IntoElement {
         let toasts = ui::Toasts::new();
-        let store = Store::new(core(false), toasts);
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
         provide_context(store);
         provide_context(toasts);
         open(store, "111111111".into(), String::new(), SessionKind::Control);
@@ -856,4 +822,127 @@ mod tests {
         // The other one is where it was.
         app.wait_for("text:222 222 222").unwrap();
     }
+
+    /// Long enough for a popup or a dialog to have gone.
+    const GONE: Duration = Duration::from_secs(5);
+
+    /// Two sessions made to look connected, for what only shows then, and a
+    /// button for each thing a session can ask.
+    #[component]
+    fn Connected() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        for id in ["111111111", "222222222"] {
+            open(store, id.into(), String::new(), SessionKind::Control);
+        }
+        for session in store.sessions.list.get_untracked() {
+            // No engine behind them: nothing more is heard from there.
+            session.live.with(|l| l.handle = None);
+            session.state.update(|s| {
+                s.connected = true;
+                s.perms = orbitdesk_proto::msg::Permissions::ALL;
+                s.size = (1280, 800);
+            });
+        }
+        // The one in front.
+        let second = store.sessions.list.get_untracked()[1];
+        let asks = move |words: &'static str, set: fn(&mut State)| {
+            ui::button(ui::Look::Soft, move || words, move || second.state.update(set))
+        };
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(move || {
+                view()
+                    .flex_1()
+                    .child(
+                        view()
+                            .flex_row()
+                            .child(asks("ask-password", |s| {
+                                s.ask = Some(model::Ask { kind: AskKind::Password { waiting: false }, error: None })
+                            }))
+                            .child(asks("ask-quality", |s| s.dialog = Some(Dialog::Quality(50, 30))))
+                            .child(asks("ask-restart", |s| s.dialog = Some(Dialog::Restart)))
+                            .child(asks("ask-note", |s| s.dialog = Some(Dialog::Note { then_close: true }))),
+                    )
+                    .child(sessions())
+            });
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    fn two_connected() -> Headless {
+        let mut app = desktop(Root::of::<Connected>());
+        app.wait_for("text:ask-note").unwrap();
+        app
+    }
+
+    #[test]
+    fn a_session_moves_out_from_its_menu() {
+        let mut app = two_connected();
+        app.press("label:en-US.toolbar.picture").unwrap();
+        app.press("role:menu >> text:en-US.toolbar.newWindow").unwrap();
+        app.settle();
+        assert_eq!(app.window_ids().unwrap(), ["main", "session-2"]);
+    }
+
+    #[test]
+    fn what_a_session_asks_is_answered_or_put_away() {
+        let mut app = two_connected();
+        // The quality picker steps, and Escape puts it away.
+        app.press("text:ask-quality").unwrap();
+        app.wait_for("text:50%").unwrap();
+        app.press("label:+ en-US.dialog.quality.image").unwrap();
+        app.wait_for("text:55%").unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("text:55%", GONE).unwrap();
+        // Restarting the other computer can be called off.
+        app.press("text:ask-restart").unwrap();
+        app.press("text:en-US.common.cancel").unwrap();
+        app.wait_for_gone("text:en-US.common.cancel", GONE).unwrap();
+        // A password is typed and sent.
+        app.press("text:ask-password").unwrap();
+        app.type_text("secret", "not-a-real-one").unwrap();
+        app.press_key("Enter").unwrap();
+        app.wait_for_gone("secret", GONE).unwrap();
+        // The note closes the session once it is skipped.
+        app.press("text:ask-note").unwrap();
+        app.wait_for("note").unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("text:222 222 222", GONE).unwrap();
+        app.wait_for("text:111 111 111").unwrap();
+    }
+
+
+    /// A file transfer made to look connected, and a button that asks to delete.
+    #[component]
+    fn Deleting() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        open(store, "111111111".into(), String::new(), SessionKind::FileTransfer);
+        let session = store.sessions.list.get_untracked()[0];
+        session.live.with(|l| l.handle = None);
+        session.state.update(|s| s.connected = true);
+        nsh_core::element::desktop::window().id("main").content(move || {
+            view()
+                .flex_1()
+                .child(ui::button(ui::Look::Soft, || "ask-delete", move || {
+                    session.files.update(|f| f.local.confirm = true)
+                }))
+                .child(file_sessions())
+        })
+    }
+
+    #[test]
+    fn deleting_a_file_is_asked_first_and_can_be_called_off() {
+        let mut app = desktop(Root::of::<Deleting>());
+        app.wait_for("text:ask-delete").unwrap();
+        app.press("text:ask-delete").unwrap();
+        app.wait_for("text:en-US.files.confirmDelete").unwrap();
+        app.press("text:en-US.common.cancel").unwrap();
+        app.wait_for_gone("text:en-US.files.confirmDelete", GONE).unwrap();
+    }
+
 }

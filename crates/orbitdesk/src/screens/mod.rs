@@ -19,6 +19,11 @@ mod store;
 mod tray;
 mod updates;
 
+#[cfg(test)]
+mod flows;
+#[cfg(test)]
+mod testing;
+
 use std::sync::{Arc, Mutex};
 
 use nsh_core::desktop::WindowAttributes;

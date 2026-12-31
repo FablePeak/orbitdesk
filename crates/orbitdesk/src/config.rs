@@ -544,6 +544,10 @@ pub fn dir() -> PathBuf {
     if let Ok(d) = std::env::var("ORBITDESK_CONFIG_DIR") {
         return PathBuf::from(d);
     }
+    // A test never touches the settings of the person who runs it.
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("orbitdesk-test-{}", std::process::id()));
+    #[cfg(not(test))]
     dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("orbitdesk")
 }
 

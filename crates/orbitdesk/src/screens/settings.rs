@@ -1412,7 +1412,7 @@ fn account(page: Page) -> View {
     let store = page.store;
     let cfg = store.cfg;
     let online = move || store.link.get() == crate::core::Link::Online;
-    let (id_dialog, change) = change_id(page);
+    let (id_dialog, change) = change_id(page.store, page.jobs, page.toasts);
     view()
         .gap_6()
         .child(
@@ -1471,8 +1471,7 @@ fn account(page: Page) -> View {
 }
 
 /// The dialog that changes the ID, and what opens it.
-fn change_id(page: Page) -> (impl IntoElement, impl Fn() + Copy + 'static) {
-    let store = page.store;
+pub(super) fn change_id(store: Store, jobs: Jobs, toasts: ui::Toasts) -> (impl IntoElement, impl Fn() + Copy + 'static) {
     let open = signal(false);
     let new = signal(String::new());
     let busy = signal(false);
@@ -1496,13 +1495,13 @@ fn change_id(page: Page) -> (impl IntoElement, impl Fn() + Copy + 'static) {
         error.set(SharedString::default());
         let core = store.core();
         let engine = core.clone();
-        page.jobs.run(&core, async move { engine.change_id(&typed).await }, move |r| {
+        jobs.run(&core, async move { engine.change_id(&typed).await }, move |r| {
             busy.set(false);
             match r {
                 Some(Ok(id)) => {
                     open.set(false);
                     store.refresh();
-                    page.toasts.say(t!("id.changed", id = orbitdesk_proto::id::pretty(&id)));
+                    toasts.say(t!("id.changed", id = orbitdesk_proto::id::pretty(&id)));
                 }
                 Some(Err(e)) => error.set(format!("{e:#}").into()),
                 None => error.set(t!("signin.failed").into()),

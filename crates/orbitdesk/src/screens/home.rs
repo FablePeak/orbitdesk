@@ -8,6 +8,7 @@ use orbitdesk_proto::msg::{RemoteAction, SessionKind};
 
 use super::browse;
 use super::browse_view;
+use super::job::Jobs;
 use super::peers::{Computer, Tab, from_book, known, matching, tag_match};
 use super::scene::{self, Body};
 use super::store::{Place, Store, store};
@@ -59,6 +60,7 @@ pub fn home() -> View {
     let drawable = scene::available();
     let can_orbit = computed(move || drawable && store.cfg.get().scene != SceneMode::Off);
     let orbit = computed(move || can_orbit.get() && store.orbit.get());
+    let (id_dialog, change) = super::settings::change_id(store, Jobs::new(), toasts());
     view()
         .flex_1()
         .relative()
@@ -67,10 +69,11 @@ pub fn home() -> View {
         // First, so the panels lie over it. In a narrow window it has its own
         // room under them instead.
         .child(when(move || orbit.get() && !super::shell::narrow(), move || plate(state)))
-        .child(dock(state))
+        .child(dock(state, change))
         .child(computers(state, can_orbit, orbit))
         // Over everything, while there is a question.
         .child(browse_view::dialogs(store))
+        .child(id_dialog)
 }
 
 fn copy(toasts: Toasts, words: SharedString, said: &'static str) {
@@ -111,7 +114,7 @@ fn other_kinds(store: Store) -> Vec<(Icon, &'static str, SessionKind)> {
     .collect()
 }
 
-fn dock(state: State) -> impl IntoElement {
+fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
     scroll()
         .flex_none()
         .style_when(|| !super::shell::narrow(), |s| s.w(dock_width()))
@@ -121,7 +124,7 @@ fn dock(state: State) -> impl IntoElement {
                 .pr_2()
                 .gap_3()
                 .child(control_panel(state))
-                .child(desk_panel())
+                .child(desk_panel(change))
                 .child(status_line()),
         )
 }
@@ -171,7 +174,7 @@ fn labelled_value(label: &'static str) -> Text {
     ui::note(move || t!(label))
 }
 
-fn desk_panel() -> impl IntoElement {
+fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
     let store = store();
     let toasts = toasts();
     let pretty = move || {
@@ -192,7 +195,7 @@ fn desk_panel() -> impl IntoElement {
             let cfg = store.cfg.get_untracked();
             let mut list = Vec::new();
             if !cfg.flag("disable-change-id") {
-                list.push(Entry::new(Icon::Pencil, t!("home.changeId"), move || store.place.set(Place::Settings)));
+                list.push(Entry::new(Icon::Pencil, t!("home.changeId"), change));
             }
             if !cfg.settings_hidden() {
                 list.push(Entry::new(Icon::Gear, t!("home.settings"), move || store.place.set(Place::Settings)));

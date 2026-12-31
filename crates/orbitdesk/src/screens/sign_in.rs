@@ -494,6 +494,7 @@ fn code_face(flow: Flow, app: bool) -> View {
                 .placeholder(t!("signin.verificationCode"))
                 .auto_focus(true)
                 .on_submit(move |_: &str| flow.by_email(false))
+                .test_id("app-code")
                 .into_element()
         } else {
             // After a request, a complaint or a press anywhere on the page.
