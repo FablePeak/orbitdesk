@@ -2,6 +2,7 @@
 //! shows and what the user does to it. The views are in `view`, `screen`,
 //! `toolbar` and `dialogs`.
 
+mod deck;
 mod dialogs;
 mod files;
 mod input;
@@ -146,6 +147,11 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     sessions.deck.set(false);
     store.place.set(Place::Sessions);
     session
+}
+
+/// Whether sessions of this kind show the other computer's screen.
+fn has_screen(kind: SessionKind) -> bool {
+    matches!(kind, SessionKind::Control | SessionKind::View | SessionKind::Camera)
 }
 
 impl Session {

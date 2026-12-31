@@ -7,7 +7,7 @@ use nsh_base::{tab, tabs, theme};
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Call, Session, dialogs, files, screen, term, toolbar, tunnels};
+use super::{Call, Session, deck, dialogs, files, has_screen, screen, term, toolbar, tunnels};
 use crate::screens::store::{Place, Store, store};
 use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
 
@@ -39,6 +39,8 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
         let id = all.front.get();
         listed.with(|l| l.iter().find(|s| s.id == id).or(l.last()).copied())
     });
+    // The deck takes more than one.
+    let decked = computed(move || all.deck.get() && listed.with(|l| l.len() > 1));
     // Stays with the window while the sessions come and go.
     let on_top = signal(false);
     view()
@@ -47,9 +49,15 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
         .min_h(px(0.0))
         .child(when(move || none.get(), move || empty(store, none_title, none_hint)))
         .child(when(move || !none.get(), move || strip(store, listed, front)))
-        .child(dynamic(move || match front.get() {
-            Some(session) => in_front(store, session, on_top).into_element(),
-            None => view().into_element(),
+        .child(dynamic(move || {
+            // Read on its own: the deck stays as the front one changes.
+            if decked.get() {
+                return deck::deck(store, listed, front).into_element();
+            }
+            match front.get() {
+                Some(session) => in_front(store, session, on_top).into_element(),
+                None => view().into_element(),
+            }
         }))
 }
 
@@ -69,7 +77,7 @@ fn empty(store: Store, title: &'static str, hint: &'static str) -> View {
     )
 }
 
-fn kind_icon(kind: SessionKind) -> Icon {
+pub fn kind_icon(kind: SessionKind) -> Icon {
     match kind {
         SessionKind::Control => Icon::Screens,
         SessionKind::View => Icon::Eye,
@@ -108,6 +116,20 @@ fn strip(store: Store, listed: Memo<Vec<Session>>, front: Memo<Option<Session>>)
         .px(px(12.0))
         .py(px(8.0))
         .child(scroll().horizontal().flex_1().min_w(px(0.0)).child(row))
+        .child(when(
+            move || listed.with(|l| l.len() > 1),
+            move || {
+                let all = store.sessions;
+                let button = ui::stage_toggle(
+                    Icon::Screens,
+                    || t!("session.all"),
+                    move || all.deck.get(),
+                    move || all.deck.update(|d| *d = !*d),
+                )
+                .test_id("all-sessions");
+                view().pl(px(8.0)).child(ui::tip(button, || t!("session.all").into()))
+            },
+        ))
 }
 
 fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> impl IntoElement {
@@ -148,11 +170,6 @@ fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> 
                 .w(px(30.0))
                 .h(px(30.0)),
         )
-}
-
-/// Whether sessions of this kind show the other computer's screen.
-fn has_screen(kind: SessionKind) -> bool {
-    matches!(kind, SessionKind::Control | SessionKind::View | SessionKind::Camera)
 }
 
 fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {

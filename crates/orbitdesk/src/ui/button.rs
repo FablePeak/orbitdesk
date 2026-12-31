@@ -88,6 +88,24 @@ pub fn icon_text_button(
         .child(text(label).min_w(px(0.0)).flex_shrink(1.0).truncate())
 }
 
+/// An icon button on the petrol stage that stays lit while `on`; `label` is
+/// what screen readers say.
+pub fn stage_toggle<S: Into<SharedString>>(
+    which: Icon,
+    label: impl Fn() -> S + 'static,
+    on: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    base(Look::Quiet, on_press)
+        .w(px(HEIGHT))
+        .accessibility_label(move || Some(label().into()))
+        .accessibility_state(move || AccessibilityState { selected: on(), ..Default::default() })
+        .bg(move || if on() { tokens::rail_selected() } else { tokens::rail() })
+        .text_color(move || if on() { tokens::stage_foreground() } else { tokens::stage_muted() })
+        .hover(|s| s.bg(tokens::rail_selected).text_color(tokens::stage_foreground))
+        .child(icon(which))
+}
+
 /// An icon button whose picture follows a state, such as play and pause; it
 /// keeps the focus as the picture changes.
 pub fn swap_button<S: Into<SharedString>>(

@@ -17,7 +17,7 @@ pub mod theme;
 mod tip;
 mod toast;
 
-pub use button::{HEIGHT, Look, button, icon_button, icon_text_button, swap_button};
+pub use button::{HEIGHT, Look, button, icon_button, icon_text_button, stage_toggle, swap_button};
 pub use dialog::dialog;
 pub use field::text_box;
 pub use icon::{Icon, icon};

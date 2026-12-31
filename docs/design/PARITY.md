@@ -111,6 +111,10 @@ forward that carries bytes both ways, the count of open connections, a port
 forwarded twice and removing. Remote Desktop was not tried: it would open a
 client onto this same computer. Everything else there is untried.
 
+The deck of sessions (`screens/session/deck.rs`), with a file transfer and a
+terminal or a view of the screen: choosing a card, the arrows, Enter and
+Escape. Its motion was not watched, only where the cards end up.
+
 Recordings, with a made-up recording: the list, the picture, play, pause, the
 end, seeking with the mouse and the keyboard, and the export. The progress of
 an export was not seen, the recording being too short; opening the folder was
