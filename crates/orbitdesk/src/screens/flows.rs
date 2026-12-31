@@ -1093,6 +1093,42 @@ fn the_app_s_terminal_reaches_the_shell() {
     prompts(&mut app, 2);
 }
 
+/// Reconnect tries the password of before; when the other computer has changed
+/// it, the box asks for it without calling anything wrong.
+#[test]
+fn reconnect_asks_plainly_when_the_old_password_no_longer_works() {
+    let host = host_apart();
+    let (address, _done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let mut app = start(core(NOWHERE, |_| {}));
+    app.type_text("remote-id", &address).unwrap();
+    app.press("label:More ways to connect >> nth=0").unwrap();
+    app.press("role:menu >> text:Terminal").unwrap();
+    app.wait_for("secret").unwrap();
+    app.type_text("secret", &password).unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for_gone("secret", GONE).unwrap();
+    app.wait_for("terminal").unwrap();
+    host.new_otp();
+    // The host lists the session a moment after it says it is in.
+    let end = Instant::now() + Duration::from_secs(10);
+    let there = loop {
+        let there = host.state.lock().unwrap().incoming.first().map(|i| i.cancel.clone());
+        if let Some(there) = there {
+            break there;
+        }
+        assert!(Instant::now() < end, "the session was never listed");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    there.notify_one();
+    app.wait_for("text:Reconnect").unwrap();
+    app.press("text:Reconnect").unwrap();
+    app.wait_for("secret").unwrap();
+    app.settle();
+    let texts = app.screen().texts().join("\n");
+    assert!(!texts.contains("Wrong password"), "{texts}");
+}
+
 /// What Home says under the ID is true of the passwords this computer takes.
 #[test]
 fn home_says_how_a_visitor_gets_in() {

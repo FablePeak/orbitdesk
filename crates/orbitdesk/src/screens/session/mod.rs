@@ -42,6 +42,9 @@ use crate::controller::{self, Event, FileCmd, TunnelCmd};
 struct Live {
     target: String,
     password: String,
+    /// The password is the one from before connecting again: nobody has typed
+    /// it for this try.
+    carried: bool,
     handle: Option<controller::Handle>,
     /// Rung by the engine after each event.
     ring: Arc<Notify>,
@@ -196,6 +199,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
         let live = Live {
             target,
             password,
+            carried: false,
             handle: None,
             ring,
             picture: Arc::default(),
@@ -292,6 +296,15 @@ impl Session {
         let setup = self.live.with(|l| l.setup);
         let mut effects = Vec::new();
         for event in events {
+            // A carried password that is refused is asked for plainly, not
+            // called wrong to someone who typed nothing, and isn't tried again.
+            let event = match event {
+                Event::NeedPassword { waiting, error } if self.live.with(|l| l.carried) => {
+                    self.live.with(|l| l.password.clear());
+                    Event::NeedPassword { waiting, error: error.filter(|e| e != "Wrong password") }
+                }
+                other => other,
+            };
             match event {
                 Event::Frame { size, patches, bytes, .. } => {
                     self.live.with(|l| {
@@ -486,7 +499,10 @@ impl Session {
         }
         self.hang_up();
         let was = self.state.get_untracked();
-        self.live.with(|l| l.setup = l.setup.again(&was));
+        self.live.with(|l| {
+            l.setup = l.setup.again(&was);
+            l.carried = true;
+        });
         self.state.update(|s| {
             s.retry_at = None;
             s.closed = None;
@@ -505,7 +521,10 @@ impl Session {
         });
         let cfg = store.core().cfg();
         let old = self.state.get_untracked();
-        self.live.with(|l| l.setup = l.setup.again(&old));
+        self.live.with(|l| {
+            l.setup = l.setup.again(&old);
+            l.carried = true;
+        });
         self.state.set(State::new(old.kind, cfg.quality, cfg.codec, old.opts));
         self.connect(store);
     }
@@ -557,6 +576,7 @@ impl Session {
         self.live.with(|l| {
             if matches!(ask.kind, AskKind::Password { .. }) {
                 l.password = secret;
+                l.carried = false;
             }
             if let Some(handle) = &l.handle {
                 let _ = handle.password.send((secret_line, remember && ask.kind != AskKind::Linux));
