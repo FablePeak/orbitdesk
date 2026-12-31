@@ -1026,3 +1026,42 @@ fn the_app_s_terminal_reaches_the_shell() {
     app.press_key("Enter").unwrap();
     prompts(&mut app, 2);
 }
+
+/// What Home says under the ID is true of the passwords this computer takes.
+#[test]
+fn home_says_how_a_visitor_gets_in() {
+    let permanent = |c: &mut Config| c.set_permanent(Some("a permanent one"));
+    let says = |set: &dyn Fn(&mut Config), words: &str| {
+        let app = &mut start(core(NOWHERE, set));
+        app.wait_for(&format!("text:{words}")).unwrap();
+    };
+    says(&|_| {}, "Your desktop can be accessed with this ID and password.");
+    says(&|c| c.accept = Accept::Click, "Each connection to this ID has to be accepted here.");
+    says(
+        &|c| {
+            c.verify = Verify::Permanent;
+            permanent(c);
+        },
+        "Your desktop can be accessed with this ID and your permanent password.",
+    );
+    says(&|c| c.verify = Verify::Permanent, "Each connection to this ID has to be accepted here.");
+    says(
+        &|c| {
+            c.managed.otp_length = Some(0);
+            c.accept = Accept::Password;
+        },
+        "Nobody can connect right now, as no password is accepted.",
+    );
+}
+
+#[test]
+fn one_time_passwords_an_organization_turned_off_cannot_be_made() {
+    let engine = core(NOWHERE, |c| c.managed.otp_length = Some(0));
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.wait_for("text:Your organization turned one-time passwords off for this computer.").unwrap();
+    for control in ["make-otp", "label:Numbers only"] {
+        assert!(!app.screen().enabled(control).unwrap(), "{control}");
+    }
+}

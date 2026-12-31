@@ -795,6 +795,11 @@ fn permanent_password(page: Page) -> impl IntoElement {
     }))
 }
 
+/// Settings are locked, or there is no one-time password to set anything about.
+fn no_one_time(c: &Config) -> bool {
+    c.locked() || c.managed.otp_length == Some(0)
+}
+
 fn one_time(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
     let lengths: Vec<(usize, fn() -> SharedString)> = vec![
@@ -829,17 +834,21 @@ fn one_time(page: Page) -> impl IntoElement {
                         page,
                         || t!("settings.security.numbersOnly").into(),
                         |c| c.otp_digits,
-                        Config::locked,
+                        no_one_time,
                         |c, on| c.otp_digits = on,
                     ))
-                    .child(actions().child(ui::button(Look::Soft, || t!("settings.security.makeOtpNow"), move || {
-                        if !page.store.may_change() {
-                            return;
-                        }
-                        page.store.core().new_otp();
-                        page.store.refresh();
-                        page.toasts.say(t!("settings.security.otpMade"));
-                    })))
+                    .child(actions().child(
+                        ui::button(Look::Soft, || t!("settings.security.makeOtpNow"), move || {
+                            if no_one_time(&cfg.get_untracked()) || !page.store.may_change() {
+                                return;
+                            }
+                            page.store.core().new_otp();
+                            page.store.refresh();
+                            page.toasts.say(t!("settings.security.otpMade"));
+                        })
+                        .disabled(move || no_one_time(&cfg.get()))
+                        .test_id("make-otp"),
+                    ))
             },
         ))
         .child(when(

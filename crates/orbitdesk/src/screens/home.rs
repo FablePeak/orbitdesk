@@ -188,6 +188,21 @@ fn labelled_value(label: &'static str) -> Text {
     ui::note(move || t!(label))
 }
 
+/// A name with its buttons beside it. The buttons reach a little past the line
+/// into the empty room above and below, so that the two whole lines the values
+/// now have don't push the status line out of a small window, and into the
+/// panel's margin, which leaves a long name its one line. A name that is longer
+/// still takes two, and keeps clear of what is above and under it.
+fn head(name: &'static str, buttons: impl IntoElement) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .min_h(px(32.0))
+        .mr(px(-8.0))
+        .child(labelled_value(name).flex_1().py(px(4.0)))
+        .child(view().flex_row().my(px(-6.0)).child(buttons))
+}
+
 fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
     let store = store();
     let toasts = toasts();
@@ -205,10 +220,6 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
             .tabular_nums()
             .style_when(long, |s| s.text_size(px(22.0)))
     };
-    // A name with its buttons beside it. The buttons reach a little past the
-    // line into the empty room above and below, so that the two whole lines
-    // the values now have don't push the status line out of a small window.
-    let head = |name: &'static str| view().flex_row().items_center().my(px(-6.0)).child(labelled_value(name).flex_1());
     // The one-time password a visitor can type: nothing when none is accepted.
     let otp = move || {
         let cfg = store.cfg.get();
@@ -241,32 +252,37 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
         .child(ui::subtitle(|| t!("home.yourDesktop")))
         .child(
             view()
-                .child(
-                    head("home.id")
+                .child(head(
+                    "home.id",
+                    view()
+                        .flex_row()
                         .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyId"), move || {
                             copy(toasts, store.id.get_untracked(), "home.idCopied")
                         }))
                         .child(menu),
-                )
+                ))
                 .child(big(Box::new(pretty), Box::new(move || store.id.get().chars().count() > 12)).test_id("my-id")),
         )
         .child(
             view()
-                .child(head("home.otp").child(when(
-                    move || !otp().is_empty(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .child(ui::icon_button(Look::Quiet, Icon::Spin, || t!("settings.security.makeOtpNow"), move || {
-                                store.core().new_otp();
-                                store.refresh();
-                                toasts.say(t!("settings.security.otpMade"));
-                            }))
-                            .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyPassword"), move || {
-                                copy(toasts, store.otp.get_untracked(), "home.otpCopied")
-                            }))
-                    },
-                )))
+                .child(head(
+                    "home.otp",
+                    when(
+                        move || !otp().is_empty(),
+                        move || {
+                            view()
+                                .flex_row()
+                                .child(ui::icon_button(Look::Quiet, Icon::Spin, || t!("settings.security.makeOtpNow"), move || {
+                                    store.core().new_otp();
+                                    store.refresh();
+                                    toasts.say(t!("settings.security.otpMade"));
+                                }))
+                                .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyPassword"), move || {
+                                    copy(toasts, store.otp.get_untracked(), "home.otpCopied")
+                                }))
+                        },
+                    ),
+                ))
                 .child(
                     big(
                         Box::new(move || {
@@ -278,7 +294,21 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
                     .test_id("otp"),
                 ),
         )
-        .child(ui::note(|| t!("home.yourDesktopHint")))
+        // What a visitor needs, which is not the same when no one-time password
+        // is accepted; the rule is the host's own.
+        .child(ui::note(move || {
+            let cfg = store.cfg.get();
+            let typed = cfg.accept_mode() != Accept::Click;
+            if typed && cfg.verify.one_time() && cfg.otp_length() > 0 {
+                t!("home.yourDesktopHint")
+            } else if typed && (cfg.verify.permanent() || cfg.permanent_managed) && cfg.permanent.is_some() {
+                t!("home.hintPermanent")
+            } else if cfg.accept_mode() != Accept::Password {
+                t!("home.hintClick")
+            } else {
+                t!("home.hintNobody")
+            }
+        }))
         .child(when(
             move || store.cfg.get().permanent.is_some(),
             move || {

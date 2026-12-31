@@ -75,6 +75,10 @@ pub fn pick(
         .item_class("rounded-[10px] focus:bg-accent selected:font-semibold")
         .render_item(move |item: &SelectEntry| {
             let (mine, now) = (item.value.clone(), current.clone());
+            let chosen = {
+                let (mine, now) = (mine.clone(), now.clone());
+                move || now() == mine
+            };
             view()
                 .cursor_pointer()
                 .flex_row()
@@ -82,7 +86,14 @@ pub fn pick(
                 .gap_3()
                 .h(px(ROW))
                 .px_3()
-                .child(text(item.title.clone()).flex_1().whitespace_nowrap())
+                // The weight is the words' own, so that the list is measured
+                // with the letters it draws: the chosen one's are wider.
+                .child(
+                    text(item.title.clone())
+                        .flex_1()
+                        .whitespace_nowrap()
+                        .style_when(chosen, |s| s.font_weight(FontWeight::SEMIBOLD)),
+                )
                 .child(icon(Icon::Tick).text_color(tokens::tick).opacity(move || if now() == mine { 1.0_f32 } else { 0.0 }))
         })
         .trigger(
