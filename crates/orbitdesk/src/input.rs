@@ -3,6 +3,7 @@
 
 use crate::capture::{Control, Geometry};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Keyboard, Mouse, Settings};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use orbitdesk_proto::msg::{Key, MouseButton, Msg, RemoteAction};
@@ -11,6 +12,25 @@ use tracing::warn;
 /// How long after the other side's last press a press that arrives here is
 /// still taken for theirs.
 const THEIRS: Duration = Duration::from_secs(1);
+
+/// The pause after each letter typed from a text. enigo hands Windows a whole
+/// text in one burst, and a program that isn't keeping up can take a letter
+/// for another: the first one has come out as the last.
+const BETWEEN_LETTERS: Duration = Duration::from_millis(5);
+
+/// Types `text` a letter at a time, in order, until `cut`.
+fn letter_by_letter<E>(text: &str, cut: impl Fn() -> bool, mut press: impl FnMut(&str) -> Result<(), E>) -> Result<(), E> {
+    for (nth, (at, letter)) in text.char_indices().enumerate() {
+        if nth > 0 {
+            std::thread::sleep(BETWEEN_LETTERS);
+        }
+        if cut() {
+            break;
+        }
+        press(&text[at..at + letter.len_utf8()])?;
+    }
+    Ok(())
+}
 
 /// When the other side last pressed a button or a key here: the screens can't
 /// tell where a press came from, and mustn't let one from a session give the
@@ -38,10 +58,14 @@ fn presses(m: &Msg) -> bool {
 
 pub struct Injector {
     tx: mpsc::Sender<Cmd>,
+    /// How often the other side's input has been stopped. A text still being
+    /// typed, or waiting to be, ends there.
+    cuts: Arc<AtomicUsize>,
 }
 
 enum Cmd {
-    Input(Msg),
+    /// With `Injector::cuts` as it was when this was sent.
+    Input(Msg, usize),
     /// Let go of every key and mouse button the other side holds down.
     ReleaseAll,
 }
@@ -99,7 +123,7 @@ impl Injector {
                 let mut input = crate::wayland::PortalInput::new(portal);
                 while let Ok(c) = rx.recv() {
                     match c {
-                        Cmd::Input(m) => {
+                        Cmd::Input(m, _) => {
                             let press = presses(&m);
                             if press {
                                 pressed.now();
@@ -119,11 +143,13 @@ impl Injector {
                 pressed.now();
             })
             .expect("spawn input");
-        Injector { tx }
+        Injector { tx, cuts: Arc::default() }
     }
 
     fn spawn_enigo(ctl: Arc<Control>, pressed: Pressed) -> Self {
         let (tx, rx) = mpsc::channel::<Cmd>();
+        let cuts = Arc::new(AtomicUsize::new(0));
+        let stopped = cuts.clone();
         std::thread::Builder::new()
             .name("orbitdesk-input".into())
             .spawn(move || {
@@ -149,14 +175,23 @@ impl Injector {
                 while let Ok(c) = rx.recv() {
                     desk.sync();
                     match c {
-                        Cmd::Input(m) => {
+                        Cmd::Input(m, sent) => {
                             held.note(&m);
                             // Before and after: a long text takes a while.
                             let press = presses(&m);
                             if press {
                                 pressed.now();
                             }
-                            if let Err(e) = apply(&mut enigo, &ctl, m) {
+                            let done = match m {
+                                Msg::Text(text) if cfg!(windows) => {
+                                    letter_by_letter(&text, || stopped.load(Ordering::SeqCst) != sent, |letter| {
+                                        pressed.now();
+                                        enigo.text(letter)
+                                    })
+                                }
+                                m => apply(&mut enigo, &ctl, m),
+                            };
+                            if let Err(e) = done {
                                 warn!("input: {e}");
                             }
                             if press {
@@ -171,17 +206,25 @@ impl Injector {
                 release(&mut enigo, &mut held);
             })
             .expect("spawn input");
-        Injector { tx }
+        Injector { tx, cuts }
     }
 
     pub fn send(&self, m: Msg) {
-        let _ = self.tx.send(Cmd::Input(m));
+        let _ = self.tx.send(Cmd::Input(m, self.cuts.load(Ordering::SeqCst)));
     }
 
     /// Let go of every key and button held from the other side (its input
     /// was just turned off, so their "up" won't come through).
     pub fn release_all(&self) {
+        self.cuts.fetch_add(1, Ordering::SeqCst);
         let _ = self.tx.send(Cmd::ReleaseAll);
+    }
+}
+
+/// The session is over: nothing more is typed for it.
+impl Drop for Injector {
+    fn drop(&mut self) {
+        self.cuts.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -334,6 +377,29 @@ mod tests {
         assert!(presses(&Msg::MouseButton { button: MouseButton::Left, down: false }));
         assert!(presses(&Msg::Key { key: Key::Space, down: true }));
         assert!(presses(&Msg::Text("a".into())));
+    }
+
+    #[test]
+    fn a_text_is_typed_a_letter_at_a_time_in_order() {
+        let mut typed = Vec::new();
+        let done: Result<(), ()> = letter_by_letter("Mật 😀|", || false, |letter| {
+            typed.push(letter.to_owned());
+            Ok(())
+        });
+        assert_eq!(done, Ok(()));
+        assert_eq!(typed, ["M", "ậ", "t", " ", "😀", "|"]);
+    }
+
+    #[test]
+    fn a_text_is_cut_off_when_their_input_is_stopped() {
+        let typed = std::cell::Cell::new(0);
+        let done: Result<(), ()> = letter_by_letter("secret", || typed.get() == 2, |_| {
+            typed.set(typed.get() + 1);
+            Ok(())
+        });
+        assert_eq!((done, typed.get()), (Ok(()), 2));
+        let done = letter_by_letter("secret", || false, |_| Err("blocked"));
+        assert_eq!(done, Err("blocked"));
     }
 
     /// Through the real injector, with a key no system has: nothing is typed.

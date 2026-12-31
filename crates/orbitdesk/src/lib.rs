@@ -734,14 +734,17 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
     // A transfer that didn't all happen is an error to whoever scripted it.
     let mut transfer_failed = false;
     let mut finish_at: Option<tokio::time::Instant> = None;
+    // The other computer types a text letter by letter, and stops when the
+    // session ends: it isn't ended before that.
+    let mut typed_by = tokio::time::Instant::now();
     let wait: u64 = flag(args, "--wait").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(30 + wait);
     let events = h.events;
     loop {
-        if tokio::time::Instant::now() > deadline {
+        if tokio::time::Instant::now() > deadline.max(typed_by) {
             bail!("timed out");
         }
-        if pending == 0 && finish_at.is_some_and(|t| tokio::time::Instant::now() > t) {
+        if pending == 0 && finish_at.is_some_and(|t| tokio::time::Instant::now() > t.max(typed_by)) {
             if let (Some(path), Some(c)) = (&snapshot, &canvas) {
                 c.save(path)?;
                 println!("saved {path}");
@@ -821,6 +824,7 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
                 }
                 if let Some(t) = &text {
                     h.to_host.send(Msg::Text(t.clone()))?;
+                    typed_by = tokio::time::Instant::now() + Duration::from_millis(10) * t.chars().count() as u32;
                 }
                 if let Some(t) = &clip {
                     h.to_host.send(Msg::Clipboard(t.clone()))?;
