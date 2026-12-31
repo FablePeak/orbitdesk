@@ -29,7 +29,7 @@ pub use rows::{managed, option_row};
 pub use sections::sections;
 pub use segmented::{choice, compact, segmented, segmented_icons};
 pub use slider::slider;
-pub use surface::{dot, drop_shadow, note, panel, separator, subtitle, title};
+pub use surface::{badge, dot, drop_shadow, note, or_rule, panel, separator, subtitle, title};
 pub use switch::switch;
 pub use tip::tip;
 pub use toast::{Toasts, toasts};

@@ -36,6 +36,31 @@ pub fn title(words: impl IntoReactive<SharedString>) -> Text {
     text(words).text_size(px(22.0)).font_weight(FontWeight::BOLD)
 }
 
+/// The round badge over a card's heading that says what the card is for.
+pub fn badge(glyph: impl IntoElement) -> View {
+    view()
+        .size(px(56.0))
+        .flex_none()
+        .self_center()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::PANEL))
+        .bg(move || theme().primary.opacity(0.16))
+        .text_color(move || theme().primary)
+        .child(glyph)
+}
+
+/// A rule with a word in it, between two ways of doing one thing.
+pub fn or_rule(words: impl IntoReactive<SharedString>) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(separator().flex_1())
+        .child(note(words))
+        .child(separator().flex_1())
+}
+
 /// A heading inside a panel.
 pub fn subtitle(words: impl IntoReactive<SharedString>) -> Text {
     text(words).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD)

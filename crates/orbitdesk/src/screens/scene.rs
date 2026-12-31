@@ -390,6 +390,24 @@ pub fn scene(
     on_pick: impl Fn(String) + Copy + 'static,
     on_failed: impl Fn() + 'static,
 ) -> View {
+    built(bodies, chosen, covered_left, still, on_pick, on_failed, true)
+}
+
+/// The plate alone, with nothing on it to read or press: what stands behind a
+/// card.
+pub fn backdrop(bodies: impl Fn() -> Vec<Body> + 'static, still: impl Fn() -> bool + 'static) -> View {
+    built(bodies, || None, || 0.0, still, |_| {}, || {}, false)
+}
+
+fn built(
+    bodies: impl Fn() -> Vec<Body> + 'static,
+    chosen: impl Fn() -> Option<String> + 'static,
+    covered_left: impl Fn() -> f32 + 'static,
+    still: impl Fn() -> bool + 'static,
+    on_pick: impl Fn(String) + Copy + 'static,
+    on_failed: impl Fn() + 'static,
+    named: bool,
+) -> View {
     let motor = Motor { world: stored(World::default()), shown: signal(Frame::default()), owner: Owner::current() };
     let size = signal((0.0f32, 0.0f32));
     // The picture takes a moment to build the first time.
@@ -475,6 +493,9 @@ pub fn scene(
             tracing::warn!("the 3D scene can't be drawn: {e}");
             on_failed();
         }
+    }
+    if !named {
+        return root;
     }
     // The names come with the picture: over an empty stage they float.
     root.child(

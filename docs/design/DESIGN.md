@@ -102,7 +102,8 @@ picked tag shows a tick in its color where its dot was.
   trigger. System dropdowns are not used.
 - **Field**: 48 high, label above, one error line below.
 - **Code field**: six boxes. Typing moves on, Backspace moves back, pasting
-  fills all six, and the sixth digit submits.
+  fills all six, and the sixth digit submits. The cursor stays in the
+  boxes: after a request, an error or a press on empty space it is back there.
 - **Card, toast, badge, progress, switch, dialog.**
 
 ## Screens
@@ -115,7 +116,7 @@ picked tag shows a tick in its color where its dot was.
 | Files | two panes leaning slightly toward each other until one is used; the transfer list below | `ui/files.rs` |
 | Incoming | who asks, the permissions, Accept or Dismiss | `ui/cm.rs` |
 | Settings | General, Security, Network, Display, Account, Updates, About; everything the current sections have | `ui/home.rs` |
-| Sign in | email and code on two sides of one card; password and single sign-on below | login dialog in `ui/home.rs` |
+| Sign in | email and code on two sides of one card, over the plate behind a veil; password and single sign-on below | login dialog in `ui/home.rs` |
 | Terminal, Tunnels, Recordings | flat content in the same panels | `ui/terminal.rs`, `ui/tunnels.rs`, `ui/recordings.rs` |
 
 Default window 1120 × 720, smallest 880 × 560. Below 1000 wide or 660 high the

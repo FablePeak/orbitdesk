@@ -14,7 +14,10 @@ use nsh_core::prelude::*;
 use orbitdesk_proto::rendezvous::{EmailOffer, LoginResult, SsoBegin, SsoButton};
 
 use super::job::Jobs;
+use super::peers::{Tab, known};
+use super::scene::{self, Body};
 use super::store::{Store, store};
+use crate::config::SceneMode;
 use crate::ui::{self, Icon, Look, motion as tokens, radius, toasts};
 
 /// How long before a new code can be asked for.
@@ -57,6 +60,8 @@ struct Flow {
     busy: Signal<bool>,
     error: Signal<SharedString>,
     wait: Signal<u32>,
+    /// Presses on the page, wherever they landed.
+    pressed: Signal<u32>,
 }
 
 pub fn sign_in() -> View {
@@ -79,6 +84,7 @@ pub fn sign_in() -> View {
         busy: signal(false),
         error: signal(SharedString::default()),
         wait: signal(0),
+        pressed: signal(0),
     };
     // Asked again on every new connection: what is offered is the server's say.
     effect(move || {
@@ -91,15 +97,47 @@ pub fn sign_in() -> View {
             wait.update(|w| *w -= 1);
         }
     });
-    view().flex_1().child(
-        scroll().flex_1().child(
-            view()
-                .items_center()
-                .justify_center()
-                .p_6()
-                .child(when(move || flow.store.account.get().is_some(), move || account(flow)))
-                .child(when(move || flow.store.account.get().is_none(), move || card(flow))),
-        ),
+    let drawable = scene::available();
+    view()
+        .flex_1()
+        .relative()
+        .overflow_hidden()
+        // The plate behind, a veil over it, and the card in the middle.
+        .child(when(move || drawable && flow.store.cfg.get().scene != SceneMode::Off, move || plate(flow.store)))
+        .child(view().absolute().inset_0().bg(ui::theme::veil))
+        .child(
+            scroll().absolute().inset_0().child(
+                view()
+                    .w_full()
+                    // As tall as the room, so a card shorter than it sits in the middle.
+                    .flex_grow(1.0)
+                    .justify_center()
+                    .items_center()
+                    .p_6()
+                    .on_mouse_up(move |_: &MouseEvent| flow.pressed.update(|n| *n += 1))
+                    .child(when(move || flow.store.account.get().is_some(), move || account(flow)))
+                    .child(when(move || flow.store.account.get().is_none(), move || card(flow))),
+            ),
+        )
+}
+
+/// The computers this one knows, standing behind the card.
+fn plate(store: Store) -> impl IntoElement {
+    scene::backdrop(
+        move || {
+            let cfg = store.cfg.get();
+            let online = store.online.get();
+            known(&cfg, Tab::Recent)
+                .into_iter()
+                .map(|(id, peer)| Body {
+                    online: online.contains(&id),
+                    name: if peer.alias.is_empty() { id.clone() } else { peer.alias },
+                    id,
+                    open: false,
+                })
+                .collect()
+        },
+        move || store.cfg.get().scene == SceneMode::Still,
     )
 }
 
@@ -323,13 +361,35 @@ fn card(flow: Flow) -> impl IntoElement {
             spin.play(turn(-90.0, 0.0));
         });
     });
+    if !reduce_motion() {
+        jobs.later(async move {
+            spin.play(turn_in());
+        });
+    }
     // nsh gives depth to an element's children, so the perspective is on a
     // box around the card that turns.
     view().w(px(400.0)).max_w(relative(1.0)).perspective(px(1100.0)).child(
         ui::panel()
+            .p(px(30.0))
+            .gap_4()
             .bind_motion(&spin)
             .child(dynamic(move || face(flow, shown.get()))),
     )
+}
+
+/// How a card comes in: turned a little away, and a little smaller.
+fn turn_in() -> MotionSpec {
+    MotionSpec::new(KeyframeTiming::new(tokens::SLOW as f32).easing(tokens::CURVE))
+        .values(MotionChannel::RotateY, [-9.0, 0.0])
+        .values(MotionChannel::Scale, [0.97, 1.0])
+}
+
+/// A face's badge and heading.
+fn heading(glyph: Icon, words: impl IntoReactive<SharedString>) -> View {
+    view()
+        .gap_3()
+        .child(ui::badge(ui::icon::sized(glyph, 26.0, 1.8)))
+        .child(ui::title(words).self_center().text_center())
 }
 
 fn error_line(flow: Flow) -> impl IntoElement {
@@ -339,6 +399,8 @@ fn error_line(flow: Flow) -> impl IntoElement {
             text(move || flow.error.get())
                 .text_size(px(13.0))
                 .text_color(move || theme().destructive)
+                .self_center()
+                .text_center()
                 .test_id("sign-in-error")
         },
     )
@@ -361,17 +423,25 @@ fn link(words: fn() -> SharedString, on_press: impl Fn() + 'static) -> ButtonEle
 fn email_face(flow: Flow) -> View {
     view()
         .gap_3()
-        .child(ui::title(|| t!("signin.byEmail")))
-        .child(ui::note(move || {
-            if flow.offer.get().is_some_and(|o| !o.create) { t!("signin.intro") } else { t!("signin.introCreates") }
-        }))
+        .child(heading(Icon::Mail, || t!("signin.byEmail")))
         .child(
-            ui::text_box(flow.email)
-                .placeholder(t!("signin.emailAddress"))
-                .label(t!("signin.emailAddress"))
-                .test_id("email")
-                .auto_focus(true)
-                .on_submit(move |_: &str| flow.by_email(false)),
+            ui::note(move || {
+                if flow.offer.get().is_some_and(|o| !o.create) { t!("signin.intro") } else { t!("signin.introCreates") }
+            })
+            .text_center(),
+        )
+        .child(
+            view()
+                .gap(px(6.0))
+                .child(text(|| t!("signin.emailAddress")).font_weight(FontWeight::MEDIUM))
+                .child(
+                    ui::text_box(flow.email)
+                        .placeholder("you@example.com")
+                        .label(t!("signin.emailAddress"))
+                        .test_id("email")
+                        .auto_focus(true)
+                        .on_submit(move |_: &str| flow.by_email(false)),
+                ),
         )
         .child(error_line(flow))
         .child(
@@ -387,7 +457,13 @@ fn other_ways(flow: Flow) -> impl IntoElement {
     let password_allowed = move || !flow.store.cfg.get().flag("hide-account-password-login");
     view()
         .gap_2()
-        .child(when(password_allowed, move || link(|| t!("signin.usePassword").into(), move || flow.go(Step::Password))))
+        .child(when(
+            move || password_allowed() || !flow.providers.get().is_empty(),
+            || ui::or_rule(|| t!("signin.or")),
+        ))
+        .child(when(password_allowed, move || {
+            ui::button(Look::Soft, || t!("signin.usePassword"), move || flow.go(Step::Password))
+        }))
         .child(providers(flow))
 }
 
@@ -407,7 +483,10 @@ fn code_face(flow: Flow, app: bool) -> View {
     let to = move || flow.sent_to.get();
     view()
         .gap_3()
-        .child(ui::title(move || if app { t!("signin.appCodeTitle") } else { t!("signin.checkEmail") }))
+        .child(heading(
+            if app { Icon::Shield } else { Icon::Mail },
+            move || if app { t!("signin.appCodeTitle") } else { t!("signin.checkEmail") },
+        ))
         .child(if app {
             // A recovery code is longer than six digits and has letters.
             ui::text_box(flow.code)
@@ -417,50 +496,88 @@ fn code_face(flow: Flow, app: bool) -> View {
                 .on_submit(move |_: &str| flow.by_email(false))
                 .into_element()
         } else {
-            code_boxes(flow.code, move || flow.by_email(false)).into_element()
+            // After a request, a complaint or a press anywhere on the page.
+        let idle = move || {
+            flow.error.get();
+            flow.pressed.get();
+            !flow.busy.get()
+        };
+        code_boxes(flow.code, idle, move || flow.by_email(false)).into_element()
         })
         .child(error_line(flow))
         // Under the boxes: the emailed code's words say "above".
-        .child(ui::note(move || {
-            if app {
-                t!("signin.twoStepHint")
-            } else if flow.offer.get().is_some_and(|o| o.open) {
-                t!("signin.codeSent", email = to())
-            } else {
-                t!("signin.codeMaybeSent", email = to())
-            }
-        }))
+        .child(
+            ui::note(move || {
+                if app {
+                    t!("signin.twoStepHint")
+                } else if flow.offer.get().is_some_and(|o| o.open) {
+                    t!("signin.codeSent", email = to())
+                } else {
+                    t!("signin.codeMaybeSent", email = to())
+                }
+            })
+            .text_center(),
+        )
         .child(
             ui::button(Look::Primary, || t!("signin.signIn"), move || flow.by_email(false))
                 .disabled(move || flow.busy.get())
                 .test_id("sign-in"),
         )
-        .child(when(
-            move || !app,
-            move || {
-                // Its own words count down until it can be pressed.
-                let words = move || -> SharedString {
-                    match flow.wait.get() {
-                        0 => t!("signin.sendAgain").into(),
-                        seconds => t!("signin.sendAgainIn", seconds = seconds).into(),
-                    }
-                };
-                ui::button(Look::Quiet, words, move || flow.by_email(true))
-                    .disabled(move || flow.busy.get() || flow.wait.get() > 0)
-            },
-        ))
-        .child(link(|| t!("signin.otherAddress").into(), move || flow.go(Step::Email)))
+        // Side by side where their words fit, one under the other where not.
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(when(
+                    move || !app,
+                    move || {
+                        // Its own words count down until it can be pressed.
+                        let words = move || -> SharedString {
+                            match flow.wait.get() {
+                                0 => t!("signin.sendAgain").into(),
+                                seconds => t!("signin.sendAgainIn", seconds = seconds).into(),
+                            }
+                        };
+                        ui::button(Look::Soft, words, move || flow.by_email(true))
+                            .disabled(move || flow.busy.get() || flow.wait.get() > 0)
+                            .flex_grow(1.0)
+                    },
+                ))
+                .child(
+                    ui::button(Look::Soft, || t!("signin.otherAddress"), move || flow.go(Step::Email)).flex_grow(1.0),
+                ),
+        )
 }
 
 /// The emailed code's boxes, with the cursor in them; `full` runs when the
-/// last one is filled.
-fn code_boxes(code: Signal<String>, full: impl Fn() + 'static) -> impl IntoElement {
+/// last one is filled. Each time `idle` runs again and says so, the cursor
+/// comes back from wherever a press took it, so a code can be typed or
+/// pasted straight away.
+fn code_boxes(
+    code: Signal<String>,
+    idle: impl Fn() -> bool + 'static,
+    full: impl Fn() + 'static,
+) -> impl IntoElement {
     let field = component_ref::<OtpInput>();
-    // Once the card has turned: what is typed next belongs to them.
-    let _ = set_timeout(Duration::from_millis(tokens::FLIP as u64 / 2 + 30), move || {
+    let focus = move || {
         if let Some(boxes) = field.api::<OtpInputApi>() {
             boxes.focus();
         }
+    };
+    // Once the card has turned: what is typed next belongs to them.
+    let _ = set_timeout(Duration::from_millis(tokens::FLIP as u64 / 2 + 30), focus);
+    let owner = Owner::current();
+    let first = std::cell::Cell::new(true);
+    effect(move || {
+        let idle = idle();
+        if first.replace(false) || !idle {
+            return;
+        }
+        // In a moment: a press gives its button the cursor after this.
+        owner.run(move || {
+            let _ = set_timeout(Duration::from_millis(30), focus);
+        });
     });
     otp_input()
         .component_ref(&field)
@@ -469,20 +586,21 @@ fn code_boxes(code: Signal<String>, full: impl Fn() + 'static) -> impl IntoEleme
         .accessibility_label(t!("signin.verificationCode"))
         .test_id("code")
         // The cells lie in a group of their own, which needs the row.
-        .group_style(|s| s.flex_row().justify_center().gap_2())
+        .group_style(|s| s.flex_row().w_full().justify_center().gap_2())
         .cell_style(|s| {
-            s.w(px(44.0))
-                .h(px(54.0))
+            s.flex_1()
+                .min_w(px(0.0))
+                .h(px(60.0))
                 .items_center()
                 .justify_center()
                 .rounded(px(radius::CONTROL))
                 .border_1()
                 .border_color(move || theme().input)
                 .bg(move || theme().background)
-                .text_size(px(22.0))
+                .text_size(px(25.0))
                 .font_weight(FontWeight::BOLD)
         })
-        .cell_class("focus:border-ring focus:border-2")
+        .cell_class("data-filled:border-primary data-filled:bg-primary/10 focus:border-ring focus:border-2")
         .on_change(move |v: &SharedString| {
             code.set(v.to_string());
             if v.len() as u32 == CODE_LENGTH {
@@ -495,7 +613,7 @@ fn password_face(flow: Flow) -> View {
     let allowed = move || !flow.store.cfg.get().flag("hide-account-password-login");
     view()
         .gap_3()
-        .child(ui::title(|| t!("settings.account.title")))
+        .child(heading(Icon::Lock, || t!("settings.account.title")))
         .child(when(allowed, move || {
             view()
                 .gap_3()
@@ -553,7 +671,7 @@ fn browser_face(flow: Flow) -> View {
     let url = move || flow.browser.get_untracked().map(|b| b.url).unwrap_or_default();
     view()
         .gap_3()
-        .child(ui::title(|| t!("signin.browserTitle")))
+        .child(heading(Icon::Window, || t!("signin.browserTitle")))
         .child(ui::note(|| t!("signin.browserCheck")))
         .child(
             text(code)
@@ -625,10 +743,32 @@ mod tests {
     #[component]
     fn Boxes() -> impl IntoElement {
         let code = signal(String::new());
+        let busy = signal(false);
         view()
             .w(px(360.0))
-            .child(code_boxes(code, || {}))
+            .child(code_boxes(code, move || !busy.get(), || {}))
             .child(text(move || format!("typed:{}", code.get())))
+            // Somewhere else the cursor can go, as to a button that was pressed.
+            .child(ui::text_box(signal(String::new())).test_id("elsewhere"))
+            // As "Send a new code" does: a request runs and ends.
+            .child(ui::button(Look::Soft, "resend", move || {
+                busy.set(true);
+                let _ = set_timeout(Duration::from_millis(20), move || busy.set(false));
+            }))
+    }
+
+    #[test]
+    fn the_cursor_comes_back_after_a_request() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Boxes>())).unwrap();
+        app.wait_for("code").unwrap();
+        std::thread::sleep(Duration::from_millis(tokens::FLIP as u64));
+        app.settle();
+        app.type_text("elsewhere", "x").unwrap();
+        app.press("resend").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        app.settle();
+        app.press_key("7").unwrap();
+        app.wait_for("text:typed:7").unwrap();
     }
 
     #[test]
@@ -644,12 +784,25 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_code_fills_the_boxes() {
+        // As copied from a mail: with spaces and a line break around it.
+        for copied in ["482913", "482 913", " 482913\n"] {
+            let mut app = Headless::start(EngineConfig::new(Root::of::<Boxes>())).unwrap();
+            app.wait_for("code").unwrap();
+            std::thread::sleep(Duration::from_millis(tokens::FLIP as u64));
+            app.settle();
+            app.paste("code", &nsh_core::PasteEvent::new(copied)).unwrap();
+            app.wait_for("text:typed:482913").unwrap();
+        }
+    }
+
+    #[test]
     fn the_code_boxes_lie_in_a_row() {
         let mut app = Headless::start(EngineConfig::new(Root::of::<Boxes>())).unwrap();
         app.wait_for("code").unwrap();
         app.settle();
         let boxes = app.screen().layout("code").unwrap().expect("the code boxes");
         // One box high: stacked, the six would be six times that.
-        assert!(boxes.bounds.size.height < px(60.0), "{:?}", boxes.bounds);
+        assert!(boxes.bounds.size.height < px(70.0), "{:?}", boxes.bounds);
     }
 }

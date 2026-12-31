@@ -87,6 +87,8 @@ colors! {
     rail = "rail",
     /// The sliding background of the rail's chosen item.
     rail_selected = "rail-selected",
+    /// Over the plate while a card asks for something.
+    veil = "veil",
     /// The primary button's lower edge, which it sinks onto.
     primary_edge = "primary-edge",
     /// The light line along the primary button's top.
