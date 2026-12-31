@@ -808,6 +808,27 @@ fn a_request_says_what_saying_yes_would_give_away() {
     }
 }
 
+/// A request opens its window without taking the keyboard from anyone.
+#[test]
+fn a_request_takes_the_keyboard_from_nobody() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    let (answer, _answered) = tokio::sync::oneshot::channel();
+    engine.state.lock().unwrap().asks.push(Ask {
+        session: "asks".into(),
+        who: "Second (987 654 321)".into(),
+        user: None,
+        kind: SessionKind::Control,
+        answer: Arc::new(Mutex::new(Some(answer))),
+    });
+    engine.changed();
+    app.wait_for("accept").unwrap();
+    app.settle();
+    let asking = app.window_state("connection").unwrap().expect("no window");
+    assert!(!asking.focused, "it took the keyboard");
+    assert!(app.window_state("main").unwrap().expect("no main window").focused);
+}
+
 #[test]
 fn a_press_from_the_session_lets_nobody_else_in() {
     let engine = core(NOWHERE, |_| {});

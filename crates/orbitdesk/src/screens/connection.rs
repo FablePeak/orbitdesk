@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use nsh_core::desktop::{DisplayId, SizeToContent, WindowAttributes, WindowFrame, WindowMode, WindowPosition};
+use nsh_core::desktop::{DisplayId, SizeToContent, WindowAttributes, WindowFrame, WindowLevel, WindowMode, WindowPosition};
 use nsh_core::element::desktop::{WindowRef, current_window, displays, window};
 use nsh_core::prelude::*;
 
@@ -27,15 +27,23 @@ pub fn connection_window(store: Store) -> impl IntoElement {
     let busy = computed(move || {
         store.asking.get() + store.connected.get() > 0 || store.accepting.with(|a| a.is_some())
     });
-    when(move || busy.get(), opened)
+    when(move || busy.get(), move || opened(store))
 }
 
-fn opened() -> impl IntoElement {
-    let mut attributes = WindowAttributes::default();
-    attributes.min_size = Some(Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))));
-    attributes.size_to_content = Some(SizeToContent::Height);
-    // It stays until it is answered: a press on close only puts it away.
-    attributes.close_on_press = Some(false);
+fn opened(store: Store) -> impl IntoElement {
+    let attributes = move || {
+        let mut attributes = WindowAttributes::default();
+        attributes.min_size = Some(Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))));
+        attributes.size_to_content = Some(SizeToContent::Height);
+        // It stays until it is answered: a press on close only puts it away.
+        attributes.close_on_press = Some(false);
+        // It takes the keyboard from nobody: a key meant for another program
+        // must not answer it. Over the others while someone waits, so that it
+        // is seen all the same.
+        attributes.activate = Some(false);
+        attributes.level = Some(if store.asking.get() > 0 { WindowLevel::Floating } else { WindowLevel::Normal });
+        attributes
+    };
     let room = untracked(displays).into_iter().find(|d| d.primary).map(|d| d.visible_bounds);
     let lower = room.map(|r| r.origin.y.0 + r.size.height.0 - EDGE);
     // A card with every permission and the chat is taller than a small
