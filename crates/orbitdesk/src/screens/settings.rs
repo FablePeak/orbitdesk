@@ -14,7 +14,7 @@ use crate::config::{Accept, AccessMode, CodecPref, Config, PERM_KEYS, Quality, S
 use crate::i18n;
 use crate::ui::{self, Icon, Look, radius, toasts};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Section {
     #[default]
     General,
@@ -153,9 +153,11 @@ fn body(page: Page) -> impl IntoElement {
             && !page.unlocked.get()
             && matches!(page.section.get(), Section::Security | Section::Network)
     });
-    // A scroll view of its own for each section, so each starts at its top.
-    dynamic(move || {
-        let section = page.section.get();
+    // A scroll view of its own for each section, so each starts at its top:
+    // keyed by the section, as the one made again by `dynamic` would take over
+    // the last one's place in it.
+    each(move || vec![page.section.get()], |section| *section, move |section, _| {
+        let section = section.get_untracked();
         scroll().flex_1().min_w(px(0.0)).child(
             view()
                 .p_6()

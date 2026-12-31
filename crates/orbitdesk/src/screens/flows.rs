@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, sign_in_server, start};
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
+use nsh_core::prelude::px;
 use nsh_testing::Headless;
 
 #[test]
@@ -44,6 +45,20 @@ fn the_face_the_screens_ask_for_comes_with_the_app() {
     let mut weights: Vec<u16> = root.fonts().iter().map(|face| weight(face)).collect();
     weights.sort_unstable();
     assert_eq!(weights, [400, 500, 600, 700]);
+}
+
+#[test]
+fn a_section_of_settings_starts_at_its_top() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    go(&mut app, "Settings");
+    app.press("text:Security").unwrap();
+    app.wait_for("text:Full access").unwrap();
+    // To the end of a long section.
+    app.scroll("text:Full access", px(10_000.0)).unwrap();
+    app.press("text:General").unwrap();
+    app.wait_for("text:Theme").unwrap();
+    let first = app.screen().layout("text:Theme").unwrap().unwrap();
+    assert!(!first.hidden && !first.clipped, "{first:?}");
 }
 
 /// Long enough for a popup or a dialog to have gone.
