@@ -216,6 +216,7 @@
   "incoming.hangUp": "Завершить звонок",
   "incoming.inputBlocked": "Ваши мышь и клавиатура заблокированы",
   "incoming.nobody": "Никто не подключён.",
+  "incoming.pressAgain": "Ничего не изменилось: собеседник только что нажимал или печатал. Попробуйте ещё раз.",
   "incoming.privacyNotice": "Приватный режим: ваш экран чёрный",
   "incoming.recordedHere": "Записывается здесь",
   "incoming.reply": "Ответить",

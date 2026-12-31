@@ -207,6 +207,31 @@ fn doing(p: &Person) -> String {
     }
 }
 
+/// Keeps a press that may have come through a session from giving anything to
+/// a session: the other side can work this window as well as the person here.
+#[derive(Clone, Copy)]
+struct Guard {
+    store: Store,
+    /// A press was just taken for theirs; the card says so.
+    refused: Signal<bool>,
+    owner: Owner,
+}
+
+impl Guard {
+    /// Whether the press being handled is the person's here.
+    fn own(self) -> bool {
+        let theirs = self.store.core().pressed.lately();
+        let refused = self.refused;
+        refused.set(theirs);
+        if theirs {
+            self.owner.run(move || {
+                let _ = set_timeout(Duration::from_secs(5), move || refused.set(false));
+            });
+        }
+        !theirs
+    }
+}
+
 /// The card of the person with `session`.
 fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) -> impl IntoElement {
     let found = {
@@ -216,6 +241,7 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) 
     let read = move |f: fn(&Person) -> String| move || found.with(|p| p.as_ref().map(f).unwrap_or_default());
     let is = move |f: fn(&Person) -> bool| move || found.with(|p| p.as_ref().is_some_and(f));
     let id = stored(session);
+    let guard = Guard { store, refused: signal(false), owner: Owner::current() };
     // Said yes, and the session is on its way: nothing more to press.
     let let_in = move || store.accepting.with(|a| a.as_ref().is_some_and(|a| a.session == id.get()));
     gives_way(ui::panel(), fitted)
@@ -281,6 +307,9 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) 
                         .gap_2()
                         .child(
                             ui::button(Look::Primary, || t!("incoming.accept"), move || {
+                                if !guard.own() {
+                                    return;
+                                }
                                 if let Some(person) = found.with_untracked(|p| p.clone()) {
                                     store.accept(person);
                                 }
@@ -302,7 +331,10 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) 
                         ),
                 )
         }))
-        .child(when(is(|p| !p.ask), move || connected(store, found, id, fitted)))
+        .child(when(is(|p| !p.ask), move || connected(guard, found, id, fitted)))
+        .child(when(move || guard.refused.get(), || {
+            ui::note(|| t!("incoming.pressAgain")).text_center().test_id("press-again")
+        }))
         .child(ui::note(|| t!("incoming.encrypted")).self_center())
 }
 
@@ -321,7 +353,8 @@ fn chip(which: Icon, words: fn() -> String) -> View {
 }
 
 /// Permissions, chat, the call and Disconnect.
-fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool) -> View {
+fn connected(guard: Guard, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool) -> View {
+    let store = guard.store;
     let allowed = computed(move || found.with(|p| p.as_ref().map_or(Permissions::NONE, |p| p.allowed)));
     let grid = dynamic(move || {
         let allowed = allowed.get();
@@ -336,6 +369,10 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitt
                     .cursor_pointer()
                     .checked(on)
                     .on_change(move |next: &bool| {
+                        // Taking back is always done; giving only by the person here.
+                        if *next && !guard.own() {
+                            return;
+                        }
                         let Some(mut perms) = found.with_untracked(|p| p.as_ref().map(|p| p.perms)) else { return };
                         *field(&mut perms) = *next;
                         store.core().set_perms(&id.get(), perms);
@@ -384,7 +421,12 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitt
                     .flex_1(),
                 )
                 .child(when(move || call() == Call::Ringing, move || {
-                    ui::button(Look::Primary, || t!("incoming.answer"), move || hang_up(true))
+                    // Answering opens the microphone here to them.
+                    ui::button(Look::Primary, || t!("incoming.answer"), move || {
+                        if guard.own() {
+                            hang_up(true);
+                        }
+                    })
                 }))
                 .child(ui::button(
                     Look::Danger,

@@ -216,6 +216,7 @@
   "incoming.hangUp": "Rozłącz",
   "incoming.inputBlocked": "Twoja mysz i klawiatura są zablokowane",
   "incoming.nobody": "Nikt nie jest połączony.",
+  "incoming.pressAgain": "Nic się nie zmieniło: druga strona przed chwilą kliknęła lub coś wpisała. Spróbuj ponownie.",
   "incoming.privacyNotice": "Tryb prywatny: twój ekran jest czarny",
   "incoming.recordedHere": "Nagrywane tutaj",
   "incoming.reply": "Odpowiedz",

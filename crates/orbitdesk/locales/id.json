@@ -216,6 +216,7 @@
   "incoming.hangUp": "Tutup telepon",
   "incoming.inputBlocked": "Mouse dan keyboard Anda diblokir",
   "incoming.nobody": "Tidak ada yang terhubung.",
+  "incoming.pressAgain": "Tidak ada yang berubah: pihak lain baru saja mengeklik atau mengetik. Coba lagi.",
   "incoming.privacyNotice": "Mode privasi: layar Anda hitam",
   "incoming.recordedHere": "Direkam di sini",
   "incoming.reply": "Balas",

@@ -216,6 +216,7 @@
   "incoming.hangUp": "Riaggancia",
   "incoming.inputBlocked": "Mouse e tastiera sono bloccati",
   "incoming.nobody": "Nessuno è connesso.",
+  "incoming.pressAgain": "Non è cambiato nulla: l'altra persona aveva appena fatto clic o digitato. Riprova.",
   "incoming.privacyNotice": "Modalità privata: il tuo schermo è nero",
   "incoming.recordedHere": "Registrato qui",
   "incoming.reply": "Rispondi",

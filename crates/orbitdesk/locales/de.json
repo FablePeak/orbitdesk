@@ -216,6 +216,7 @@
   "incoming.hangUp": "Auflegen",
   "incoming.inputBlocked": "Ihre Maus und Tastatur sind gesperrt",
   "incoming.nobody": "Niemand ist verbunden.",
+  "incoming.pressAgain": "Nichts geändert: Die Gegenseite hatte gerade geklickt oder getippt. Versuchen Sie es noch einmal.",
   "incoming.privacyNotice": "Privatsphäre-Modus: Ihr Bildschirm ist schwarz",
   "incoming.recordedHere": "Hier aufgenommen",
   "incoming.reply": "Antworten",

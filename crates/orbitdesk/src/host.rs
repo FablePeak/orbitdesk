@@ -480,9 +480,9 @@ async fn serve(
         None
     };
     #[cfg(target_os = "linux")]
-    let injector = perms.input.then(|| Injector::spawn(ctl.clone(), portal.clone().filter(|p| p.input)));
+    let injector = perms.input.then(|| Injector::spawn(ctl.clone(), core.pressed.clone(), portal.clone().filter(|p| p.input)));
     #[cfg(not(target_os = "linux"))]
-    let injector = perms.input.then(|| Injector::spawn(ctl.clone()));
+    let injector = perms.input.then(|| Injector::spawn(ctl.clone(), core.pressed.clone()));
     let mut clip = perms.clipboard.then(crate::clipboard::subscribe);
     // File manager replies and outgoing file data, produced on blocking threads.
     let (fs_tx, mut fs_rx) = mpsc::channel::<Msg>(16);

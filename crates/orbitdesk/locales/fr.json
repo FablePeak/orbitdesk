@@ -216,6 +216,7 @@
   "incoming.hangUp": "Raccrocher",
   "incoming.inputBlocked": "Votre souris et votre clavier sont bloqués",
   "incoming.nobody": "Personne n'est connecté.",
+  "incoming.pressAgain": "Rien n'a changé : l'autre personne venait de cliquer ou de taper. Réessayez.",
   "incoming.privacyNotice": "Mode privé : votre écran est noir",
   "incoming.recordedHere": "Enregistré ici",
   "incoming.reply": "Répondre",

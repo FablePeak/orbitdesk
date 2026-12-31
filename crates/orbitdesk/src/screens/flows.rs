@@ -1,14 +1,16 @@
 //! What a person does across the screens: popups, dialogs and signing in.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::testing::{
     APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, sign_in_server, sign_in_server_telling, start,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
-use crate::core::{CoreRef, Link, SIGN_IN_REFUSED};
+use crate::core::{Ask, Call, CoreRef, Link, SIGN_IN_REFUSED};
 use nsh_core::prelude::px;
 use nsh_testing::Headless;
+use orbitdesk_proto::msg::{Msg, SessionKind};
 use orbitdesk_proto::rendezvous::{LoginResult, SsoBegin, ToServer};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -733,4 +735,91 @@ fn a_browser_sign_in_ends_when_a_visitor_comes() {
         .expect("still waiting for the browser")
         .unwrap();
     assert!(matches!(&answer, LoginResult::Failed(why) if why == SIGN_IN_REFUSED), "{answer:?}");
+}
+
+/// Longer than a press from a session is still taken for theirs.
+const THEIR_PRESS_PASSED: Duration = Duration::from_millis(1100);
+
+/// A visitor can work the Connection window through their session: what they
+/// press there must not give them back what was taken from them.
+#[test]
+fn a_press_from_the_session_turns_no_permission_on() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    controlled(&engine, false);
+    engine.changed();
+    let clipboard = || engine.state.lock().unwrap().incoming[0].perms.lock().unwrap().clipboard;
+    app.wait_for("label:Clipboard").unwrap();
+    // Taking away is done, whoever presses.
+    engine.pressed.now();
+    app.press("label:Clipboard").unwrap();
+    app.settle();
+    assert!(!clipboard());
+    // Giving is not, right after a press came through a session.
+    engine.pressed.now();
+    app.press("label:Clipboard").unwrap();
+    app.settle();
+    assert!(!clipboard(), "the visitor gave it back to themself");
+    app.wait_for("press-again").unwrap();
+    // Once they have stopped, the person here gives it.
+    std::thread::sleep(THEIR_PRESS_PASSED);
+    app.press("label:Clipboard").unwrap();
+    app.settle();
+    assert!(clipboard());
+    app.wait_for_gone("press-again", GONE).unwrap();
+    // Disconnect works for everyone.
+    engine.pressed.now();
+    let cancel = engine.state.lock().unwrap().incoming[0].cancel.clone();
+    app.press("disconnect").unwrap();
+    app.settle();
+    engine
+        .rt
+        .block_on(async { tokio::time::timeout(Duration::from_secs(1), cancel.notified()).await })
+        .expect("not disconnected");
+}
+
+#[test]
+fn a_press_from_the_session_lets_nobody_else_in() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    let (answer, mut answered) = tokio::sync::oneshot::channel();
+    engine.state.lock().unwrap().asks.push(Ask {
+        session: "asks".into(),
+        who: "Second (987 654 321)".into(),
+        user: None,
+        kind: SessionKind::Control,
+        answer: Arc::new(Mutex::new(Some(answer))),
+    });
+    engine.changed();
+    app.wait_for("accept").unwrap();
+    engine.pressed.now();
+    app.press("accept").unwrap();
+    app.settle();
+    assert!(answered.try_recv().is_err(), "let in by the visitor's own press");
+    assert_eq!(engine.state.lock().unwrap().asks.len(), 1);
+    std::thread::sleep(THEIR_PRESS_PASSED);
+    app.press("accept").unwrap();
+    app.settle();
+    assert_eq!(answered.try_recv(), Ok(true));
+}
+
+#[test]
+fn a_press_from_the_session_answers_no_call() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    let mut said = controlled(&engine, false);
+    engine.state.lock().unwrap().incoming[0].call = Call::Ringing;
+    engine.changed();
+    app.wait_for("text:Answer").unwrap();
+    let answered = |said: &mut UnboundedReceiver<Msg>| {
+        std::iter::from_fn(|| said.try_recv().ok()).any(|m| matches!(m, Msg::VoiceState { on: true, .. }))
+    };
+    engine.pressed.now();
+    app.press("text:Answer").unwrap();
+    app.settle();
+    assert!(!answered(&mut said), "the visitor opened the microphone here");
+    std::thread::sleep(THEIR_PRESS_PASSED);
+    app.press("text:Answer").unwrap();
+    app.settle();
+    assert!(answered(&mut said));
 }

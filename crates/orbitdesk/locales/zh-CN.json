@@ -216,6 +216,7 @@
   "incoming.hangUp": "挂断",
   "incoming.inputBlocked": "你的鼠标和键盘已被阻止",
   "incoming.nobody": "当前没有人连接。",
+  "incoming.pressAgain": "未做任何更改：对方刚刚点击或输入过。请再试一次。",
   "incoming.privacyNotice": "隐私模式：你的屏幕已黑屏",
   "incoming.recordedHere": "正在本机录制",
   "incoming.reply": "回复",

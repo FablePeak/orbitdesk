@@ -216,6 +216,7 @@
   "incoming.hangUp": "通話を終了",
   "incoming.inputBlocked": "マウスとキーボードがブロックされています",
   "incoming.nobody": "接続している人はいません。",
+  "incoming.pressAgain": "変更されませんでした。相手がクリックや入力をした直後です。もう一度お試しください。",
   "incoming.privacyNotice": "プライバシーモード：画面は黒く表示されています",
   "incoming.recordedHere": "ここで録画中",
   "incoming.reply": "返信",

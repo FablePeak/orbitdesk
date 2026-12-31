@@ -216,6 +216,7 @@
   "incoming.hangUp": "掛斷",
   "incoming.inputBlocked": "你的滑鼠和鍵盤已被封鎖",
   "incoming.nobody": "目前沒有人連線。",
+  "incoming.pressAgain": "未做任何變更：對方剛剛點按或輸入過。請再試一次。",
   "incoming.privacyNotice": "隱私模式：你的螢幕已變黑",
   "incoming.recordedHere": "正在本機錄製",
   "incoming.reply": "回覆",

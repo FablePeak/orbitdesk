@@ -216,6 +216,7 @@
   "incoming.hangUp": "통화 종료",
   "incoming.inputBlocked": "마우스와 키보드가 차단되었습니다",
   "incoming.nobody": "연결된 사람이 없습니다.",
+  "incoming.pressAgain": "변경되지 않았습니다. 상대방이 방금 클릭하거나 입력했습니다. 다시 시도하세요.",
   "incoming.privacyNotice": "개인 정보 모드: 화면이 검게 표시됩니다",
   "incoming.recordedHere": "여기서 녹화 중",
   "incoming.reply": "답장",

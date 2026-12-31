@@ -216,6 +216,7 @@
   "incoming.hangUp": "Ophangen",
   "incoming.inputBlocked": "Uw muis en toetsenbord zijn geblokkeerd",
   "incoming.nobody": "Er is niemand verbonden.",
+  "incoming.pressAgain": "Er is niets gewijzigd: de ander had net geklikt of getypt. Probeer het opnieuw.",
   "incoming.privacyNotice": "Privémodus: je scherm is zwart",
   "incoming.recordedHere": "Hier opgenomen",
   "incoming.reply": "Antwoorden",

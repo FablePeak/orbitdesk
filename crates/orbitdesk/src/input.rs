@@ -3,9 +3,38 @@
 
 use crate::capture::{Control, Geometry};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Keyboard, Mouse, Settings};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 use orbitdesk_proto::msg::{Key, MouseButton, Msg, RemoteAction};
 use tracing::warn;
+
+/// How long after the other side's last press a press that arrives here is
+/// still taken for theirs.
+const THEIRS: Duration = Duration::from_secs(1);
+
+/// When the other side last pressed a button or a key here: the screens can't
+/// tell where a press came from, and mustn't let one from a session give the
+/// session more. Every session's injector writes it.
+#[derive(Clone, Default)]
+pub struct Pressed(Arc<Mutex<Option<Instant>>>);
+
+impl Pressed {
+    /// About to inject a press, or just did.
+    pub fn now(&self) {
+        *self.0.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// Whether a press that arrives now may well be theirs.
+    pub fn lately(&self) -> bool {
+        self.0.lock().unwrap().is_some_and(|at| at.elapsed() < THEIRS)
+    }
+}
+
+/// Whether injecting `m` can press something. Moving the pointer and
+/// scrolling can't.
+fn presses(m: &Msg) -> bool {
+    matches!(m, Msg::MouseButton { .. } | Msg::Key { .. } | Msg::Text(_) | Msg::Action(RemoteAction::CtrlAltDel))
+}
 
 pub struct Injector {
     tx: mpsc::Sender<Cmd>,
@@ -53,15 +82,15 @@ impl Held {
 
 impl Injector {
     #[cfg(not(target_os = "linux"))]
-    pub fn spawn(ctl: Arc<Control>) -> Self {
-        Self::spawn_enigo(ctl)
+    pub fn spawn(ctl: Arc<Control>, pressed: Pressed) -> Self {
+        Self::spawn_enigo(ctl, pressed)
     }
 
     /// On Wayland the desktop portal moves the mouse and types, when it
     /// offered to; otherwise enigo does (X11, or wlroots' virtual input).
     #[cfg(target_os = "linux")]
-    pub fn spawn(ctl: Arc<Control>, portal: Option<Arc<crate::wayland::Portal>>) -> Self {
-        let Some(portal) = portal else { return Self::spawn_enigo(ctl) };
+    pub fn spawn(ctl: Arc<Control>, pressed: Pressed, portal: Option<Arc<crate::wayland::Portal>>) -> Self {
+        let Some(portal) = portal else { return Self::spawn_enigo(ctl, pressed) };
         let (tx, rx) = mpsc::channel::<Cmd>();
         std::thread::Builder::new()
             .name("orbitdesk-input".into())
@@ -70,16 +99,30 @@ impl Injector {
                 let mut input = crate::wayland::PortalInput::new(portal);
                 while let Ok(c) = rx.recv() {
                     match c {
-                        Cmd::Input(m) => input.apply(&ctl, m),
-                        Cmd::ReleaseAll => input.release_all(),
+                        Cmd::Input(m) => {
+                            let press = presses(&m);
+                            if press {
+                                pressed.now();
+                            }
+                            input.apply(&ctl, m);
+                            if press {
+                                pressed.now();
+                            }
+                        }
+                        // Letting go completes a click that was held.
+                        Cmd::ReleaseAll => {
+                            pressed.now();
+                            input.release_all();
+                        }
                     }
                 }
+                pressed.now();
             })
             .expect("spawn input");
         Injector { tx }
     }
 
-    fn spawn_enigo(ctl: Arc<Control>) -> Self {
+    fn spawn_enigo(ctl: Arc<Control>, pressed: Pressed) -> Self {
         let (tx, rx) = mpsc::channel::<Cmd>();
         std::thread::Builder::new()
             .name("orbitdesk-input".into())
@@ -94,7 +137,12 @@ impl Injector {
                 let mut held = Held::default();
                 let mut desk = crate::desktop::Follow::default();
                 let release = |enigo: &mut Enigo, held: &mut Held| {
-                    for m in held.releases() {
+                    let ups = held.releases();
+                    // Letting go completes a click that was held.
+                    if !ups.is_empty() {
+                        pressed.now();
+                    }
+                    for m in ups {
                         let _ = apply(enigo, &ctl, m);
                     }
                 };
@@ -103,8 +151,16 @@ impl Injector {
                     match c {
                         Cmd::Input(m) => {
                             held.note(&m);
+                            // Before and after: a long text takes a while.
+                            let press = presses(&m);
+                            if press {
+                                pressed.now();
+                            }
                             if let Err(e) = apply(&mut enigo, &ctl, m) {
                                 warn!("input: {e}");
+                            }
+                            if press {
+                                pressed.now();
                             }
                         }
                         Cmd::ReleaseAll => release(&mut enigo, &mut held),
@@ -269,5 +325,31 @@ mod tests {
             )
         );
         assert!(h.releases().is_empty(), "forgotten once let go");
+    }
+
+    #[test]
+    fn moving_and_scrolling_press_nothing() {
+        assert!(!presses(&Msg::MouseMove { x: 1, y: 1 }));
+        assert!(!presses(&Msg::Scroll { dx: 0, dy: 1 }));
+        assert!(presses(&Msg::MouseButton { button: MouseButton::Left, down: false }));
+        assert!(presses(&Msg::Key { key: Key::Space, down: true }));
+        assert!(presses(&Msg::Text("a".into())));
+    }
+
+    /// Through the real injector, with a key no system has: nothing is typed.
+    #[cfg(windows)]
+    #[test]
+    fn what_is_injected_is_remembered() {
+        assert!(map_key(Key::F(24)).is_none());
+        let pressed = Pressed::default();
+        let injector = Injector::spawn(Control::new(), pressed.clone());
+        assert!(!pressed.lately());
+        injector.send(Msg::Key { key: Key::F(24), down: true });
+        injector.send(Msg::Key { key: Key::F(24), down: false });
+        let end = Instant::now() + Duration::from_secs(10);
+        while !pressed.lately() {
+            assert!(Instant::now() < end, "the press was never noted");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

@@ -216,6 +216,7 @@
   "incoming.hangUp": "Hang up",
   "incoming.inputBlocked": "Your mouse and keyboard are blocked",
   "incoming.nobody": "No one is connected.",
+  "incoming.pressAgain": "Nothing changed: the other side had just clicked or typed. Try again.",
   "incoming.privacyNotice": "Privacy mode: your screen is black",
   "incoming.recordedHere": "Recorded here",
   "incoming.reply": "Reply",

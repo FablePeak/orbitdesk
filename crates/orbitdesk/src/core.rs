@@ -222,6 +222,8 @@ pub struct Core {
     pub rt: tokio::runtime::Handle,
     /// Called when state changes (GUI repaint).
     pub notify: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// When the other side last pressed something here.
+    pub pressed: crate::input::Pressed,
     reconnect: tokio::sync::Notify,
     /// A window is open, so someone can answer accept prompts.
     pub ui: std::sync::atomic::AtomicBool,
@@ -281,6 +283,7 @@ impl Core {
             punches: Mutex::new(HashMap::new()),
             rt: rt.clone(),
             notify: Mutex::new(None),
+            pressed: Default::default(),
             reconnect: tokio::sync::Notify::new(),
             ui: std::sync::atomic::AtomicBool::new(false),
             host_mode: host,

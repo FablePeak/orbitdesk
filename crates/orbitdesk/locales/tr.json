@@ -216,6 +216,7 @@
   "incoming.hangUp": "Kapat",
   "incoming.inputBlocked": "Fareniz ve klavyeniz engellendi",
   "incoming.nobody": "Kimse bağlı değil.",
+  "incoming.pressAgain": "Hiçbir şey değişmedi: karşı taraf az önce tıkladı veya yazdı. Tekrar deneyin.",
   "incoming.privacyNotice": "Gizli mod: ekranınız siyah",
   "incoming.recordedHere": "Burada kaydediliyor",
   "incoming.reply": "Yanıtla",

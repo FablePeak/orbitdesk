@@ -216,6 +216,7 @@
   "incoming.hangUp": "Desligar",
   "incoming.inputBlocked": "Seu mouse e teclado estão bloqueados",
   "incoming.nobody": "Ninguém está conectado.",
+  "incoming.pressAgain": "Nada mudou: o outro lado tinha acabado de clicar ou digitar. Tente de novo.",
   "incoming.privacyNotice": "Modo privado: sua tela está preta",
   "incoming.recordedHere": "Gravado aqui",
   "incoming.reply": "Responder",
