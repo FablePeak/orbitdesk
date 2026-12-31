@@ -11,9 +11,10 @@ Material 3), which this design replaced, is in the history.
 ## The idea
 
 Your computer stands in the middle of a turning plate. The computers you can
-reach stand on rings around it: online ones on the two inner rings, offline
-ones on the edge. Picking one turns the plate until it faces you, and its card
-opens. The product name says the same thing.
+reach stand on rings around it: up to five share the inner ring, evenly round
+it; of more, online ones take the two inner rings and offline ones the edge.
+Picking one turns the plate until it faces you, and its card opens. No name is
+put under the bar or the card. The product name says the same thing.
 
 The plate holds at most 15 computers besides yours. When there are more, a
 button at its lower left says how many and opens the list, where all of them
@@ -104,7 +105,8 @@ picked tag shows a tick in its color where its dot was.
   700), and flips above when there's no room. The current choice has a tick and
   heavier type; menus have icons. Arrow keys, Home, End, typing a first letter,
   Enter, Escape and a click outside all work, and focus goes back to the
-  trigger. System dropdowns are not used.
+  trigger (from a session's toolbar, on to the remote screen). System
+  dropdowns are not used.
 - **Field**: 48 high, label above, one error line below.
 - **Code field**: six boxes. Typing moves on, Backspace moves back, pasting
   fills all six, and the sixth digit submits. The cursor stays in the
@@ -123,6 +125,11 @@ picked tag shows a tick in its color where its dot was.
 | Settings | General, Security, Network, Display, Account, Updates, About; everything the current sections have | `ui/home.rs` |
 | Sign in | email and code on two sides of one card, over the plate behind a veil; password and single sign-on below | login dialog in `ui/home.rs` |
 | Terminal, Tunnels, Recordings | flat content in the same panels | `ui/terminal.rs`, `ui/tunnels.rs`, `ui/recordings.rs` |
+
+In a session the keyboard belongs to the other computer. A press on the
+toolbar leaves it there, and it is back after a menu, a dialog or anything
+done on the toolbar; the chat box keeps it while it is what was typed in. Tab
+walks the toolbar, which keeps the keyboard until something is used or Escape.
 
 Default window 1120 × 720, smallest 880 × 560. Below 1000 wide or 660 high the
 card's actions show icons only. Below 820 wide the rail moves to the bottom.
