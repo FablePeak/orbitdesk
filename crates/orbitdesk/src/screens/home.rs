@@ -2,6 +2,7 @@
 //! computers known here.
 
 use nsh_base::theme;
+use nsh_core::animation::MotionSpec;
 use nsh_core::element::set_clipboard_text;
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::{RemoteAction, SessionKind};
@@ -16,7 +17,7 @@ use crate::books::Which;
 use crate::config::SceneMode;
 use crate::core::Link;
 use crate::ui::Toasts;
-use crate::ui::{self, Entry, Icon, Look, radius, toasts};
+use crate::ui::{self, Entry, Icon, Look, motion, radius, toasts};
 
 /// The width of the two panels, narrower in a small window.
 fn dock_width() -> Points {
@@ -61,6 +62,12 @@ pub fn home() -> View {
     let can_orbit = computed(move || drawable && store.cfg.get().scene != SceneMode::Off);
     let orbit = computed(move || can_orbit.get() && store.orbit.get());
     let (id_dialog, change) = super::settings::change_id(store, Jobs::new(), toasts());
+    // What is there when Home opens comes in with the page; only a change
+    // between the plate and the list moves them by themselves.
+    let switched = stored(false);
+    Jobs::new().later(async move {
+        switched.replace(true);
+    });
     view()
         .flex_1()
         .relative()
@@ -68,9 +75,13 @@ pub fn home() -> View {
         .style_when(|| !super::shell::narrow(), |s| s.flex_row())
         // First, so the panels lie over it. In a narrow window it has its own
         // room under them instead.
-        .child(when(move || orbit.get() && !super::shell::narrow(), move || plate(state)))
+        .perspective(px(1400.0))
+        .child(when(
+            move || orbit.get() && !super::shell::narrow(),
+            move || comes_in(view().absolute().inset_0().child(plate(state)), switched, motion::tilt_up()),
+        ))
         .child(dock(state, change))
-        .child(computers(state, can_orbit, orbit))
+        .child(computers(state, can_orbit, orbit, switched))
         // Over everything, while there is a question.
         .child(browse_view::dialogs(store))
         .child(id_dialog)
@@ -340,7 +351,7 @@ fn listed(state: State, store: Store) -> Vec<Computer> {
         .collect()
 }
 
-fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl IntoElement {
+fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: Stored<bool>) -> impl IntoElement {
     let store = store();
     let tabs: Vec<(Tab, fn() -> SharedString)> = Tab::ALL
         .into_iter()
@@ -411,7 +422,11 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl Int
         .gap_3()
         // Empty room lets the pointer through to the plate behind.
         .pointer_events(PointerEvents::BoxNone)
-        .child(when(move || orbit.get() && super::shell::narrow(), move || plate(state)))
+        .perspective(px(1400.0))
+        .child(when(
+            move || orbit.get() && super::shell::narrow(),
+            move || comes_in(view().flex_1().min_h(px(0.0)).child(plate(state)), switched, motion::tilt_up()),
+        ))
         .child(bar.child(tools))
         .child(when(
             move || store.browse.tab.get() == Tab::AddressBook,
@@ -420,19 +435,33 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl Int
         .child(when(
             move || !orbit.get(),
             move || {
-                view()
+                let list = view()
                     .flex_1()
                     .min_h(px(0.0))
                     .flex_row()
                     .gap_3()
                     .child(peer_list(state))
-                    .child(chosen_card(state, computed(move || state.chosen.get())))
+                    .child(chosen_card(state, computed(move || state.chosen.get())));
+                comes_in(list, switched, motion::unfold())
             },
         ))
         .child(when(
             move || orbit.get(),
             move || view().absolute().right(px(20.0)).bottom(px(20.0)).child(chosen_card(state, front(state))),
         ))
+}
+
+/// `view` moving in as `spec` says, once Home has been shown: faintly
+/// appearing only when motion is off.
+fn comes_in(view: View, switched: Stored<bool>, spec: MotionSpec) -> View {
+    if !switched.with(|s| *s) || reduce_motion() {
+        return view;
+    }
+    let enter = nsh_core::element::motion();
+    Jobs::new().later(async move {
+        enter.play(spec);
+    });
+    view.bind_motion(&enter)
 }
 
 /// The computer at the front of the plate: the one picked, or the first.

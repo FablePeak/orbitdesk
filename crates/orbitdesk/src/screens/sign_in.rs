@@ -363,7 +363,7 @@ fn card(flow: Flow) -> impl IntoElement {
     });
     if !reduce_motion() {
         jobs.later(async move {
-            spin.play(turn_in());
+            spin.play(tokens::turn_in());
         });
     }
     // nsh gives depth to an element's children, so the perspective is on a
@@ -375,13 +375,6 @@ fn card(flow: Flow) -> impl IntoElement {
             .bind_motion(&spin)
             .child(dynamic(move || face(flow, shown.get()))),
     )
-}
-
-/// How a card comes in: turned a little away, and a little smaller.
-fn turn_in() -> MotionSpec {
-    MotionSpec::new(KeyframeTiming::new(tokens::SLOW as f32).easing(tokens::CURVE))
-        .values(MotionChannel::RotateY, [-9.0, 0.0])
-        .values(MotionChannel::Scale, [0.97, 1.0])
 }
 
 /// A face's badge and heading.
@@ -503,7 +496,17 @@ fn code_face(flow: Flow, app: bool) -> View {
             flow.pressed.get();
             !flow.busy.get()
         };
-        code_boxes(flow.code, idle, move || flow.by_email(false)).into_element()
+        // A wrong code shakes them, once.
+        let shake = nsh_core::element::motion();
+        effect(move || {
+            if !flow.error.get().is_empty() && !reduce_motion() {
+                shake.play(tokens::shake());
+            }
+        });
+        view()
+            .bind_motion(&shake)
+            .child(code_boxes(flow.code, idle, move || flow.by_email(false)))
+            .into_element()
         })
         .child(error_line(flow))
         // Under the boxes: the emailed code's words say "above".

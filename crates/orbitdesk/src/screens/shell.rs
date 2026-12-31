@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 
 use super::{
     brand,
-    store::{Place, store},
+    store::{Place, Store, store},
 };
 use crate::ui::{self, Eased, Icon, motion, radius};
 
@@ -33,6 +33,19 @@ const PLACES: [(Place, Icon, &str); 6] = [
     (Place::Settings, Icon::Gear, "rail.settings"),
     (Place::SignIn, Icon::User, "rail.signIn"),
 ];
+
+/// The place shown, turning in each time it changes.
+fn view_turning(store: Store, places: impl Fn(Place) -> AnyElement + 'static) -> View {
+    let enter = nsh_core::element::motion();
+    let first = stored(true);
+    effect(move || {
+        store.place.get();
+        if !first.replace(false) && !reduce_motion() {
+            enter.play(motion::turn_in());
+        }
+    });
+    view().flex_1().min_h(px(0.0)).bind_motion(&enter).child(dynamic(move || places(store.place.get())))
+}
 
 fn rail() -> impl IntoElement {
     let mut items = tabs()
@@ -156,7 +169,8 @@ pub fn shell(places: impl Fn(Place) -> AnyElement + 'static) -> impl IntoElement
                         .min_h(px(0.0))
                         .relative()
                         .overflow_hidden()
-                        .child(dynamic(move || places(store.place.get()))),
+                        .perspective(px(1400.0))
+                        .child(view_turning(store, places)),
                 ),
         )
 }
