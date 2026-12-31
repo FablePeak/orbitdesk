@@ -1,7 +1,6 @@
 //! The panels content sits on, and the small things on them.
 
 use nsh_base::theme;
-use nsh_core::Color;
 use nsh_core::prelude::*;
 
 use super::{radius, theme as tokens};
@@ -13,7 +12,7 @@ pub fn drop_shadow() -> [BoxShadow; 2] {
         offset_y: px(offset),
         blur: px(blur),
         spread: px(0.0),
-        color: Color::rgba(0, 20, 26, alpha),
+        color: tokens::shade(alpha),
         inset: false,
     };
     [layer(18.0, 40.0, 87), layer(3.0, 8.0, 56)]

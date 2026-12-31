@@ -25,7 +25,7 @@ use tokio::sync::Notify;
 
 use self::files::{Files, Side};
 use self::input::{Held, KeyIn};
-pub use self::model::{AskKind, Call, ChatLine, Dialog, State};
+pub use self::model::{AskKind, Call, ChatLine, Dialog, State, engine_words};
 use self::model::{Effect, Setup, apply};
 use self::picture::Picture;
 use self::term::Terminal;
@@ -33,7 +33,7 @@ use self::tunnels::Tunnels;
 pub use self::files::size_words;
 pub use self::view::{file_sessions, sessions, windows};
 use super::store::{Place, Store};
-use crate::ui::Toasts;
+use crate::ui::{Toasts, motion};
 use crate::config::ViewOpts;
 use crate::tunnel::Forward;
 use crate::controller::{self, Event, FileCmd, TunnelCmd};
@@ -83,14 +83,50 @@ pub struct Sessions {
     pub front: Signal<u64>,
     /// All of them side by side instead of the front one.
     pub deck: Signal<bool>,
+    /// The deck was just left: it is still over the session, while its card
+    /// grows into place.
+    pub leaving: Signal<bool>,
     /// The ones in windows of their own.
     pub apart: Signal<Vec<u64>>,
     next: Stored<u64>,
+    /// Where the store was made, for what outlives the view that asked.
+    owner: Owner,
 }
 
 impl Sessions {
     pub fn new() -> Self {
-        Sessions { list: signal(Vec::new()), front: signal(0), deck: signal(false), apart: signal(Vec::new()), next: stored(0) }
+        Sessions {
+            list: signal(Vec::new()),
+            front: signal(0),
+            deck: signal(false),
+            leaving: signal(false),
+            apart: signal(Vec::new()),
+            next: stored(0),
+            owner: Owner::current(),
+        }
+    }
+
+    pub fn toggle_deck(&self) {
+        if self.deck.get_untracked() {
+            self.leave_deck();
+        } else {
+            self.leaving.set(false);
+            self.deck.set(true);
+        }
+    }
+
+    /// From the deck to the session in front: the chosen card grows to fill
+    /// the place, and by then the screen under it has been drawn, which would
+    /// show black until it is.
+    pub fn leave_deck(&self) {
+        let leaving = self.leaving;
+        if !reduce_motion() {
+            leaving.set(true);
+            self.owner.run(move || {
+                let _ = set_timeout(Duration::from_millis(motion::SLOW as u64), move || leaving.set(false));
+            });
+        }
+        self.deck.set(false);
     }
 
     pub fn get(&self, id: u64) -> Option<Session> {
@@ -106,6 +142,15 @@ impl Sessions {
         let mut list = self.list.get();
         self.apart.with(|apart| list.retain(|s| !apart.contains(&s.id)));
         list
+    }
+
+    /// Whether what the Sessions place shows is another computer's screen.
+    pub fn screen_in_front(&self) -> bool {
+        let here = self.here();
+        let front = self.front.get();
+        let decked = self.deck.get() && here.len() > 1;
+        let shown = here.iter().find(|s| s.id == front).or(here.last());
+        !decked && shown.is_some_and(|s| has_screen(s.state.with_untracked(|s| s.kind)))
     }
 
     /// The one that was in front left the main window: the newest there is
@@ -440,6 +485,8 @@ impl Session {
             return;
         }
         self.hang_up();
+        let was = self.state.get_untracked();
+        self.live.with(|l| l.setup = l.setup.again(&was));
         self.state.update(|s| {
             s.retry_at = None;
             s.closed = None;
@@ -458,6 +505,7 @@ impl Session {
         });
         let cfg = store.core().cfg();
         let old = self.state.get_untracked();
+        self.live.with(|l| l.setup = l.setup.again(&old));
         self.state.set(State::new(old.kind, cfg.quality, cfg.codec, old.opts));
         self.connect(store);
     }
@@ -538,6 +586,23 @@ impl Session {
         self.send(Msg::Text(secret));
         self.send(Msg::Key { key: Key::Enter, down: true });
         self.send(Msg::Key { key: Key::Enter, down: false });
+    }
+
+    /// Types what this computer's clipboard holds there, as keystrokes.
+    pub fn type_clipboard(&self, store: Store) {
+        let session = *self;
+        // The session's own task: what asks is a menu, gone in a moment, and
+        // its tasks with it.
+        self.owner.run(move || {
+            spawn(async move {
+                let words = clipboard_text().await;
+                if words.is_empty() {
+                    session.notice(store, t!("toolbar.clipboardEmpty"));
+                } else {
+                    session.send(Msg::Text(words));
+                }
+            });
+        });
     }
 
     pub fn close_dialog(&self) {
@@ -871,6 +936,122 @@ mod tests {
             });
             vec![main.into_element(), windows(store)]
         })
+    }
+
+    /// A session made to look connected whose words to the other computer can
+    /// be read.
+    #[component]
+    fn Heard() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        open(store, "111111111".into(), String::new(), SessionKind::Control);
+        let session = store.sessions.list.get_untracked()[0];
+        let (to_host, said) = tokio::sync::mpsc::unbounded_channel();
+        let (password, _) = tokio::sync::mpsc::unbounded_channel();
+        let (files, _) = tokio::sync::mpsc::unbounded_channel();
+        let (tunnels, _) = tokio::sync::mpsc::unbounded_channel();
+        let (record, _) = tokio::sync::mpsc::unbounded_channel();
+        let (_, events) = std::sync::mpsc::channel();
+        session.live.with(|l| {
+            let clipboard = Arc::default();
+            l.handle = Some(controller::Handle { to_host, password, files, tunnels, record, clipboard, events });
+        });
+        session.state.update(|s| {
+            s.connected = true;
+            s.perms = orbitdesk_proto::msg::Permissions::ALL;
+        });
+        let said = stored(said);
+        let heard = signal(String::new());
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(move || {
+                view()
+                    .flex_1()
+                    .child(ui::button(ui::Look::Soft, || "listen", move || {
+                        said.with(|said| {
+                            while let Ok(msg) = said.try_recv() {
+                                if let Msg::Text(words) = msg {
+                                    heard.set(words);
+                                }
+                            }
+                        })
+                    }))
+                    .child(text(move || format!("heard [{}]", heard.get())))
+                    .child(sessions())
+            });
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    #[test]
+    fn the_clipboard_is_typed_from_the_actions_menu() {
+        let mut app = desktop(Root::of::<Heard>());
+        app.set_clipboard(Some("typed over there".into()));
+        app.wait_for("label:en-US.toolbar.actions").unwrap();
+        app.press("label:en-US.toolbar.actions").unwrap();
+        app.press("role:menu >> text:en-US.toolbar.typeClipboard").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.wait_for("text:heard [typed over there]").unwrap();
+    }
+
+    /// What the engine of [`Asked`] says is sent here, and then rung.
+    static ENGINE: std::sync::Mutex<Option<(std::sync::mpsc::Sender<Event>, Arc<Notify>)>> = std::sync::Mutex::new(None);
+
+    /// A session with an engine behind it that the test speaks for.
+    #[component]
+    fn Asked() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        open(store, "111111111".into(), String::new(), SessionKind::Control);
+        let session = store.sessions.list.get_untracked()[0];
+        let (to_host, _) = tokio::sync::mpsc::unbounded_channel();
+        let (password, typed) = tokio::sync::mpsc::unbounded_channel();
+        let (files, _) = tokio::sync::mpsc::unbounded_channel();
+        let (tunnels, _) = tokio::sync::mpsc::unbounded_channel();
+        let (record, _) = tokio::sync::mpsc::unbounded_channel();
+        let (says, events) = std::sync::mpsc::channel();
+        stored(typed);
+        session.live.with(|l| {
+            let clipboard = Arc::default();
+            l.handle = Some(controller::Handle { to_host, password, files, tunnels, record, clipboard, events });
+            *ENGINE.lock().unwrap() = Some((says, l.ring.clone()));
+        });
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(sessions);
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    fn engine_says(event: Event) {
+        let engine = ENGINE.lock().unwrap();
+        let (says, ring) = engine.as_ref().unwrap();
+        says.send(event).unwrap();
+        ring.notify_one();
+    }
+
+    #[test]
+    fn the_cursor_goes_to_the_two_step_code_box() {
+        let mut app = desktop(Root::of::<Asked>());
+        app.settle();
+        // With a click there also awaited, the password box stays until the
+        // code is asked for; without, the card says it is checking.
+        for waiting in [true, false] {
+            engine_says(Event::NeedPassword { waiting, error: None });
+            app.wait_for("label:en-US.settings.security.password").unwrap();
+            app.type_text("secret", "pw").unwrap();
+            app.press_key("Enter").unwrap();
+            app.settle();
+            engine_says(Event::NeedCode { error: None });
+            app.wait_for("label:en-US.signin.verificationCode").unwrap();
+            app.settle();
+            app.press_char("7").unwrap();
+            assert_eq!(app.screen().input_text("secret").unwrap(), Some("7"), "waiting: {waiting}");
+        }
     }
 
     fn two_connected() -> Headless {

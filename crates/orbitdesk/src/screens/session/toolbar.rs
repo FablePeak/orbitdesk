@@ -235,7 +235,7 @@ fn bar(store: Store, session: Session, on_top: Signal<bool>) -> View {
             },
             move || {
                 toggle_tool(
-                    || Icon::Eye,
+                    || Icon::ScreenOff,
                     Look::Soft,
                     move || if private.get() { t!("toolbar.privacyOff") } else { t!("toolbar.privacyOn") }.to_string(),
                     move || private.get(),
@@ -410,8 +410,13 @@ fn picture_menu(store: Store, session: Session, on_top: Signal<bool>) -> Vec<Ent
         }
     };
     out.push(Entry::toggle(t!("toolbar.keepOnTop"), on_top.get_untracked(), level));
+    // A window of its own has only the screen in it already.
+    let main = !store.sessions.is_apart(session.id);
     out.push(Entry::toggle(t!("toolbar.fullScreen"), full, move || {
-        window.set_mode(if full { WindowMode::Normal } else { WindowMode::FullScreen })
+        window.set_mode(if full { WindowMode::Normal } else { WindowMode::FullScreen });
+        if main {
+            store.full_screen.set(!full);
+        }
     }));
     out
 }
@@ -465,16 +470,7 @@ fn action_menu(store: Store, session: Session) -> Vec<Entry> {
             group.push(ask(Icon::Shield, t!("toolbar.osPassword").into(), Dialog::OsPassword));
         }
         if !cfg.flag("hide-toolbar-send-clipboard-keystrokes") {
-            group.push(Entry::new(Icon::Copy, t!("toolbar.typeClipboard"), move || {
-                spawn(async move {
-                    let words = clipboard_text().await;
-                    if words.is_empty() {
-                        session.notice(store, t!("toolbar.clipboardEmpty"));
-                    } else {
-                        session.send(Msg::Text(words));
-                    }
-                });
-            }));
+            group.push(Entry::new(Icon::Copy, t!("toolbar.typeClipboard"), move || session.type_clipboard(store)));
         }
         if s.info.as_ref().is_some_and(|i| i.os == "windows") {
             group.push(act(Icon::Up, t!("toolbar.elevate").into(), RemoteAction::Elevate));

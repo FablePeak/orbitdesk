@@ -15,6 +15,10 @@ reach stand on rings around it: online ones on the two inner rings, offline
 ones on the edge. Picking one turns the plate until it faces you, and its card
 opens. The product name says the same thing.
 
+The plate holds at most 15 computers besides yours. When there are more, a
+button at its lower left says how many and opens the list, where all of them
+are.
+
 Three rules keep the 3D useful:
 
 1. **Anything you read or type into is flat at rest.** Tilt is for arriving,

@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use nsh_base::{SelectEntry, SelectItem, context_menu as base_context, menu as base_menu, menu_item, menu_separator, select, theme};
+use nsh_base::{SelectElement, SelectEntry, SelectItem, context_menu as base_context, menu as base_menu, menu_item, menu_separator, select, theme};
 use nsh_core::element::{StyleRefinement, TransformOrigin};
 use nsh_core::prelude::*;
 
@@ -48,7 +48,7 @@ pub fn pick(
     items: impl Fn() -> Vec<(SharedString, SharedString)> + Clone + 'static,
     value: impl Fn() -> SharedString + Clone + 'static,
     on_change: impl Fn(&str) + 'static,
-) -> impl IntoElement {
+) -> SelectElement {
     let shown = {
         let (items, value) = (items.clone(), value.clone());
         move || {
@@ -67,6 +67,8 @@ pub fn pick(
         })
         .accessibility_label(move || Some(label()))
         .offset(px(8.0))
+        // One that can't be opened looks it.
+        .disabled_style(|s| s.opacity(0.45))
         .popup_style(|s| surface(s).max_h(px(360.0)))
         .popup_starting_style(folded)
         .popup_ending_style(gone)

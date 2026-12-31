@@ -16,6 +16,7 @@ use orbitdesk_proto::rendezvous::{EmailOffer, LoginResult, SsoBegin, SsoButton};
 use super::job::Jobs;
 use super::peers::{Tab, known};
 use super::scene::{self, Body};
+use super::session::engine_words;
 use super::store::{Store, store};
 use crate::config::SceneMode;
 use crate::ui::{self, Icon, Look, motion as tokens, radius, toasts};
@@ -38,6 +39,15 @@ enum Step {
     Browser,
 }
 
+/// The code a password login still asks for.
+#[derive(Clone, PartialEq)]
+enum Second {
+    /// The authenticator app gives it.
+    App,
+    /// The server emailed it to this address, partly hidden.
+    Mail(String),
+}
+
 #[derive(Clone, Copy)]
 struct Flow {
     store: Store,
@@ -52,7 +62,7 @@ struct Flow {
     user: Signal<String>,
     password: Signal<String>,
     /// The password login also needs a code.
-    need_code: Signal<bool>,
+    need_code: Signal<Option<Second>>,
     offer: Signal<Option<EmailOffer>>,
     providers: Signal<Vec<SsoButton>>,
     browser: Signal<Option<SsoBegin>>,
@@ -76,7 +86,7 @@ pub fn sign_in() -> View {
         sent_to: signal(String::new()),
         user: signal(String::new()),
         password: signal(String::new()),
-        need_code: signal(false),
+        need_code: signal(None),
         offer: signal(None),
         providers: signal(Vec::new()),
         browser: signal(None),
@@ -164,7 +174,9 @@ impl Flow {
     }
 
     fn fail(self, why: impl Into<SharedString>) {
-        self.error.set(why.into());
+        // The server says its refusals in English.
+        let why: SharedString = why.into();
+        self.error.set(engine_words(&why).into());
     }
 
     fn signed_in(self, account: &str) {
@@ -248,9 +260,8 @@ impl Flow {
             self.busy.set(false);
             match r {
                 Some(Ok(LoginResult::Ok { account, .. })) => self.signed_in(&account),
-                Some(Ok(LoginResult::NeedCode | LoginResult::NeedEmailCode { .. })) => {
-                    self.need_code.set(true);
-                }
+                Some(Ok(LoginResult::NeedCode)) => self.need_code.set(Some(Second::App)),
+                Some(Ok(LoginResult::NeedEmailCode { to })) => self.need_code.set(Some(Second::Mail(to))),
                 Some(Ok(LoginResult::Failed(e))) => self.fail(e),
                 Some(Err(e)) => self.fail(format!("{e:#}")),
                 None => self.fail(t!("signin.failed")),
@@ -313,7 +324,7 @@ impl Flow {
     fn go(self, step: Step) {
         self.error.set(SharedString::default());
         self.code.set(String::new());
-        self.need_code.set(false);
+        self.need_code.set(None);
         self.step.set(step);
     }
 
@@ -527,11 +538,10 @@ fn code_face(flow: Flow, app: bool) -> View {
                 .disabled(move || flow.busy.get())
                 .test_id("sign-in"),
         )
-        // Side by side where their words fit, one under the other where not.
+        // One under the other: side by side they would move as the countdown
+        // ends, from under the pointer waiting on them.
         .child(
             view()
-                .flex_row()
-                .flex_wrap()
                 .gap_2()
                 .child(when(
                     move || !app,
@@ -545,12 +555,9 @@ fn code_face(flow: Flow, app: bool) -> View {
                         };
                         ui::button(Look::Soft, words, move || flow.by_email(true))
                             .disabled(move || flow.busy.get() || flow.wait.get() > 0)
-                            .flex_grow(1.0)
                     },
                 ))
-                .child(
-                    ui::button(Look::Soft, || t!("signin.otherAddress"), move || flow.go(Step::Email)).flex_grow(1.0),
-                ),
+                .child(ui::button(Look::Soft, || t!("signin.otherAddress"), move || flow.go(Step::Email))),
         )
 }
 
@@ -639,18 +646,24 @@ fn password_face(flow: Flow) -> View {
                         .on_submit(move |_: &str| flow.by_password()),
                 )
                 .child(when(
-                    move || flow.need_code.get(),
+                    move || flow.need_code.get().is_some(),
                     move || {
                         view()
                             .gap_2()
-                            .child(ui::note(|| t!("signin.codeOptional")))
                             .child(
                                 ui::text_box(flow.code)
                                     .placeholder(t!("signin.verificationCode"))
                                     .label(t!("signin.verificationCode"))
                                     .test_id("password-code")
+                                    .auto_focus(true)
                                     .on_submit(move |_: &str| flow.by_password()),
                             )
+                            // Which code, and where it is. Under the box: the
+                            // words for an emailed one say "above".
+                            .child(ui::note(move || match flow.need_code.get() {
+                                Some(Second::Mail(to)) => t!("signin.codeSent", email = to),
+                                _ => t!("signin.twoStepHint"),
+                            }))
                     },
                 ))
                 .child(

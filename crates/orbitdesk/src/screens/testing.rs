@@ -1,17 +1,19 @@
 //! The whole app, run headless on a desktop, for the tests of its screens.
 
-use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
 
 use futures_util::{SinkExt, StreamExt};
 use nsh_core::platform::Os;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use orbitdesk_proto::msg::{Permissions, SessionKind};
 use orbitdesk_proto::rendezvous::{EmailOffer, FromServer, LoginResult, ToServer};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::config::{Config, Peer};
-use crate::core::{Core, CoreRef};
+use crate::core::{Call, Core, CoreRef, Incoming};
 
 static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()
@@ -37,6 +39,31 @@ pub fn core(server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
     // As the command line has it: the app asks GitHub for nothing.
     core.ui.store(false, Ordering::Relaxed);
     core
+}
+
+/// Someone is controlling this computer, with leave to change its settings or
+/// without. The screens hear of it once the engine says so (`core.changed()`).
+pub fn controlled(core: &CoreRef, remote_config: bool) {
+    let perms = Permissions { remote_config, ..Permissions::ALL };
+    // Nobody reads the other end: what is said to them goes nowhere.
+    let (to_peer, _) = tokio::sync::mpsc::unbounded_channel();
+    core.state.lock().unwrap().incoming.push(Incoming {
+        session: "test".into(),
+        who: "Visitor (123 456 789)".into(),
+        user: None,
+        kind: SessionKind::Control,
+        cancel: Arc::new(tokio::sync::Notify::new()),
+        to_peer,
+        chat: Vec::new(),
+        perms: Arc::new(Mutex::new(perms)),
+        allowed: Permissions::ALL,
+        started: Instant::now(),
+        privacy: false,
+        blocked: false,
+        recording: false,
+        host_recording: false,
+        call: Call::None,
+    });
 }
 
 /// `root` on a desktop, where it has windows, at the size the design is for.

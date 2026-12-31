@@ -993,3 +993,13 @@ mod assign_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod manifest_tests {
+    /// The updater and the packages go by nsh.json, the program by Cargo.toml.
+    #[test]
+    fn nsh_json_and_cargo_toml_carry_the_same_version() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
+        assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+    }
+}

@@ -6,8 +6,11 @@ use nsh_core::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
-    Orbit,
+    Cube,
+    Globe,
     Screens,
+    ScreenOff,
+    EyeOff,
     Files,
     Ask,
     Gear,
@@ -60,7 +63,10 @@ pub enum Icon {
 impl Icon {
     fn path(self) -> &'static str {
         match self {
-            Icon::Orbit => "M3 12a9 4 0 1 0 18 0a9 4 0 1 0-18 0M9 9h6v5H9z",
+            Icon::Cube => "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500 12 12l8-4.500M12 12v9",
+            Icon::Globe => "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M3 12h18M12 3c3 3 3 15 0 18-3-3-3-15 0-18",
+            Icon::ScreenOff => "M3 5h18v11H3zM8 20h8M4 3l16 17",
+            Icon::EyeOff => "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M4 4l16 16",
             Icon::Screens => "M3 5h13v9H3zM8 18h13V9",
             Icon::Files => "M4 6h6l2 2h8v11H4z",
             Icon::Ask => "M12 4v9m0 0-3-3m3 3 3-3M4 14v5h16v-5",

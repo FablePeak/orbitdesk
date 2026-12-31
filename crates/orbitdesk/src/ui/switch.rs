@@ -18,6 +18,8 @@ pub fn switch(
         .accessibility_label(move || Some(label()))
         .flex_none()
         .cursor_pointer()
+        // One that can't be turned looks it.
+        .disabled_style(|s| s.opacity(0.45).cursor(Cursor::Default))
         .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring).outline_offset(px(2.0)))
         .track_style(|s| {
             s.w(px(46.0))

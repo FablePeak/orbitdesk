@@ -17,7 +17,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     selected: impl Fn() -> T + Copy + 'static,
     on_select: impl Fn(T) + Copy + 'static,
 ) -> TabsElement {
-    row(named(items), selected, on_select, tokens::rail, tokens::stage_muted)
+    row(named(items), selected, on_select, tokens::rail, tokens::stage_muted, || false)
 }
 
 /// The same with a picture for each choice, where words don't fit; the words
@@ -28,7 +28,7 @@ pub fn segmented_icons<T: Copy + PartialEq + 'static>(
     on_select: impl Fn(T) + Copy + 'static,
 ) -> TabsElement {
     let items = items.into_iter().map(|(value, label, which)| (value, label, Some(which))).collect();
-    row(items, selected, on_select, tokens::rail, tokens::stage_muted)
+    row(items, selected, on_select, tokens::rail, tokens::stage_muted, || false)
 }
 
 fn named<T>(items: Vec<(T, fn() -> SharedString)>) -> Vec<(T, fn() -> SharedString, Option<Icon>)> {
@@ -40,8 +40,10 @@ pub fn choice<T: Copy + PartialEq + 'static>(
     items: Vec<(T, fn() -> SharedString)>,
     selected: impl Fn() -> T + Copy + 'static,
     on_select: impl Fn(T) + Copy + 'static,
+    // Shown, but not to be changed.
+    locked: impl Fn() -> bool + Copy + 'static,
 ) -> TabsElement {
-    row(named(items), selected, on_select, || theme().secondary, || theme().muted_foreground).self_start()
+    row(named(items), selected, on_select, || theme().secondary, || theme().muted_foreground, locked).self_start()
 }
 
 fn row<T: Copy + PartialEq + 'static>(
@@ -50,8 +52,10 @@ fn row<T: Copy + PartialEq + 'static>(
     on_select: impl Fn(T) + Copy + 'static,
     back: fn() -> AdaptiveColor,
     quiet: fn() -> AdaptiveColor,
+    locked: impl Fn() -> bool + Copy + 'static,
 ) -> TabsElement {
     let mut row = tabs()
+        .style_when(locked, |s| s.opacity(0.45))
         .flex_row()
         .flex_none()
         .p(px(4.0))
@@ -70,6 +74,7 @@ fn row<T: Copy + PartialEq + 'static>(
         let mut choice = tab()
                 .selected(chosen)
                 .on_press(move |_: &()| on_select(value))
+                .disabled(locked)
                 .cursor_pointer()
                 .h(px(38.0))
                 .px(px(11.0))

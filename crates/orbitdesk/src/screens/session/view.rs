@@ -47,24 +47,34 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
     });
     // The deck takes more than one.
     let decked = computed(move || all.deck.get() && listed.with(|l| l.len() > 1));
-    // Stays with the window while the sessions come and go.
-    let on_top = signal(false);
+    // Stays with the window while the sessions and the places come and go.
+    let on_top = store.on_top;
     view()
         .flex_1()
         .min_w(px(0.0))
         .min_h(px(0.0))
         .child(when(move || none.get(), move || empty(store, none_title, none_hint)))
-        .child(when(move || !none.get(), move || strip(store, listed, front)))
-        .child(dynamic(move || {
-            // Read on its own: the deck stays as the front one changes.
-            if decked.get() {
-                return deck::deck(store, listed, front).into_element();
-            }
-            match front.get() {
-                Some(session) => in_front(store, session, on_top).into_element(),
-                None => view().into_element(),
-            }
-        }))
+        .child(when(
+            move || !none.get(),
+            move || strip(store, listed, front).style_when(move || store.full_screen.get(), |s| s.hidden()),
+        ))
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .relative()
+                .child(dynamic(move || {
+                    if decked.get() {
+                        return view().into_element();
+                    }
+                    match front.get() {
+                        Some(session) => in_front(store, session, on_top).into_element(),
+                        None => view().into_element(),
+                    }
+                }))
+                // Over the session for a moment after it is left.
+                .child(when(move || decked.get() || all.leaving.get(), move || deck::deck(store, listed, front))),
+        )
 }
 
 fn empty(store: Store, title: &'static str, hint: &'static str) -> View {
@@ -130,7 +140,7 @@ fn strip(store: Store, listed: Memo<Vec<Session>>, front: Memo<Option<Session>>)
                     Icon::Screens,
                     || t!("session.all"),
                     move || all.deck.get(),
-                    move || all.deck.update(|d| *d = !*d),
+                    move || all.toggle_deck(),
                 )
                 .test_id("all-sessions");
                 view().pl(px(8.0)).child(ui::tip(button, || t!("session.all").into()))
@@ -143,7 +153,16 @@ fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> 
     let chosen = move || front.get().is_some_and(|s| s.id == session.id);
     let kind = session.state.with_untracked(|s| s.kind);
     let color = move || if chosen() { theme().foreground } else { tokens::stage_muted() };
+    // The one in front is in sight, however many there are.
+    let held = element_ref();
+    let in_front = computed(chosen);
+    effect(move || {
+        if in_front.get() {
+            after_answer(move || held.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest)));
+        }
+    });
     tab()
+        .element_ref(&held)
         .selected(chosen)
         // Its own close button may have taken it already.
         .on_press(move |_: &()| {
@@ -334,7 +353,7 @@ fn pills(session: Session, under_bar: impl Fn() -> bool + 'static) -> View {
             },
         ))
         .child(when(move || there.get(), move || pill(Icon::Record, || t!("session.recordedThere").to_string(), danger)))
-        .child(when(move || private.get(), move || pill(Icon::Eye, || t!("session.privacyPill").to_string(), accent)))
+        .child(when(move || private.get(), move || pill(Icon::ScreenOff, || t!("session.privacyPill").to_string(), accent)))
         .child(when(move || blocked.get(), move || pill(Icon::Keys, || t!("session.inputBlockedPill").to_string(), accent)))
         .child(when(move || looking.get(), move || pill(Icon::Eye, || t!("peer.viewOnly").to_string(), accent)))
         .child(when(
@@ -376,7 +395,15 @@ fn chat_box(session: Session) -> View {
         session.say(draft.get_untracked());
         draft.set(String::new());
     };
+    // The newest line is the one read.
+    let end = element_ref();
+    let lines = computed(move || state.with(|s| s.chat.len()));
+    effect(move || {
+        lines.get();
+        after_answer(move || end.scroll_to_end(false));
+    });
     let log = scroll()
+        .element_ref(&end)
         .flex_1()
         .min_h(px(0.0))
         .child(when(
@@ -439,8 +466,6 @@ fn chat_box(session: Session) -> View {
                     .label(t!("session.typeMessage"))
                     .placeholder(t!("session.typeMessage"))
                     .auto_focus(true)
-                    // The next message is typed straight away.
-                    .submit_behavior(SubmitBehavior::Submit)
                     .test_id("chat-message")
                     .on_submit(move |_: &str| send()),
             ),

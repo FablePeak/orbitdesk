@@ -27,6 +27,8 @@ const SCREENS: [[f32; 3]; 6] = [
 /// The most computers on the plate, besides this one.
 pub const MOST: usize = 15;
 const PITCH: f32 = 0.56;
+/// How far left of dead ahead the chosen computer stands.
+const FRONT: f32 = 0.18;
 const DISTANCE: f32 = 13.2;
 
 /// A computer to stand on the plate.
@@ -211,10 +213,25 @@ impl World {
         // The plate turns so the chosen one comes to the front.
         if chosen != self.chosen {
             if let Some(mover) = self.movers.iter().find(|m| Some(&m.body.id) == chosen.as_ref()) {
-                self.want = self.spin + turn_to(self.spin, -mover.place - 0.18);
+                self.want = self.spin + turn_to(self.spin, -mover.place - FRONT);
             }
         }
         self.chosen = chosen;
+    }
+
+    /// A drag let go at `speed` radians a second: the plate goes on a little
+    /// and stops with the computer nearest the front there, which it returns.
+    fn settle(&mut self, speed: f32) -> Option<String> {
+        let carried = self.spin + speed.clamp(-8.0, 8.0) * 0.15;
+        let (id, want) = self
+            .movers
+            .iter()
+            .filter(|m| !m.leaving)
+            .map(|m| (m.body.id.clone(), carried + turn_to(carried, -m.place - FRONT)))
+            .min_by(|a, b| (a.1 - carried).abs().total_cmp(&(b.1 - carried).abs()))?;
+        self.want = want;
+        self.chosen = Some(id.clone());
+        Some(id)
     }
 
     /// Moves everything `dt` seconds on and says what to draw.
@@ -295,7 +312,8 @@ impl World {
             let clear = |at: f32| {
                 let area = (foot.0 - half, at, foot.0 + half, at + 20.0);
                 let taken = names.iter().any(|n| area.0 < n.2 && area.2 > n.0 && area.1 < n.3 && area.3 > n.1);
-                (!taken && area.3 <= self.view.1).then_some(area)
+                // Nor under the panels: the status line is there.
+                (!taken && area.3 <= self.view.1 && area.0 >= self.covered_left).then_some(area)
             };
             let spot = clear(foot.1 + below).or_else(|| clear(top.1 - 24.0));
             if let Some(area) = spot {
@@ -326,15 +344,58 @@ impl World {
         }
         frame
     }
+}
 
-    /// The computer `by` places round from the chosen one.
-    fn neighbour(&self, by: isize) -> Option<String> {
-        let mut order: Vec<&Mover> = self.movers.iter().filter(|m| !m.leaving).collect();
-        order.sort_by(|a, b| a.ring.total_cmp(&b.ring).then(a.place.total_cmp(&b.place)));
-        let at = order.iter().position(|m| Some(&m.body.id) == self.chosen.as_ref()).unwrap_or(0);
-        let next = (at as isize + by).rem_euclid(order.len().max(1) as isize) as usize;
-        order.get(next).map(|m| m.body.id.clone())
-    }
+/// The computer on the plate `by` places round from `chosen`: ring by ring,
+/// round each.
+fn neighbour(bodies: &[Body], chosen: Option<&str>, by: isize) -> Option<String> {
+    let shown = &bodies[..bodies.len().min(MOST)];
+    let places = arrange(&shown.iter().map(|b| b.online).collect::<Vec<_>>());
+    let mut order: Vec<(f32, f32, &str)> =
+        shown.iter().zip(places).map(|(b, (ring, place))| (ring, place, b.id.as_str())).collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let at = order.iter().position(|o| Some(o.2) == chosen).unwrap_or(0);
+    let next = (at as isize + by).rem_euclid(order.len().max(1) as isize) as usize;
+    order.get(next).map(|o| o.2.to_string())
+}
+
+/// The plate's one stop for the keyboard: the arrows go round the computers,
+/// and `keyed` has the ring drawn on the chosen one.
+pub fn keys(
+    bodies: impl Fn() -> Vec<Body> + Copy + 'static,
+    chosen: impl Fn() -> Option<String> + Copy + 'static,
+    keyed: Signal<bool>,
+    on_pick: impl Fn(String) + 'static,
+) -> View {
+    keyed.set(false);
+    view()
+        .absolute()
+        .w(px(1.0))
+        .h(px(1.0))
+        .focusable(move || !bodies().is_empty())
+        .pointer_events(PointerEvents::None)
+        // Said as a group of which one is chosen.
+        .role(AccessibilityRole::Radiogroup)
+        .label(move || -> SharedString {
+            let (list, chosen) = (bodies(), chosen());
+            let Some(body) = list.iter().find(|b| Some(&b.id) == chosen.as_ref()).or(list.first()) else {
+                return SharedString::default();
+            };
+            let state = if body.online { t!("home.online") } else { t!("home.offline") };
+            format!("{}, {state}", body.name).into()
+        })
+        .on_focus(move || keyed.set(true))
+        .on_blur(move || keyed.set(false))
+        .on_key_down(move |e: &KeyEvent| {
+            let by = match e.key.as_ref() {
+                "ArrowLeft" => -1,
+                "ArrowRight" => 1,
+                _ => return,
+            };
+            if let Some(next) = neighbour(&bodies(), chosen().as_deref(), by) {
+                on_pick(next);
+            }
+        })
 }
 
 /// Runs frames until everything is where it is going.
@@ -383,7 +444,8 @@ pub fn available() -> bool {
 }
 
 /// The plate with `bodies` on it, `chosen` turned to the front.
-/// `covered_left` is how much of the left side the panels cover.
+/// `covered_left` is how much of the left side the panels cover; `keyed` says
+/// the keyboard is on the plate ([`keys`]).
 pub fn scene(
     bodies: impl Fn() -> Vec<Body> + 'static,
     chosen: impl Fn() -> Option<String> + 'static,
@@ -391,14 +453,15 @@ pub fn scene(
     still: impl Fn() -> bool + 'static,
     on_pick: impl Fn(String) + Copy + 'static,
     on_failed: impl Fn() + 'static,
+    keyed: Signal<bool>,
 ) -> View {
-    built(bodies, chosen, covered_left, still, on_pick, on_failed, true)
+    built(bodies, chosen, covered_left, still, on_pick, on_failed, Some(keyed))
 }
 
 /// The plate alone, with nothing on it to read or press: what stands behind a
 /// card.
 pub fn backdrop(bodies: impl Fn() -> Vec<Body> + 'static, still: impl Fn() -> bool + 'static) -> View {
-    built(bodies, || None, || 0.0, still, |_| {}, || {}, false)
+    built(bodies, || None, || 0.0, still, |_| {}, || {}, None)
 }
 
 fn built(
@@ -408,7 +471,8 @@ fn built(
     still: impl Fn() -> bool + 'static,
     on_pick: impl Fn(String) + Copy + 'static,
     on_failed: impl Fn() + 'static,
-    named: bool,
+    // None: a picture alone.
+    named: Option<Signal<bool>>,
 ) -> View {
     let motor = Motor { world: stored(World::default()), shown: signal(Frame::default()), owner: Owner::current() };
     let size = signal((0.0f32, 0.0f32));
@@ -455,16 +519,17 @@ fn built(
             motor.world.with(|w| w.want += by);
             motor.kick();
         })
-        .on_key_down(move |e: &KeyEvent| {
-            let by = match e.key.as_ref() {
-                "ArrowLeft" => -1,
-                "ArrowRight" => 1,
-                _ => return,
-            };
-            if let Some(next) = motor.world.with(|w| w.neighbour(by)) {
-                on_pick(next);
+        .on_pan_end(move |e: &PanEvent| {
+            let picked = motor.world.with(|w| {
+                w.drag = None;
+                w.settle(e.velocity_x * 0.005)
+            });
+            if let Some(id) = picked {
+                on_pick(id);
+                motor.kick();
             }
         });
+    // A picture alone takes no drag to settle.
     match Shader::compile(SHADER) {
         Ok(program) => {
             root = root.child(
@@ -496,9 +561,9 @@ fn built(
             on_failed();
         }
     }
-    if !named {
+    let Some(keyed) = named else {
         return root;
-    }
+    };
     // The names come with the picture: over an empty stage they float.
     root.child(
         view()
@@ -511,7 +576,7 @@ fn built(
             .child(each(
                 move || shown.with(|f| f.tags.clone()),
                 |tag: &Tag| tag.id.clone(),
-                move |tag: ReadSignal<Tag>, _| computer(tag, on_pick),
+                move |tag: ReadSignal<Tag>, _| computer(tag, keyed, on_pick),
             )),
     )
 }
@@ -533,9 +598,11 @@ fn mine(shown: Signal<Frame>) -> impl IntoElement {
         )
 }
 
-/// One computer's press area and name.
-fn computer(tag: ReadSignal<Tag>, on_pick: impl Fn(String) + 'static) -> impl IntoElement {
+/// One computer's press area and name. Presses only: the keyboard has one
+/// stop for all of them ([`keys`]).
+fn computer(tag: ReadSignal<Tag>, keyed: Signal<bool>, on_pick: impl Fn(String) + 'static) -> impl IntoElement {
     button()
+        .focusable(false)
         .on_press(move || on_pick(tag.with_untracked(|t| t.id.clone())))
         .cursor_pointer()
         .accessibility_label(move || {
@@ -549,7 +616,10 @@ fn computer(tag: ReadSignal<Tag>, on_pick: impl Fn(String) + 'static) -> impl In
         .w(move || px(tag.with(|t| t.width)))
         .h(move || px(tag.with(|t| t.height)))
         .rounded(px(radius::CONTROL))
-        .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
+        .style_when(
+            move || keyed.get() && tag.with(|t| t.chosen),
+            |s| s.outline(px(3.0)).outline_color(move || theme().ring),
+        )
         .child(
             view()
                 .absolute()
@@ -591,10 +661,60 @@ mod tests {
         assert!((turn_to(TAU - 0.1, 0.1) - 0.2).abs() < 1e-5);
     }
 
+    fn body(id: &str) -> Body {
+        Body { id: id.into(), name: id.into(), online: true, open: false }
+    }
+
+    fn rest(world: &mut World) -> Frame {
+        let mut frame = world.step(1.0 / 60.0);
+        for _ in 0..600 {
+            frame = world.step(1.0 / 60.0);
+        }
+        frame
+    }
+
+    #[test]
+    fn a_drag_let_go_settles_in_front_of_the_nearest_computer() {
+        let mut world = World { view: (1000.0, 700.0), ..Default::default() };
+        world.set(vec![body("1"), body("2"), body("3")], Some("1".into()));
+        rest(&mut world);
+        // Dragged until "2" is nearly, but not quite, in front.
+        let place = |world: &World, id: &str| world.movers.iter().find(|m| m.body.id == id).unwrap().place;
+        world.spin = -place(&world, "2") - FRONT + 0.3;
+        world.want = world.spin;
+        assert_eq!(world.settle(0.0).as_deref(), Some("2"));
+        rest(&mut world);
+        assert!(turn_to(world.spin + place(&world, "2"), -FRONT).abs() < 0.01);
+        assert_eq!(world.chosen.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn no_name_lies_under_the_panels() {
+        let mut world = World { view: (800.0, 600.0), covered_left: 330.0, ..Default::default() };
+        let names: Vec<Body> = (0..12).map(|i| body(&format!("a long computer name {i}"))).collect();
+        world.set(names, None);
+        for spin in 0..16 {
+            world.spin = spin as f32 * TAU / 16.0;
+            world.want = world.spin;
+            for tag in rest(&mut world).tags.iter().filter(|t| t.named) {
+                let half = tag.name.chars().count().min(24) as f32 * 4.0 + 8.0;
+                assert!(tag.x + tag.width / 2.0 - half >= 330.0, "{} at {spin}", tag.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrows_go_round_the_plate() {
+        let list = [body("1"), body("2"), body("3")];
+        // "1" and "3" are on the inner ring, "2" on the next.
+        assert_eq!(neighbour(&list, Some("1"), 1).as_deref(), Some("3"));
+        assert_eq!(neighbour(&list, Some("3"), 1).as_deref(), Some("2"));
+        assert_eq!(neighbour(&list, Some("1"), -1).as_deref(), Some("2"));
+    }
+
     #[test]
     fn a_world_comes_to_rest() {
         let mut world = World { view: (1000.0, 700.0), ..Default::default() };
-        let body = |id: &str| Body { id: id.into(), name: id.into(), online: true, open: false };
         world.set(vec![body("1"), body("2")], Some("2".into()));
         let mut frame = world.step(1.0 / 60.0);
         for _ in 0..600 {

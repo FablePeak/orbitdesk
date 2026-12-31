@@ -167,8 +167,6 @@ fn add_row(session: Session) -> View {
             .label(t!(words))
             .placeholder(t!(words))
             .min_w(px(0.0))
-            // The next one is typed straight away.
-            .submit_behavior(SubmitBehavior::Submit)
             .test_id(id)
             .on_submit(move |_: &str| add())
     };

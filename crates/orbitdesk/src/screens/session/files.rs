@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use nsh_base::theme;
-use nsh_core::element::PressEvent;
+use nsh_core::element::{PressEvent, TransformOrigin};
 use nsh_core::keyboard::KeyEvent;
 use nsh_core::prelude::*;
 use nsh_core::geometry::Percentage;
@@ -270,10 +270,16 @@ impl Files {
     }
 
     pub fn mkdir(&mut self, side: Side, name: &str) -> Option<Msg> {
-        self.pane_mut(side).naming = false;
         let name = name.trim();
+        // One folder, here: a name with a way in it is said to be wrong, and
+        // the box stays for another try.
+        if name.contains(['/', '\\']) {
+            self.pane_mut(side).error = Some(t!("files.badName").to_string());
+            return None;
+        }
+        self.pane_mut(side).naming = false;
         let dir = self.pane(side).path.clone();
-        if name.is_empty() || name.contains(['/', '\\']) || dir.is_empty() {
+        if name.is_empty() || dir.is_empty() {
             return None;
         }
         let path = self.join(side, &dir, name);
@@ -293,6 +299,7 @@ impl Files {
     pub fn name_folder(&mut self, side: Side) {
         let pane = self.pane_mut(side);
         pane.naming = !pane.naming;
+        pane.error = None;
     }
 
     /// An answer from the other computer; what to ask it next.
@@ -390,10 +397,14 @@ pub fn files_view(store: Store, session: Session) -> View {
 
 /// Leans toward the other pane until it is used: pointed at or focused. Flat
 /// when motion is off. nsh gives depth to an element's children, so the
-/// perspective is on a box around the pane.
+/// perspective is on a box around the pane. It turns on its outer edge, so
+/// that the rest of it goes away from the eye and nothing sticks out of its
+/// place.
 fn leaning(pane: View, degrees: f32) -> View {
+    let hinge = if degrees > 0.0 { 0.0 } else { 1.0 };
     let turned = pane
         .flex_1()
+        .transform_origin(TransformOrigin { x: relative(hinge), y: relative(0.5), z: px(0.0) })
         .rotate_y(move || deg(if reduce_motion() { 0.0 } else { degrees }))
         .hover(|s| s.rotate_y(deg(0.0)))
         .focus_within(|s| s.rotate_y(deg(0.0)))
@@ -409,7 +420,12 @@ fn arrows(session: Session) -> View {
         let button = ui::icon_button(Look::Primary, which, words, move || session.transfer(from))
             .w(px(48.0))
             .h(px(48.0))
+            // Quiet while there is nothing to send: half of the coral over
+            // the stage would come out brown.
             .disabled(move || !ready.get())
+            .disabled_style(|s| {
+                s.opacity(1.0).cursor(Cursor::Default).bg(tokens::rail).border_color(tokens::rail).text_color(tokens::stage_muted)
+            })
             .test_id(&format!("transfer-{}", from.test_id()));
         ui::tip(button, move || words().into())
     };
@@ -712,16 +728,20 @@ fn transfer_row(session: Session, item: ReadSignal<Transfer>) -> View {
         ))
 }
 
-/// How much of a file has gone, following the value. Empty for folders,
-/// whose size isn't known ahead.
+/// The part of a file that has gone. None of a folder, whose size isn't known
+/// ahead, until it has all gone.
+fn part(t: &Transfer) -> f32 {
+    match t.total {
+        // Stopped or failed, it is done without having all gone.
+        _ if t.done && t.error.is_none() => 1.0,
+        Some(total) if total > 0 => (t.bytes as f32 / total as f32).min(1.0),
+        _ => 0.0,
+    }
+}
+
+/// [`part`] as a bar, following the value.
 fn progress(item: ReadSignal<Transfer>) -> View {
-    let part = move || {
-        item.with(|t| match t.total {
-            _ if t.done => 1.0,
-            Some(total) if total > 0 => (t.bytes as f32 / total as f32).min(1.0),
-            _ => 0.0,
-        })
-    };
+    let part = move || item.with(part);
     view().flex_1().h(px(8.0)).rounded_full().overflow_hidden().bg(move || theme().border).child(
         view().h_full().w(move || relative(part())).bg(move || theme().primary),
     )
@@ -746,6 +766,25 @@ mod tests {
         assert_eq!(files.parent(Side::Remote, "/home/a").as_deref(), Some("/home"));
         assert_eq!(files.parent(Side::Remote, "/home").as_deref(), Some("/"));
         assert_eq!(files.parent(Side::Remote, "/"), None);
+    }
+
+    #[test]
+    fn a_stopped_transfer_keeps_the_bar_where_it_stopped() {
+        let mut t = Transfer {
+            xfer: 1,
+            up: true,
+            name: "a.txt".into(),
+            file: "a.txt".into(),
+            bytes: 25,
+            total: Some(100),
+            done: false,
+            error: None,
+        };
+        assert_eq!(part(&t), 0.25);
+        t.done = true;
+        assert_eq!(part(&t), 1.0);
+        t.error = Some("cancelled".into());
+        assert_eq!(part(&t), 0.25);
     }
 
     #[test]

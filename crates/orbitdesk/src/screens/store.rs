@@ -13,7 +13,7 @@ use super::{Handle, browse::Browse, incoming::Person, job::Jobs, session, sessio
 use crate::{
     books::Which,
     config::Config,
-    core::{CoreRef, Link},
+    core::{CoreRef, Link, State},
     ui::Toasts,
 };
 
@@ -73,6 +73,11 @@ pub struct Store {
     pub changes: Signal<u64>,
     /// Home shows the 3D scene rather than the list.
     pub orbit: Signal<bool>,
+    /// A session sent the main window to full screen: nothing but the other
+    /// computer's screen is shown.
+    pub full_screen: Signal<bool>,
+    /// The main window is to stay on top; its sessions share the switch.
+    pub on_top: Signal<bool>,
     /// The sessions opened from here.
     pub sessions: Sessions,
     /// What Home's list shows and how it is narrowed.
@@ -108,6 +113,8 @@ impl Store {
             shut: signal(false),
             changes: signal(0),
             orbit: signal(true),
+            full_screen: signal(false),
+            on_top: signal(false),
             sessions: Sessions::new(),
             browse: Browse::new(),
             exporting: signal(None),
@@ -148,7 +155,7 @@ impl Store {
                 s.online.clone(),
                 s.asks.len(),
                 s.incoming.len(),
-                s.incoming.iter().any(|i| i.kind == SessionKind::Control && !i.perms.lock().unwrap().remote_config),
+                shut_by_peer(&s),
                 awaited.is_some_and(|w| s.incoming.iter().any(|i| i.session == w)),
             )
         };
@@ -231,10 +238,35 @@ impl Store {
         }
     }
 
-    /// Changes a setting and saves it.
+    /// Changes a setting and saves it: what the app does by itself, and what
+    /// isn't a setting of this computer (its address book, how a session is
+    /// viewed). A setting the person chooses goes through [`Self::choose`].
     pub fn change(&self, f: impl FnOnce(&mut Config)) {
         self.core().update_cfg(f);
         self.refresh();
+    }
+
+    /// Whether a screen may change this computer's settings now: not while
+    /// someone controls it without leave to. Says why when it may not. Asks
+    /// the engine, so it is right even before the screens have heard.
+    pub fn may_change(&self) -> bool {
+        let shut = shut_by_peer(&self.core().state.lock().unwrap());
+        if shut {
+            self.toasts.say(t!("settings.lockedWhileControlled"));
+            // What let them try is out of date.
+            self.refresh();
+        }
+        !shut
+    }
+
+    /// A setting the person chose: changed and saved, unless this computer's
+    /// settings are locked just now. Whether it was.
+    pub fn choose(&self, f: impl FnOnce(&mut Config)) -> bool {
+        let may = self.may_change();
+        if may {
+            self.change(f);
+        }
+        may
     }
 
     /// A computer controlled from here asked to switch sides: it gets to
@@ -263,6 +295,11 @@ impl Store {
             }
         });
     }
+}
+
+/// Someone controls this computer without leave to change its settings.
+fn shut_by_peer(state: &State) -> bool {
+    state.incoming.iter().any(|i| i.kind == SessionKind::Control && !i.perms.lock().unwrap().remote_config)
 }
 
 /// The app's store, provided by the root.

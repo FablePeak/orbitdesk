@@ -14,7 +14,7 @@ use super::peers::{Computer, Tab, from_book, known, matching, tag_match};
 use super::scene::{self, Body};
 use super::store::{Place, Store, store};
 use crate::books::Which;
-use crate::config::SceneMode;
+use crate::config::{Accept, SceneMode};
 use crate::core::Link;
 use crate::ui::Toasts;
 use crate::ui::{self, Entry, Icon, Look, motion, radius, toasts};
@@ -34,21 +34,20 @@ fn card_width() -> Points {
     if small() { px(252.0) } else { px(362.0) }
 }
 
-/// The state Home keeps while it is shown.
+/// What Home was left with; the store keeps it.
 #[derive(Clone, Copy)]
 struct State {
     target: Signal<String>,
     query: Signal<String>,
     chosen: Signal<Option<String>>,
+    /// The keyboard is on the plate.
+    keyed: Signal<bool>,
 }
 
 pub fn home() -> View {
-    let state = State {
-        target: signal(String::new()),
-        query: signal(String::new()),
-        chosen: signal(None),
-    };
     let store = store();
+    let browse = store.browse;
+    let state = State { target: browse.target, query: browse.query, chosen: browse.chosen, keyed: signal(false) };
     store.core().query_online();
     let tab = store.browse.tab;
     if tab.get_untracked().hidden(&store.cfg.get_untracked()) {
@@ -126,14 +125,18 @@ fn other_kinds(store: Store) -> Vec<(Icon, &'static str, SessionKind)> {
 }
 
 fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
+    // The plate lies under this column: where no panel is, the pointer goes
+    // through to it.
     scroll()
         .flex_none()
+        .pointer_events(PointerEvents::BoxNone)
         .style_when(|| !super::shell::narrow(), |s| s.w(dock_width()))
         .child(
             view()
                 .p_5()
                 .pr_2()
                 .gap_3()
+                .pointer_events(PointerEvents::BoxNone)
                 .child(control_panel(state))
                 .child(desk_panel(change))
                 .child(status_line()),
@@ -192,13 +195,22 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
         let id = store.id.get();
         if id.is_empty() { "…".into() } else { SharedString::from(orbitdesk_proto::id::pretty(&id)) }
     };
-    let big = |value: Box<dyn Fn() -> SharedString>| {
+    // The ID and the password each have a whole line, so that neither is ever
+    // cut; what can be done with them is beside their names. A long one is
+    // smaller, and goes onto a second line if it is too wide even so.
+    let big = |value: Box<dyn Fn() -> SharedString>, long: Box<dyn Fn() -> bool>| {
         text(value)
-            .flex_1()
-            .text_size(px(25.0))
+            .text_size(px(27.0))
             .font_weight(FontWeight::BOLD)
             .tabular_nums()
-            .whitespace_nowrap()
+            .style_when(long, |s| s.text_size(px(22.0)))
+    };
+    let head = |name: &'static str| view().flex_row().items_center().child(labelled_value(name).flex_1());
+    // The one-time password a visitor can type: nothing when none is accepted.
+    let otp = move || {
+        let cfg = store.cfg.get();
+        let accepted = cfg.accept_mode() != Accept::Click && cfg.verify.one_time();
+        if accepted { store.otp.get() } else { SharedString::default() }
     };
     let menu = ui::menu(
         ui::icon_button(Look::Quiet, Icon::More, || t!("home.id"), || {}),
@@ -226,34 +238,41 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
         .child(ui::subtitle(|| t!("home.yourDesktop")))
         .child(
             view()
-                .child(labelled_value("home.id"))
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .child(big(Box::new(pretty)).test_id("my-id"))
+                    head("home.id")
                         .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyId"), move || {
                             copy(toasts, store.id.get_untracked(), "home.idCopied")
                         }))
                         .child(menu),
-                ),
+                )
+                .child(big(Box::new(pretty), Box::new(move || store.id.get().chars().count() > 12)).test_id("my-id")),
         )
         .child(
             view()
-                .child(labelled_value("home.otp"))
+                .child(head("home.otp").child(when(
+                    move || !otp().is_empty(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .child(ui::icon_button(Look::Quiet, Icon::Spin, || t!("settings.security.makeOtpNow"), move || {
+                                store.core().new_otp();
+                                store.refresh();
+                                toasts.say(t!("settings.security.otpMade"));
+                            }))
+                            .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyPassword"), move || {
+                                copy(toasts, store.otp.get_untracked(), "home.otpCopied")
+                            }))
+                    },
+                )))
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .child(big(Box::new(move || store.otp.get())).test_id("otp"))
-                        .child(ui::icon_button(Look::Quiet, Icon::Spin, || t!("settings.security.makeOtpNow"), move || {
-                            store.core().new_otp();
-                            store.refresh();
-                            toasts.say(t!("settings.security.otpMade"));
-                        }))
-                        .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyPassword"), move || {
-                            copy(toasts, store.otp.get_untracked(), "home.otpCopied")
-                        })),
+                    big(
+                        Box::new(move || {
+                            let otp = otp();
+                            if otp.is_empty() { "-".into() } else { otp }
+                        }),
+                        Box::new(move || otp().chars().count() > 12),
+                    )
+                    .test_id("otp"),
                 ),
         )
         .child(ui::note(|| t!("home.yourDesktopHint")))
@@ -347,7 +366,9 @@ fn listed(state: State, store: Store) -> Vec<Computer> {
     browse.sort.get().apply(&mut entries);
     matching(entries, &state.query.get())
         .into_iter()
-        .map(|(id, peer)| Computer { online: online.contains(&id), id, peer })
+        // One found on this network has just answered; the rest are as the
+        // server last said.
+        .map(|(id, peer)| Computer { online: tab == Tab::Discovered || online.contains(&id), id, peer })
         .collect()
 }
 
@@ -359,7 +380,7 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
         .map(|t| (t, tab_label(t)))
         .collect();
     let views: Vec<(bool, fn() -> SharedString, Icon)> = vec![
-        (true, || t!("home.orbit").into(), Icon::Orbit),
+        (true, || t!("home.orbit").into(), Icon::Cube),
         (false, || t!("home.list.list").into(), Icon::List),
     ];
     let views = stored(views);
@@ -432,6 +453,9 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
             move || store.browse.tab.get() == Tab::AddressBook,
             move || browse_view::book_bar(store),
         ))
+        // Here in the Tab order: after what chooses the computers, before the
+        // chosen one's card.
+        .child(when(move || orbit.get(), move || plate_keys(state)))
         .child(when(
             move || !orbit.get(),
             move || {
@@ -449,6 +473,28 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
             move || orbit.get(),
             move || view().absolute().right(px(20.0)).bottom(px(20.0)).child(chosen_card(state, front(state))),
         ))
+        .child(when(move || orbit.get(), move || not_on_plate(state)))
+}
+
+/// Says how many computers the plate has no room for, and opens the list,
+/// where they all are.
+fn not_on_plate(state: State) -> impl IntoElement {
+    let store = store();
+    let rest = computed(move || listed(state, store).len().saturating_sub(scene::MOST));
+    when(
+        move || rest.get() > 0,
+        move || {
+            view().absolute().left(px(12.0)).bottom(px(20.0)).child(
+                ui::icon_text_button(
+                    Look::Soft,
+                    Icon::List,
+                    move || t!("home.morePlate", count = rest.get()),
+                    move || store.orbit.set(false),
+                )
+                .test_id("more-on-list"),
+            )
+        },
+    )
 }
 
 /// `view` moving in as `spec` says, once Home has been shown: faintly
@@ -473,24 +519,34 @@ fn front(state: State) -> Memo<Option<String>> {
     })
 }
 
+/// What stands on the plate for the computers listed.
+fn bodies(state: State) -> Memo<Vec<Body>> {
+    let store = store();
+    computed(move || {
+        listed(state, store)
+            .into_iter()
+            .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online, open: false })
+            .collect()
+    })
+}
+
+fn plate_keys(state: State) -> impl IntoElement {
+    let (bodies, pick) = (bodies(state), front(state));
+    scene::keys(move || bodies.get(), move || pick.get(), state.keyed, move |id| state.chosen.set(Some(id)))
+}
+
 /// The computers standing on the plate; one is always chosen.
 fn plate(state: State) -> impl IntoElement {
     let store = store();
-    let computers = computed(move || listed(state, store));
-    let pick = front(state);
+    let (computers, pick) = (bodies(state), front(state));
     scene::scene(
-        move || {
-            computers.with(|list| {
-                list.iter()
-                    .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online, open: false })
-                    .collect()
-            })
-        },
+        move || computers.get(),
         move || pick.get(),
         || if super::shell::narrow() { 0.0 } else { dock_width().0 },
         move || store.cfg.get().scene == SceneMode::Still,
         move |id| state.chosen.set(Some(id)),
         move || store.orbit.set(false),
+        state.keyed,
     )
 }
 
@@ -535,8 +591,7 @@ fn peer_list(state: State) -> impl IntoElement {
 /// A small screen in a color the ID picks.
 fn chip(id: &str, online: bool) -> View {
     let hue = id.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 360;
-    let fill = if online { hsla(hue as f32 / 360.0, 0.62, 0.62, 1.0) } else { hsla(hue as f32 / 360.0, 0.08, 0.55, 1.0) };
-    view().w(px(34.0)).h(px(24.0)).flex_none().rounded(px(5.0)).bg(AdaptiveColor::from(fill))
+    view().w(px(34.0)).h(px(24.0)).flex_none().rounded(px(5.0)).bg(ui::theme::computer(hue, online))
 }
 
 fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
@@ -667,8 +722,9 @@ fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement 
                 .child(ui::button(Look::Primary, || t!("peer.connect"), move || open(SessionKind::Control)).test_id("card-connect"))
                 .child(dynamic(move || {
                     let narrow = small();
-                    let columns = if narrow { 4 } else { 2 };
                     let kinds = other_kinds(store);
+                    // Where only their pictures show, all of them in one row.
+                    let columns = if narrow { kinds.len().max(1) } else { 2 };
                     view().gap_2().children(kinds.chunks(columns).map(move |row| {
                         let cells = row.iter().map(|&(i, key, kind)| {
                             let press = move || open(kind);

@@ -309,13 +309,25 @@ fn ask_form(store: Store, session: Session, kind: u8) -> View {
         .placeholder(t!(words))
         .test_id("secret")
         .on_submit(move |_: &str| submit());
+    // A password can be looked at before it is sent.
+    let seen = signal(false);
     if kind != 2 {
-        field = field.masked(true);
+        field = field.masked(move || !seen.get());
     }
     if kind != 3 {
         field = field.auto_focus(true);
     }
-    form = form.child(field).child(when(
+    form = if kind == 2 {
+        form.child(field)
+    } else {
+        let eye = dynamic(move || {
+            let (which, words) =
+                if seen.get() { (Icon::EyeOff, "session.hidePassword") } else { (Icon::Eye, "session.showPassword") };
+            ui::icon_button(Look::Quiet, which, move || t!(words), move || seen.update(|s| *s = !*s))
+        });
+        form.child(view().flex_row().items_center().gap_2().child(field.flex_1().min_w(px(0.0))).child(eye))
+    };
+    form = form.child(when(
         move || !error().is_empty(),
         move || text(error).text_size(px(13.0)).text_color(move || theme().destructive),
     ));
@@ -352,7 +364,7 @@ fn status(store: Store, session: Session) -> View {
         .gap_3()
         .child(ui::title(move || {
             if ended.get() {
-                state.with(|s| if s.connected { t!("session.disconnected") } else { t!("session.error") }).to_string()
+                state.with(|s| if s.was_on { t!("session.disconnected") } else { t!("session.error") }).to_string()
             } else if restarting.get().is_some() {
                 t!("session.restartingShort").to_string()
             } else {

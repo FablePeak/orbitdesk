@@ -266,7 +266,7 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) 
                 .flex_row()
                 .flex_wrap()
                 .gap_1()
-                .child(when(is(|p| p.privacy), || chip(Icon::Eye, || t!("incoming.privacyNotice"))))
+                .child(when(is(|p| p.privacy), || chip(Icon::ScreenOff, || t!("incoming.privacyNotice"))))
                 .child(when(is(|p| p.blocked), || chip(Icon::Keys, || t!("incoming.inputBlocked"))))
                 .child(when(is(|p| p.recording.0), || chip(Icon::Record, || t!("incoming.theyRecord"))))
                 .child(when(is(|p| p.recording.1), || chip(Icon::Record, || t!("incoming.recordedHere")))),
@@ -325,7 +325,11 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitt
     let allowed = computed(move || found.with(|p| p.as_ref().map_or(Permissions::NONE, |p| p.allowed)));
     let grid = dynamic(move || {
         let allowed = allowed.get();
-        view().flex_row().flex_wrap().gap_2().children(PERMS.into_iter().filter(move |(_, f)| has(allowed, *f)).map(
+        // A terminal, say, has nothing here to give: no heading over nothing.
+        if !PERMS.iter().any(|(_, f)| has(allowed, *f)) {
+            return view().hidden();
+        }
+        let switches = view().flex_row().flex_wrap().gap_2().children(PERMS.into_iter().filter(move |(_, f)| has(allowed, *f)).map(
             move |(key, field)| {
                 let on = move || found.with(|p| p.as_ref().is_some_and(|p| has(p.perms, field)));
                 checkbox()
@@ -354,7 +358,8 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitt
                     .child(ui::icon::sized(Icon::Tick, 14.0, 2.2).opacity(move || if on() { 1.0_f32 } else { 0.0 }))
                     .child(text(move || t!(key)).text_size(px(13.0)).whitespace_nowrap())
             },
-        ))
+        ));
+        view().gap_3().child(ui::note(|| t!("perm.title"))).child(switches)
     });
     let call = move || found.with(|p| p.as_ref().map_or(Call::None, |p| p.call));
     let hang_up = move |accept: bool| {
@@ -363,7 +368,6 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitt
     };
     gives_way(view(), fitted)
         .gap_3()
-        .child(ui::note(|| t!("perm.title")))
         .child(grid)
         .child(when(move || allowed.get().chat(), move || chat(store, found, id, fitted)))
         .child(when(move || call() != Call::None, move || {
@@ -413,10 +417,17 @@ fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: b
         store.refresh();
     };
     let lines = computed(move || found.with(|p| p.as_ref().map(|p| p.chat.clone()).unwrap_or_default()));
+    // The newest line is the one read.
+    let end = element_ref();
+    let count = computed(move || lines.with(|l| l.len()));
+    effect(move || {
+        count.get();
+        after_answer(move || end.scroll_to_end(false));
+    });
     gives_way(view(), fitted)
         .gap_2()
         .child(
-            scroll().h(px(150.0)).flex_shrink(1.0).rounded(px(radius::CONTROL)).bg(move || theme().secondary).child(
+            scroll().element_ref(&end).h(px(150.0)).flex_shrink(1.0).rounded(px(radius::CONTROL)).bg(move || theme().secondary).child(
                 view()
                     .p_3()
                     .gap_2()

@@ -2,7 +2,8 @@
 //! (`theme.json`), and readers for the ones nsh has no field for.
 
 use nsh_base::{theme, Theme};
-use nsh_core::color::rgb;
+use nsh_core::Color;
+use nsh_core::color::{hsla, rgb};
 use nsh_core::element::{AdaptiveColor, Root};
 
 const THEME: &str = include_str!("theme.json");
@@ -105,6 +106,19 @@ colors! {
     /// The other computer's mouse pointer and its outline.
     pointer = "pointer",
     pointer_edge = "pointer-edge",
+}
+
+/// What shadows and the cover behind a dialog are made of: the stage's dark,
+/// see-through, the same in both appearances.
+pub fn shade(alpha: u8) -> Color {
+    Color::rgba(0, 20, 26, alpha)
+}
+
+/// The small screen standing for a computer in the list: its own hue (in
+/// degrees), greyed while it is offline.
+pub fn computer(hue: u32, online: bool) -> AdaptiveColor {
+    let (saturation, lightness) = if online { (0.62, 0.62) } else { (0.08, 0.55) };
+    AdaptiveColor::from(hsla(hue as f32 / 360.0, saturation, lightness, 1.0))
 }
 
 // A terminal is dark in both appearances, as the programs in it expect, and

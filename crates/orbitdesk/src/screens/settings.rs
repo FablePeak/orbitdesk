@@ -8,6 +8,7 @@ use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
 use super::job::Jobs;
+use super::session::engine_words;
 use super::store::{Place, Store, store};
 use crate::config::{Accept, AccessMode, CodecPref, Config, PERM_KEYS, Quality, SceneMode, ThemePref, Verify};
 use crate::i18n;
@@ -63,7 +64,7 @@ impl Section {
         match self {
             Section::General => Icon::Gear,
             Section::Security => Icon::Shield,
-            Section::Network => Icon::Orbit,
+            Section::Network => Icon::Globe,
             Section::Display => Icon::Screens,
             Section::Account => Icon::User,
             Section::Updates => Icon::Spin,
@@ -103,32 +104,35 @@ pub fn settings() -> View {
                 .flex_1()
                 .min_h(px(0.0))
                 .overflow_hidden()
-                .relative()
-                .style_when(super::shell::narrow, |s| s.flex_col())
-                .style_when(|| !super::shell::narrow(), |s| s.flex_row())
-                .child(sections(page))
-                .child(body(page))
-                .child(when(move || page.store.shut.get(), locked_over)),
+                // Not a cover over the settings: while they are locked there is
+                // nothing of them to reach, by pointer or keyboard, and whatever
+                // they had open goes with them.
+                .child(dynamic(move || {
+                    if page.store.shut.get() { locked() } else { open(page) }
+                })),
         )
+}
+
+/// The list of sections and the one chosen.
+fn open(page: Page) -> View {
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .style_when(super::shell::narrow, |s| s.flex_col())
+        .style_when(|| !super::shell::narrow(), |s| s.flex_row())
+        .child(sections(page))
+        .child(body(page))
 }
 
 /// While someone controls this computer without leave to change its
 /// settings, they can't be changed.
-fn locked_over() -> impl IntoElement {
-    view()
-        .absolute()
-        .inset_0()
-        .items_center()
-        .justify_center()
-        .p_6()
-        .bg(move || theme().card.opacity(0.92))
-        .on_press(|| {})
-        .child(
-            text(|| t!("settings.lockedWhileControlled"))
-                .max_w(px(360.0))
-                .font_weight(FontWeight::MEDIUM)
-                .test_id("settings-locked"),
-        )
+fn locked() -> View {
+    view().flex_1().items_center().justify_center().p_6().child(
+        text(|| t!("settings.lockedWhileControlled"))
+            .max_w(px(360.0))
+            .font_weight(FontWeight::MEDIUM)
+            .test_id("settings-locked"),
+    )
 }
 
 fn sections(page: Page) -> impl IntoElement {
@@ -149,30 +153,34 @@ fn body(page: Page) -> impl IntoElement {
             && !page.unlocked.get()
             && matches!(page.section.get(), Section::Security | Section::Network)
     });
-    scroll().flex_1().min_w(px(0.0)).child(
-        view()
-            .p_6()
-            .gap_6()
-            .max_w(px(640.0))
-            .child(when(
-                move || cfg.get().is_managed() && page.section.get() != Section::About,
-                move || managed_summary(page),
-            ))
-            .child(dynamic(move || {
-                if gate.get() {
-                    return unlock(page);
-                }
-                match page.section.get() {
-                    Section::General => general(page),
-                    Section::Security => security(page),
-                    Section::Network => network(page),
-                    Section::Display => display(page),
-                    Section::Account => account(page),
-                    Section::Updates => view().child(updates(page)),
-                    Section::About => about(page),
-                }
-            })),
-    )
+    // A scroll view of its own for each section, so each starts at its top.
+    dynamic(move || {
+        let section = page.section.get();
+        scroll().flex_1().min_w(px(0.0)).child(
+            view()
+                .p_6()
+                .gap_6()
+                .max_w(px(640.0))
+                .child(when(
+                    move || cfg.get().is_managed() && section != Section::About,
+                    move || managed_summary(page),
+                ))
+                .child(dynamic(move || {
+                    if gate.get() {
+                        return unlock(page);
+                    }
+                    match section {
+                        Section::General => general(page),
+                        Section::Security => security(page),
+                        Section::Network => network(page),
+                        Section::Display => display(page),
+                        Section::Account => account(page),
+                        Section::Updates => view().child(updates(page)),
+                        Section::About => about(page),
+                    }
+                })),
+        )
+    })
 }
 
 /// A titled group of settings.
@@ -193,8 +201,10 @@ fn toggle(
     set: impl Fn(&mut Config, bool) + 'static,
 ) -> View {
     let cfg = page.store.cfg;
-    let control = ui::switch(label.clone(), move || on(&cfg.get()), move |next| page.store.change(|c| set(c, next)))
-        .disabled(move || disabled(&cfg.get()));
+    let control = ui::switch(label.clone(), move || on(&cfg.get()), move |next| {
+        page.store.choose(|c| set(c, next));
+    })
+    .disabled(move || disabled(&cfg.get()));
     ui::option_row(label, control)
 }
 
@@ -364,14 +374,19 @@ fn appearance(page: Page) -> impl IntoElement {
             themes,
             move || cfg.get().theme,
             move |v| {
-                page.store.change(|c| c.theme = v);
-                super::apply_theme(v);
+                if page.store.choose(|c| c.theme = v) {
+                    super::apply_theme(v);
+                }
             },
+            || false,
         )))
         .child(group(|| t!("settings.general.scene").into()).child(ui::choice(
             scenes,
             move || cfg.get().scene,
-            move |v| page.store.change(|c| c.scene = v),
+            move |v| {
+                page.store.choose(|c| c.scene = v);
+            },
+            || false,
         )))
         .child(group(|| t!("settings.general.language").into()).child(ui::pick(
             || t!("settings.general.language").into(),
@@ -382,8 +397,9 @@ fn appearance(page: Page) -> impl IntoElement {
             },
             move |code| {
                 let code = if code == "system" { String::new() } else { code.to_string() };
-                super::speak(&code);
-                page.store.change(|c| c.language = code);
+                if page.store.choose(|c| c.language = code.clone()) {
+                    super::speak(&code);
+                }
             },
         )))
 }
@@ -409,7 +425,7 @@ fn service(page: Page) -> impl IntoElement {
         let core = core.clone();
         let refresh = refresh.clone();
         move |on: bool| {
-            if busy.get_untracked() {
+            if busy.get_untracked() || !page.store.may_change() {
                 return;
             }
             busy.set(true);
@@ -597,9 +613,9 @@ fn access(page: Page) -> impl IntoElement {
     group(|| t!("perm.title").into())
         .child(ui::choice(modes, move || cfg.get().access_mode, move |mode| {
             if !(cfg.get_untracked().locked() || cfg.get_untracked().option_fixed("access-mode").is_some()) {
-                page.store.change(|c| c.access_mode = mode);
+                page.store.choose(|c| c.access_mode = mode);
             }
-        }))
+        }, fixed))
         .child(when(
             move || cfg.get().access_mode == AccessMode::Custom,
             move || {
@@ -656,9 +672,9 @@ fn approval(page: Page) -> impl IntoElement {
                     "click" => Accept::Click,
                     _ => Accept::Both,
                 };
-                page.store.change(|c| c.accept = mode);
+                page.store.choose(|c| c.accept = mode);
             },
-        ))
+        ).disabled(fixed))
         .child(hint(|| t!("settings.security.windowClosedHint")))
         .child(when(fixed, || ui::managed(|| t!("settings.security.managedAccept"))))
 }
@@ -692,9 +708,9 @@ fn verification(page: Page) -> impl IntoElement {
                 "permanent" => Verify::Permanent,
                 _ => Verify::Both,
             };
-            page.store.change(|c| c.verify = way);
+            page.store.choose(|c| c.verify = way);
         },
-    ))
+    ).disabled(move || cfg.get().locked()))
 }
 
 fn permanent_password(page: Page) -> impl IntoElement {
@@ -710,8 +726,9 @@ fn permanent_password(page: Page) -> impl IntoElement {
         }
         first.set(String::new());
         second.set(String::new());
-        page.store.change(|c| c.set_permanent(Some(&a)));
-        page.toasts.say(t!("settings.security.passwordSaved"));
+        if page.store.choose(|c| c.set_permanent(Some(&a))) {
+            page.toasts.say(t!("settings.security.passwordSaved"));
+        }
     };
     let state = computed(move || {
         let c = cfg.get();
@@ -764,8 +781,9 @@ fn permanent_password(page: Page) -> impl IntoElement {
                         move || cfg.get().permanent.is_some(),
                         move || {
                             ui::button(Look::Danger, || t!("peer.remove"), move || {
-                                page.store.change(|c| c.set_permanent(None));
-                                page.toasts.say(t!("settings.security.passwordRemoved"));
+                                if page.store.choose(|c| c.set_permanent(None)) {
+                                    page.toasts.say(t!("settings.security.passwordRemoved"));
+                                }
                             })
                             .test_id("remove-permanent-password")
                         },
@@ -802,9 +820,9 @@ fn one_time(page: Page) -> impl IntoElement {
                     .child(ui::choice(lengths.get(), move || cfg.get().otp_length(), move |len| {
                         let c = cfg.get_untracked();
                         if !(c.locked() || c.managed.otp_length.is_some()) {
-                            page.store.change(|c| c.otp_len = len as u8);
+                            page.store.choose(|c| c.otp_len = len as u8);
                         }
-                    }))
+                    }, move || cfg.get().locked() || cfg.get().managed.otp_length.is_some()))
                     .child(toggle(
                         page,
                         || t!("settings.security.numbersOnly").into(),
@@ -813,6 +831,9 @@ fn one_time(page: Page) -> impl IntoElement {
                         |c, on| c.otp_digits = on,
                     ))
                     .child(actions().child(ui::button(Look::Soft, || t!("settings.security.makeOtpNow"), move || {
+                        if !page.store.may_change() {
+                            return;
+                        }
                         page.store.core().new_otp();
                         page.store.refresh();
                         page.toasts.say(t!("settings.security.otpMade"));
@@ -862,13 +883,15 @@ fn two_step(page: Page) -> impl IntoElement {
         let Some(step) = orbitdesk_proto::totp::totp_verify(&key, &code.get_untracked(), now, 0) else {
             return page.toasts.say(t!("settings.twoStep.wrongCode"));
         };
-        page.store.change(|c| {
+        let turned_on = page.store.choose(|c| {
             c.two_factor = Some(key);
             c.two_factor_step = step;
             c.trusted.clear();
         });
-        cancel();
-        page.toasts.say(t!("settings.twoStep.on"));
+        if turned_on {
+            cancel();
+            page.toasts.say(t!("settings.twoStep.on"));
+        }
     };
     let state = computed(move || {
         let c = cfg.get();
@@ -944,7 +967,7 @@ fn trusted_devices(page: Page) -> View {
                     .child(hint(t!("settings.twoStep.daysLeft", count = days).to_string()))
                     .child(ui::button(Look::Quiet, || t!("peer.remove"), move || {
                         let key = key.clone();
-                        page.store.change(|c| c.trusted.retain(|d| d.key != key));
+                        page.store.choose(|c| c.trusted.retain(|d| d.key != key));
                     }))
             }))
         }))
@@ -954,18 +977,21 @@ fn trusted_devices(page: Page) -> View {
                     move || trusted.with(|t| !t.is_empty()),
                     move || {
                         ui::button(Look::Soft, || t!("settings.twoStep.removeAll"), move || {
-                            page.store.change(|c| c.trusted.clear());
-                            page.toasts.say(t!("settings.twoStep.devicesRemoved"));
+                            if page.store.choose(|c| c.trusted.clear()) {
+                                page.toasts.say(t!("settings.twoStep.devicesRemoved"));
+                            }
                         })
                     },
                 ))
                 .child(ui::button(Look::Danger, || t!("settings.security.turnOff"), move || {
-                    page.store.change(|c| {
+                    let turned_off = page.store.choose(|c| {
                         c.two_factor = None;
                         c.two_factor_step = 0;
                         c.trusted.clear();
                     });
-                    page.toasts.say(t!("settings.twoStep.off"));
+                    if turned_off {
+                        page.toasts.say(t!("settings.twoStep.off"));
+                    }
                 })),
         )
 }
@@ -1011,9 +1037,9 @@ fn incoming(page: Page) -> impl IntoElement {
             move || {
                 ui::choice(minutes.get(), move || cfg.get().idle_minutes, move |m| {
                     if !cfg.get_untracked().locked() {
-                        page.store.change(|c| c.idle_minutes = m);
+                        page.store.choose(|c| c.idle_minutes = m);
                     }
-                })
+                }, move || cfg.get().locked())
             },
         ))
 }
@@ -1026,10 +1052,15 @@ fn whitelist(page: Page) -> impl IntoElement {
         match orbitdesk_proto::ipmatch::parse_list(typed.split([',', ' ', '\n'])) {
             Ok(w) => {
                 let on = !w.is_empty();
-                page.store.change(|c| c.ip_whitelist = w);
-                page.toasts.say(if on { t!("settings.security.whitelistSaved") } else { t!("settings.security.whitelistOff") });
+                if page.store.choose(|c| c.ip_whitelist = w) {
+                    page.toasts.say(if on {
+                        t!("settings.security.whitelistSaved")
+                    } else {
+                        t!("settings.security.whitelistOff")
+                    });
+                }
             }
-            Err(e) => page.toasts.say(e),
+            Err(e) => page.toasts.say(engine_words(&e)),
         }
     };
     let fixed = move || cfg.get().locked() || cfg.get().managed.ip_whitelist.is_some();
@@ -1059,9 +1090,10 @@ fn whitelist(page: Page) -> impl IntoElement {
                             move || !cfg.get().ip_whitelist.is_empty(),
                             move || {
                                 ui::button(Look::Soft, || t!("settings.security.turnOff"), move || {
-                                    page.store.change(|c| c.ip_whitelist.clear());
-                                    list.set(String::new());
-                                    page.toasts.say(t!("settings.security.whitelistOff"));
+                                    if page.store.choose(|c| c.ip_whitelist.clear()) {
+                                        list.set(String::new());
+                                        page.toasts.say(t!("settings.security.whitelistOff"));
+                                    }
                                 })
                             },
                         ))
@@ -1079,8 +1111,9 @@ fn default_password(page: Page) -> impl IntoElement {
             return;
         }
         password.set(String::new());
-        page.store.change(|c| c.default_password = p);
-        page.toasts.say(t!("settings.security.defaultPasswordSaved"));
+        if page.store.choose(|c| c.default_password = p) {
+            page.toasts.say(t!("settings.security.defaultPasswordSaved"));
+        }
     };
     group(|| t!("settings.security.defaultPassword").into())
         .child(hint(move || {
@@ -1104,9 +1137,10 @@ fn default_password(page: Page) -> impl IntoElement {
                     move || !cfg.get().default_password.is_empty(),
                     move || {
                         ui::button(Look::Soft, || t!("peer.remove"), move || {
-                            page.store.change(|c| c.default_password.clear());
-                            password.set(String::new());
-                            page.toasts.say(t!("settings.security.defaultPasswordRemoved"));
+                            if page.store.choose(|c| c.default_password.clear()) {
+                                password.set(String::new());
+                                page.toasts.say(t!("settings.security.defaultPasswordRemoved"));
+                            }
                         })
                             .test_id("remove-default-password")
                     },
@@ -1128,9 +1162,12 @@ fn pin(page: Page) -> impl IntoElement {
         }
         first.set(String::new());
         second.set(String::new());
-        page.unlocked.set(true);
-        page.store.change(|c| c.set_pin(Some(&a)));
-        page.toasts.say(t!("settings.security.pinSaved"));
+        if page.store.may_change() {
+            // Whoever set it is not asked for it on this page.
+            page.unlocked.set(true);
+            page.store.change(|c| c.set_pin(Some(&a)));
+            page.toasts.say(t!("settings.security.pinSaved"));
+        }
     };
     group(|| t!("settings.security.pinTitle").into())
         .child(hint(move || {
@@ -1160,8 +1197,9 @@ fn pin(page: Page) -> impl IntoElement {
                             move || cfg.get().settings_pin.is_some(),
                             move || {
                                 ui::button(Look::Soft, || t!("peer.remove"), move || {
-                                    page.store.change(|c| c.set_pin(None));
-                                    page.toasts.say(t!("settings.security.pinRemoved"));
+                                    if page.store.choose(|c| c.set_pin(None)) {
+                                        page.toasts.say(t!("settings.security.pinRemoved"));
+                                    }
                                 })
                                 .test_id("remove-pin")
                             },
@@ -1186,9 +1224,10 @@ fn server(page: Page) -> impl IntoElement {
     let locked = move || cfg.get().locked();
     let save = move |server: String| {
         address.set(server.clone());
-        page.store.change(|c| c.server = server);
-        page.store.core().reconnect();
-        page.toasts.say(t!("settings.network.saved"));
+        if page.store.choose(|c| c.server = server) {
+            page.store.core().reconnect();
+            page.toasts.say(t!("settings.network.saved"));
+        }
     };
     let apply = move || {
         if !cfg.get_untracked().locked() {
@@ -1263,16 +1302,18 @@ fn lan(page: Page) -> impl IntoElement {
 
 fn proxy(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
-    let address = signal(cfg.get_untracked().proxy.as_ref().map(|p| p.url()).unwrap_or_default());
-    let user = signal(String::new());
-    let password = signal(String::new());
+    let saved = cfg.get_untracked().proxy.clone();
+    let address = signal(saved.as_ref().map(|p| p.url()).unwrap_or_default());
+    let user = signal(saved.as_ref().map(|p| p.user.clone()).unwrap_or_default());
+    let password = signal(saved.map(|p| p.pass).unwrap_or_default());
     let locked = move || cfg.get().locked();
     let remove = move || {
-        page.store.change(|c| c.proxy = None);
-        for field in [address, user, password] {
-            field.set(String::new());
+        if page.store.choose(|c| c.proxy = None) {
+            for field in [address, user, password] {
+                field.set(String::new());
+            }
+            page.toasts.say(t!("settings.network.proxyRemoved"));
         }
-        page.toasts.say(t!("settings.network.proxyRemoved"));
     };
     let apply = move || {
         if cfg.get_untracked().locked() {
@@ -1284,8 +1325,9 @@ fn proxy(page: Page) -> impl IntoElement {
         }
         match crate::config::ProxySetting::parse(&typed, user.get_untracked().trim(), &password.get_untracked()) {
             Some(p) => {
-                page.store.change(|c| c.proxy = Some(p));
-                page.toasts.say(t!("settings.network.proxySaved"));
+                if page.store.choose(|c| c.proxy = Some(p)) {
+                    page.toasts.say(t!("settings.network.proxySaved"));
+                }
             }
             None => page.toasts.say(t!("settings.network.proxyFormat")),
         }
@@ -1373,9 +1415,9 @@ fn display(page: Page) -> View {
                             "jpeg" => CodecPref::Jpeg,
                             _ => CodecPref::Auto,
                         };
-                        page.store.change(|c| c.codec = codec);
+                        page.store.choose(|c| c.codec = codec);
                     },
-                ))
+                ).disabled(move || cfg.get().locked()))
                 .child(hint(|| t!("settings.display.codecHint"))),
         )
         .child(
@@ -1400,9 +1442,9 @@ fn display(page: Page) -> View {
                             "fast" => Quality::Fast,
                             _ => Quality::Balanced,
                         };
-                        page.store.change(|c| c.quality = quality);
+                        page.store.choose(|c| c.quality = quality);
                     },
-                ))
+                ).disabled(move || cfg.get().locked()))
                 .child(when(
                     move || cfg.get().managed.max_quality.is_some() || cfg.get().managed.max_fps.is_some(),
                     move || {
@@ -1431,6 +1473,9 @@ fn account(page: Page) -> View {
                         .child(pair(t!("settings.account.loggedInAs"), store.account.get_untracked().unwrap_or_default()))
                         .child(hint(|| t!("settings.account.managed")))
                         .child(actions().child(ui::button(Look::Soft, || t!("settings.account.logOut"), move || {
+                            if !store.may_change() {
+                                return;
+                            }
                             let core = store.core();
                             let engine = core.clone();
                             page.jobs.run(&core, async move { engine.logout().await }, move |r| {
@@ -1497,6 +1542,9 @@ pub(super) fn change_id(store: Store, jobs: Jobs, toasts: ui::Toasts) -> (impl I
         let typed = new.get_untracked().trim().to_string();
         let current = store.id.get_untracked();
         if orbitdesk_proto::id::normalize(&typed).is_some_and(|n| n == current.as_ref() as &str) {
+            return open.set(false);
+        }
+        if !store.may_change() {
             return open.set(false);
         }
         busy.set(true);

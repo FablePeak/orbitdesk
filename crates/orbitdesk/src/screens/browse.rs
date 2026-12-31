@@ -49,6 +49,11 @@ pub struct Browse {
     pub found: Signal<Vec<(String, Peer)>>,
     pub scanning: Signal<bool>,
     pub ask: Signal<Option<Ask>>,
+    /// What was typed into Home, and the computer picked there: kept while
+    /// another screen is shown.
+    pub target: Signal<String>,
+    pub query: Signal<String>,
+    pub chosen: Signal<Option<String>>,
     /// For what must finish though Home is gone.
     jobs: Jobs,
 }
@@ -64,6 +69,9 @@ impl Browse {
             found: signal(Vec::new()),
             scanning: signal(false),
             ask: signal(None),
+            target: signal(String::new()),
+            query: signal(String::new()),
+            chosen: signal(None),
             jobs: Jobs::new(),
         }
     }

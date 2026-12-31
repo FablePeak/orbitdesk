@@ -2,9 +2,9 @@
 //! Whether it is open is the caller's: it is told to close, not closed.
 
 use nsh_base::{dialog as base_dialog, theme};
-use nsh_core::Color;
 use nsh_core::prelude::*;
 
+use super::theme::shade;
 use super::{Eased, drop_shadow, motion, radius};
 
 /// Shown while `open`; `content` builds the inside each time it opens.
@@ -24,7 +24,7 @@ pub fn dialog<C: IntoElement + 'static>(
                 .items_center()
                 .justify_center()
                 .p_6()
-                .bg(AdaptiveColor::from(Color::rgba(0, 20, 26, 120)))
+                .bg(AdaptiveColor::from(shade(120)))
                 .child(
                     view()
                         .w(px(420.0))

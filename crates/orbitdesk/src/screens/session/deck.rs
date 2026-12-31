@@ -48,6 +48,14 @@ fn card_size(area: (f32, f32)) -> (f32, f32) {
     (width, width / 1.6)
 }
 
+/// How much a card of `size` grows to fill the `area`.
+fn grown(area: (f32, f32), size: (f32, f32)) -> f32 {
+    if size.0 <= 0.0 || size.1 <= 0.0 {
+        return 1.0;
+    }
+    (area.0 / size.0).min(area.1 / size.1)
+}
+
 /// The card a key moves to from the card `at` of `count`, if it moves.
 fn step(key: &str, at: usize, count: usize) -> Option<usize> {
     let to = match key {
@@ -71,17 +79,19 @@ pub fn deck(store: Store, listed: Memo<Vec<Session>>, front: Memo<Option<Session
             |s: &Session| s.id,
             move |item: ReadSignal<Session>, _| card(store, item.get_untracked(), listed, front, area),
         ));
+    let leaving = all.leaving;
     view()
-        .flex_1()
-        .min_h(px(0.0))
-        .relative()
+        .absolute()
+        .inset_0()
         .overflow_hidden()
+        // Left: nothing of what comes under it shows until the card is there.
+        .style_when(move || leaving.get(), |s| s.bg(tokens::stage).pointer_events(PointerEvents::None))
         .on_layout(move |b: &Bounds<Points>| area.set((b.size.width.0, b.size.height.0)))
         // The keys only move between the cards and leave; opening one takes a
         // press of it, so an arrow never does it by accident.
         .on_key_down(move |e: &KeyEvent| {
             if e.key == "Escape" {
-                all.deck.set(false);
+                all.leave_deck();
                 return;
             }
             let ids = untracked(|| listed.with(|l| l.iter().map(|s| s.id).collect::<Vec<_>>()));
@@ -103,11 +113,16 @@ fn card(
 ) -> View {
     let all = store.sessions;
     let chosen = computed(move || front.get().is_some_and(|s| s.id == session.id));
+    let size = computed(move || card_size(area.get()));
+    let leaving = all.leaving;
     let place = computed(move || {
         let at = |id: u64| listed.with(|l| l.iter().position(|s| s.id == id)).unwrap_or(0) as i32;
-        stand(front.get().map_or(0, |f| at(session.id) - at(f.id)))
+        let stand = stand(front.get().map_or(0, |f| at(session.id) - at(f.id)));
+        match stand.x == 0.0 && leaving.get() {
+            true => Stand { scale: grown(area.get(), size.get()), ..stand },
+            false => stand,
+        }
     });
-    let size = computed(move || card_size(area.get()));
     let kind = session.state.with_untracked(|s| s.kind);
     let state = session.state;
     let status = move || {
@@ -162,7 +177,7 @@ fn card(
         .cursor_pointer()
         .on_press(move |_: &PressEvent| {
             if chosen.get_untracked() {
-                all.deck.set(false);
+                all.leave_deck();
             } else if all.get(session.id).is_some() {
                 all.front.set(session.id);
             }
@@ -180,6 +195,7 @@ fn card(
         .border_color(frame)
         .bg(fill)
         .shadow_lg()
+        .opacity(move || if leaving.get() && !chosen.get() { 0.0_f32 } else { 1.0 })
         .scale(move || place.get().scale)
         .rotate_y(move || deg(place.get().turn))
         .transition_all()

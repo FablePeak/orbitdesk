@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, core, go, sign_in_server, start};
-use crate::config::{Accept, CodecPref, Config, Verify};
+use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, sign_in_server, start};
+use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
 use nsh_testing::Headless;
 
 #[test]
@@ -29,6 +29,21 @@ fn an_email_and_its_codes_sign_in() {
     app.press("sign-in").unwrap();
     app.wait_for("account-name").unwrap();
     app.wait_for("text:someone").unwrap();
+}
+
+#[test]
+fn the_face_the_screens_ask_for_comes_with_the_app() {
+    // A font file's weight, from its `OS/2` table.
+    fn weight(face: &[u8]) -> u16 {
+        let two = |at: usize| u16::from_be_bytes([face[at], face[at + 1]]);
+        let table = (0..two(4) as usize).map(|i| 12 + i * 16).find(|&at| &face[at..at + 4] == b"OS/2").unwrap();
+        let start = u32::from_be_bytes(face[table + 8..table + 12].try_into().unwrap()) as usize;
+        two(start + 4)
+    }
+    let root = super::root(core(NOWHERE, |_| {}));
+    let mut weights: Vec<u16> = root.fonts().iter().map(|face| weight(face)).collect();
+    weights.sort_unstable();
+    assert_eq!(weights, [400, 500, 600, 700]);
 }
 
 /// Long enough for a popup or a dialog to have gone.
@@ -164,10 +179,21 @@ fn a_tag_and_a_computer_have_menus_of_their_own() {
 
 #[test]
 fn the_list_is_sorted_from_its_menu() {
-    let mut app = start(core(NOWHERE, |_| {}));
+    let engine = core(NOWHERE, |c| {
+        // Used before the other, and first by ID.
+        c.recent = vec!["987654321".into(), "111111111".into()];
+        c.peers.insert("111111111".into(), Peer { alias: "Laptop".into(), ..Default::default() });
+    });
+    let mut app = start(engine);
+    app.press("label:List").unwrap();
+    app.wait_for("label:Laptop").unwrap();
+    let top = |app: &Headless, name: &str| app.screen().layout(&format!("label:{name}")).unwrap().unwrap().bounds.origin.y.0;
+    assert!(top(&app, "Office PC") < top(&app, "Laptop"));
     app.press("label:Sort by").unwrap();
     app.press("role:menu >> text:Remote ID").unwrap();
     app.wait_for_gone("role:menu", GONE).unwrap();
+    app.settle();
+    assert!(top(&app, "Laptop") < top(&app, "Office PC"));
 }
 
 #[test]
@@ -267,9 +293,15 @@ fn a_name_and_password_sign_in_and_out() {
     app.type_text("user", "someone").unwrap();
     app.type_text("password", PASSWORD).unwrap();
     app.press("log-in").unwrap();
-    // The account has a second step.
+    // The account has a second step: the page says which, and the cursor
+    // is in its box.
     app.wait_for("password-code").unwrap();
-    app.type_text("password-code", APP_CODE).unwrap();
+    app.wait_for("text:Two-step verification is on: enter the code from your authenticator app (or a recovery code).").unwrap();
+    app.settle();
+    for digit in APP_CODE.chars() {
+        app.press_char(&digit.to_string()).unwrap();
+    }
+    assert_eq!(app.screen().input_text("password-code").unwrap(), Some(APP_CODE));
     app.press("log-in").unwrap();
     app.wait_for("account-name").unwrap();
     app.press("log-out").unwrap();
@@ -299,7 +331,8 @@ fn every_way_to_connect_opens_a_session() {
     app.wait_for("text:123 456 789").unwrap();
     for way in ["Transfer file", "View only", "TCP tunneling", "Terminal", "View camera"] {
         go(&mut app, "Home");
-        app.type_text("remote-id", "123456789").unwrap();
+        // What was typed is still there.
+        assert_eq!(app.screen().input_text("remote-id").unwrap(), Some("123456789"));
         app.press("label:More ways to connect >> nth=0").unwrap();
         app.press(&format!("role:menu >> text:{way}")).unwrap();
         app.wait_for_gone("remote-id", GONE).unwrap();
@@ -346,12 +379,18 @@ fn what_an_organization_sets_is_shown_and_locked() {
     go(&mut app, "Settings");
     app.wait_for("text:Your organization's server sets these, and has locked this computer's settings.").unwrap();
     app.wait_for("text:Turned off").unwrap();
-    // A locked switch stays as it is.
+    // What is locked looks it, and a press leaves it as it is.
     go(&mut app, "Network");
+    assert!(!app.screen().enabled("label:Enable UDP hole punching").unwrap());
     let punch = engine.cfg().punch_on();
     let _ = app.press("label:Enable UDP hole punching");
     app.settle();
     assert_eq!(engine.cfg().punch_on(), punch);
+    go(&mut app, "Security");
+    assert!(!app.screen().enabled("label:Accept incoming connections").unwrap());
+    let _ = app.press("label:Accept incoming connections");
+    app.settle();
+    assert!(app.screen().layout("text:Accept sessions via click").unwrap().is_none(), "the list opened");
 }
 
 #[test]
@@ -370,4 +409,167 @@ fn the_server_is_applied_copied_out_and_read_back() {
     app.press("text:Import").unwrap();
     app.settle();
     assert_eq!(engine.cfg().server, NOWHERE);
+}
+
+#[test]
+fn locked_settings_take_no_keys() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    // The keyboard is left on a switch.
+    let switch = "label:Ask for a note when a session I started ends";
+    app.press(switch).unwrap();
+    app.press(switch).unwrap();
+    app.settle();
+    let before = engine.cfg();
+    controlled(&engine, false);
+    engine.changed();
+    app.wait_for("settings-locked").unwrap();
+    for key in ["Space", "Enter", "ArrowRight", "ArrowDown", "Tab", "Space"] {
+        app.press_key(key).unwrap();
+    }
+    app.settle();
+    assert!(engine.cfg() == before, "a key changed a setting");
+    app.wait_for_gone(switch, GONE).unwrap();
+    app.wait_for_gone("text:Security", GONE).unwrap();
+    // The person here still says what the visitor may do.
+    let clipboard = || engine.state.lock().unwrap().incoming[0].perms.lock().unwrap().clipboard;
+    assert!(clipboard());
+    app.press("label:Clipboard").unwrap();
+    app.settle();
+    assert!(!clipboard());
+}
+
+#[test]
+fn a_box_in_locked_settings_takes_no_enter() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.type_text("permanent-password", PASSWORD).unwrap();
+    app.type_text("permanent-password-again", PASSWORD).unwrap();
+    controlled(&engine, false);
+    engine.changed();
+    app.wait_for("settings-locked").unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    assert!(engine.cfg().permanent.is_none());
+}
+
+#[test]
+fn a_write_is_refused_before_the_screen_has_heard_of_the_lock() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.type_text("permanent-password", PASSWORD).unwrap();
+    app.type_text("permanent-password-again", PASSWORD).unwrap();
+    // Someone takes control and the screens don't know it yet.
+    controlled(&engine, false);
+    app.press_key("Enter").unwrap();
+    app.settle();
+    assert!(engine.cfg().permanent.is_none());
+    // Being refused, they hear.
+    app.wait_for("settings-locked").unwrap();
+}
+
+#[test]
+fn a_visitor_who_may_change_settings_finds_them_open() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    controlled(&engine, true);
+    engine.changed();
+    go(&mut app, "Settings");
+    app.press("label:Ask for a note when a session I started ends").unwrap();
+    app.settle();
+    assert!(engine.cfg().ask_for_note);
+}
+
+#[test]
+fn what_settings_opened_closes_when_they_lock() {
+    let engine = core(&sign_in_server(), |_| {});
+    let mut app = start(engine.clone());
+    let unlock = || {
+        engine.state.lock().unwrap().incoming.clear();
+        engine.changed();
+    };
+    let lock = || {
+        controlled(&engine, false);
+        engine.changed();
+    };
+    go(&mut app, "Settings");
+    // A popup.
+    app.press("label:Language").unwrap();
+    app.wait_for("text:Deutsch").unwrap();
+    lock();
+    app.wait_for("settings-locked").unwrap();
+    app.wait_for_gone("text:Deutsch", GONE).unwrap();
+    unlock();
+    app.wait_for_gone("settings-locked", GONE).unwrap();
+    // A dialog.
+    go(&mut app, "Account");
+    // Once the server answers.
+    app.wait_until("change-id is enabled", GONE, |s| s.enabled("change-id").unwrap_or(false)).unwrap();
+    app.press("change-id").unwrap();
+    app.wait_for("new-id").unwrap();
+    lock();
+    app.wait_for_gone("new-id", GONE).unwrap();
+}
+
+#[test]
+fn the_proxy_keeps_its_name_and_password() {
+    let engine = core(NOWHERE, |c| {
+        c.proxy = Some(ProxySetting { http: false, addr: "p.example:1080".into(), user: "u".into(), pass: PASSWORD.into() });
+    });
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Network");
+    assert_eq!(app.screen().input_text("label:User name").unwrap(), Some("u"));
+    // Applied again as it stands: the server's button comes first.
+    app.press("text:Apply >> nth=1").unwrap();
+    app.settle();
+    let proxy = engine.cfg().proxy.unwrap();
+    assert_eq!((proxy.user.as_str(), proxy.pass.as_str()), ("u", PASSWORD));
+}
+
+#[test]
+fn enter_leaves_the_cursor_in_a_box() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    app.type_text("remote-id", "12").unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for("text:Enter an ID or an IP address").unwrap();
+    // Typed on, without looking for the box again.
+    app.press_char("3").unwrap();
+    assert_eq!(app.screen().input_text("remote-id").unwrap(), Some("123"));
+}
+
+/// The host stops asking the person there as soon as whoever asked gives up,
+/// not only once its own patience has run out.
+#[test]
+fn a_request_goes_when_the_caller_gives_up() {
+    let host = core(NOWHERE, |_| {});
+    // Somebody is at this one to be asked.
+    host.ui.store(true, std::sync::atomic::Ordering::Relaxed);
+    let listener = host.rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let (to_server, _heard) = tokio::sync::mpsc::unbounded_channel();
+    host.rt.spawn({
+        let host = host.clone();
+        async move {
+            let (tcp, peer) = listener.accept().await.unwrap();
+            crate::host::run_direct(host, to_server, tcp, peer).await;
+        }
+    });
+    let kind = orbitdesk_proto::msg::SessionKind::Control;
+    let handle = crate::controller::start(core(NOWHERE, |_| {}), address, String::new(), kind, false, || {});
+    let asked = |want: usize| {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while host.state.lock().unwrap().asks.len() != want {
+            assert!(std::time::Instant::now() < end, "never {want} asking");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    asked(1);
+    drop(handle);
+    asked(0);
 }

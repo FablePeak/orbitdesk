@@ -2,7 +2,9 @@
 //! the rail moves to the bottom.
 
 use nsh_base::{tab, tabs, theme};
+use nsh_core::desktop::WindowMode;
 use nsh_core::element::ImageSrc;
+use nsh_core::element::desktop::current_window;
 use nsh_core::ResizeMode;
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
@@ -26,7 +28,7 @@ fn window_size() -> Size<Points> {
 }
 
 const PLACES: [(Place, Icon, &str); 6] = [
-    (Place::Home, Icon::Orbit, "rail.home"),
+    (Place::Home, Icon::Home, "rail.home"),
     (Place::Sessions, Icon::Screens, "rail.sessions"),
     (Place::Files, Icon::Files, "rail.files"),
     (Place::Incoming, Icon::Ask, "rail.incoming"),
@@ -47,7 +49,29 @@ fn view_turning(store: Store, places: impl Fn(Place) -> AnyElement + 'static) ->
     view().flex_1().min_h(px(0.0)).bind_motion(&enter).child(dynamic(move || places(store.place.get())))
 }
 
-fn rail() -> impl IntoElement {
+/// Gives the window back once a session's screen is no longer what it is full
+/// of: nothing else of the app can be worked without the rail.
+fn leave_full_screen(store: Store) {
+    let window = current_window();
+    effect({
+        let window = window.clone();
+        move || {
+            let screen = store.place.get() == Place::Sessions && store.sessions.screen_in_front();
+            if !screen && store.full_screen.get_untracked() {
+                store.full_screen.set(false);
+                window.set_mode(WindowMode::Normal);
+            }
+        }
+    });
+    // The system can take the window out of it on its own.
+    window.on_mode_change(move |mode, _| {
+        if mode != WindowMode::FullScreen {
+            store.full_screen.set(false);
+        }
+    });
+}
+
+fn rail() -> nsh_base::TabsElement {
     let mut items = tabs()
         .orientation(move || Some(if narrow() { Axis::Horizontal } else { Axis::Vertical }))
         .flex_none()
@@ -55,7 +79,8 @@ fn rail() -> impl IntoElement {
         .gap(px(6.0))
         .bg(ui::theme::rail)
         .style_when(narrow, |s| s.flex_row().h(px(62.0)).justify_around().px_1())
-        .style_when(move || !narrow(), |s| s.flex_col().w(px(72.0)).py(px(14.0)))
+        // Wider where a language's longest word needs it.
+        .style_when(move || !narrow(), |s| s.flex_col().min_w(px(72.0)).px(px(3.0)).py(px(14.0)))
         .indicator_style(|s| {
             s.rounded(px(radius::CONTROL))
                 .bg(ui::theme::rail_selected)
@@ -93,7 +118,11 @@ fn rail() -> impl IntoElement {
 
 fn item(place: Place, which: Icon, key: &'static str) -> impl IntoElement {
     let store = store();
-    let chosen = move || store.place.get() == place;
+    // The recordings are reached from Settings, and are part of them.
+    let chosen = move || {
+        let at = store.place.get();
+        at == place || (at == Place::Recordings && place == Place::Settings)
+    };
     let badge = move || match place {
         Place::Incoming => store.asking.get() + store.connected.get(),
         _ => 0,
@@ -114,7 +143,8 @@ fn item(place: Place, which: Icon, key: &'static str) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(px(2.0))
-        .w(px(66.0))
+        .min_w(px(66.0))
+        .px(px(4.0))
         .h(px(54.0))
         .rounded(px(radius::CONTROL))
         .text_color(move || if chosen() { ui::theme::stage_foreground() } else { ui::theme::stage_muted() })
@@ -150,19 +180,21 @@ fn item(place: Place, which: Icon, key: &'static str) -> impl IntoElement {
 /// The rail and the current place beside it.
 pub fn shell(places: impl Fn(Place) -> AnyElement + 'static) -> impl IntoElement {
     let store = store();
+    leave_full_screen(store);
+    let bare = move || store.full_screen.get();
     view()
         .flex_1()
         .bg(ui::theme::stage)
         .text_color(ui::theme::stage_foreground)
         .style_when(narrow, |s| s.flex_col_reverse())
         .style_when(move || !narrow(), |s| s.flex_row())
-        .child(rail())
+        .child(rail().style_when(bare, |s| s.hidden()))
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
                 .min_h(px(0.0))
-                .child(super::updates::banner(store))
+                .child(when(move || !bare(), move || super::updates::banner(store)))
                 .child(
                     view()
                         .flex_1()

@@ -82,6 +82,8 @@ pub struct State {
     pub status: String,
     pub connected: bool,
     pub closed: Option<String>,
+    /// It had connected before it closed: it ended rather than failed.
+    pub was_on: bool,
     pub ask: Option<Ask>,
     pub displays: Vec<DisplayInfo>,
     pub display: u8,
@@ -138,6 +140,7 @@ impl State {
             status: words!("session.connecting").to_string(),
             connected: false,
             closed: None,
+            was_on: false,
             ask: None,
             displays: Vec::new(),
             display: 0,
@@ -204,6 +207,14 @@ pub struct Setup {
     pub ask_for_note: bool,
 }
 
+impl Setup {
+    /// For another go at the session that `was`: on the display it showed, and
+    /// without opening the others again.
+    pub fn again(self, was: &State) -> Setup {
+        if was.displays.is_empty() { self } else { Setup { want_display: Some(was.display), ..self } }
+    }
+}
+
 /// What an event asks for beyond the new state.
 #[derive(Debug, PartialEq)]
 pub enum Effect {
@@ -239,6 +250,25 @@ const SAID: &[(&str, &str)] = &[
     ("not connected to the server", "error.connect.noServer"),
     ("the server did not answer", "error.connect.serverSilent"),
     ("the other side closed the session", "error.connect.closedThere"),
+    ("session ended", "error.connect.closedThere"),
+    ("Wrong username or password", "error.signin.wrong"),
+    ("Too many failed logins. Try again in 15 minutes.", "error.signin.locked"),
+    ("The directory server couldn't check that. Try again later, or ask your admin.", "error.signin.directoryDown"),
+    ("This account is disabled", "error.signin.disabled"),
+    ("This server sends a code by email at login, but your account has no confirmed email address. Ask your admin.", "error.signin.noEmail"),
+    ("That code no longer works. Send a new one.", "error.signin.codeGone"),
+    ("Your admin requires two-step verification: log in to the web console once and set it up first", "error.signin.must2fa"),
+    ("Log in to the web console once and choose a new password first", "error.signin.mustChange"),
+    ("Sign in by email isn't turned on on this server", "error.signin.emailOff"),
+    ("That email address isn't valid", "error.signin.badAddress"),
+    ("That address can't sign in by email here. Ask your admin.", "error.signin.notHere"),
+    ("Your account couldn't be made. Try again later, or ask your admin.", "error.signin.noAccount"),
+    ("Your account couldn't be made in Orbitdesk. Ask your admin.", "error.signin.noAccount"),
+    ("this device isn't registered with the server yet", "error.signin.deviceUnknown"),
+    ("This sign-in has ended. Start again.", "error.signin.ssoEnded"),
+    ("The sign-in didn't work", "error.signin.ssoFailed"),
+    ("Too many codes were sent. Wait a few minutes and try again.", "error.signin.tooManyCodes"),
+    ("The email couldn't be sent. Try again later, or ask your admin.", "error.signin.notSent"),
     ("Too many attempts from this address; wait a few minutes", "error.server.tooManyAttempts"),
     ("that is this device", "error.server.thisDevice"),
     ("that computer's user is disabled on the server", "error.server.ownerDisabled"),
@@ -291,6 +321,18 @@ pub fn engine_words(english: &str) -> String {
     }
     if let Some((address, error)) = english.strip_prefix("can't reach ").and_then(|rest| rest.split_once(": ")) {
         return words!("error.connect.unreachable", address = address, error = error).to_string();
+    }
+    if let Some(minutes) = english.strip_prefix("closed after ").and_then(|rest| rest.strip_suffix(" minutes without activity")) {
+        return words!("error.host.idle", minutes = minutes).to_string();
+    }
+    // What is wrong with an address typed into the whitelist.
+    if let Some(rest) = english.strip_prefix('"') {
+        if let Some(entry) = rest.strip_suffix("\" isn't an IP address or range") {
+            return words!("error.whitelist.notAnAddress", entry = entry).to_string();
+        }
+        if let Some(entry) = rest.strip_suffix("\" has a bad range size") {
+            return words!("error.whitelist.badRange", entry = entry).to_string();
+        }
     }
     let said = || SAID.iter().find(|(words, _)| *words == english).map(|(_, key)| *key);
     let key = if english == crate::controller::KEY_CHANGED { Some("session.keyChanged") } else { said() };
@@ -464,9 +506,15 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
         },
         Event::Closed(reason) => {
             let was = s.connected;
+            s.was_on = was;
             s.connected = false;
             s.ask = None;
-            s.dialog = None;
+            // A note being written outlives the session it is about.
+            if matches!(s.dialog, Some(Dialog::Note { .. })) {
+                s.note_asked = true;
+            } else {
+                s.dialog = None;
+            }
             s.recording = None;
             s.sound = false;
             s.privacy = false;
@@ -571,6 +619,41 @@ mod tests {
     }
 
     #[test]
+    fn another_go_keeps_the_display_and_splits_nothing_off() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let two = || connected(vec![display(0, true), display(1, false)]);
+        let mut s = state();
+        let setup = Setup { split_displays: true, ..Default::default() };
+        apply(&mut s, &setup, Instant::now(), two());
+        // The second one was picked in this window.
+        s.display = 1;
+        apply(&mut s, &setup, Instant::now(), Event::Closed("gone".into()));
+        let setup = setup.again(&s);
+        let mut s = state();
+        let effects = apply(&mut s, &setup, Instant::now(), two());
+        assert_eq!(s.display, 1);
+        assert!(effects.contains(&Effect::Send(Msg::SelectDisplay(1))));
+        assert!(!effects.iter().any(|e| matches!(e, Effect::Split(_))));
+        // A try that never connected changes nothing.
+        assert_eq!(Setup::default().again(&state()).want_display, None);
+    }
+
+    #[test]
+    fn what_the_others_say_is_put_in_the_apps_words() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        assert_eq!(engine_words("session ended"), words!("error.connect.closedThere"));
+        assert_eq!(engine_words("Wrong username or password"), words!("error.signin.wrong"));
+        assert_eq!(engine_words("closed after 10 minutes without activity"), words!("error.host.idle", minutes = "10"));
+        let refused = |entry: &str| orbitdesk_proto::ipmatch::parse_list([entry]).unwrap_err();
+        assert_eq!(engine_words(&refused("nonsense")), words!("error.whitelist.notAnAddress", entry = "nonsense"));
+        assert_eq!(engine_words(&refused("10.0.0.1/40")), words!("error.whitelist.badRange", entry = "10.0.0.1/40"));
+    }
+
+    #[test]
     fn a_restart_waits_for_the_computer_and_gives_up_in_the_end() {
         // `t!` reads the language, which needs nsh's runtime.
         let runtime = nsh_core::element::Runtime::default();
@@ -599,6 +682,23 @@ mod tests {
         assert_eq!(s.dialog, Some(Dialog::Note { then_close: false }));
         assert_eq!(s.closed.as_deref(), Some("Closed there"));
         assert!(!s.ask_note(true, true));
+    }
+
+    #[test]
+    fn a_note_being_written_stays_when_the_session_ends() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        for asked_for in [false, true] {
+            let mut s = state();
+            let setup = Setup { ask_for_note: asked_for, ..Default::default() };
+            apply(&mut s, &setup, Instant::now(), connected(vec![display(0, true)]));
+            // Opened from the bar.
+            s.dialog = Some(Dialog::Note { then_close: false });
+            apply(&mut s, &setup, Instant::now(), Event::Closed("closed there".into()));
+            assert_eq!(s.dialog, Some(Dialog::Note { then_close: false }));
+            assert!(!s.ask_note(true, true));
+        }
     }
 
     #[test]
