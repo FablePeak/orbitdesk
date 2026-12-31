@@ -334,6 +334,7 @@
   "session.noteSaved": "Note saved",
   "session.ontopFailed": "Can't keep the window on top: %{reason}",
   "session.passwordRequired": "Password Required",
+  "session.paste": "Paste",
   "session.printFailed": "Couldn't print the document from the other computer: %{error}",
   "session.printed": "Printed a document from the other computer (copy in %{path})",
   "session.privacyOff": "Privacy mode off",

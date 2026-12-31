@@ -625,6 +625,19 @@ impl Session {
         });
     }
 
+    /// Puts what this computer's clipboard holds into the shell there.
+    pub fn paste_terminal(&self) {
+        let session = *self;
+        // The session's own task, as for typing it: a menu that asks is gone
+        // in a moment, and its tasks with it.
+        self.owner.run(move || {
+            spawn(async move {
+                let words = clipboard_text().await;
+                session.terminal(|t| t.paste(&words));
+            });
+        });
+    }
+
     pub fn close_dialog(&self) {
         self.state.update(|s| s.dialog = None);
     }
@@ -1015,6 +1028,70 @@ mod tests {
         app.settle();
         app.press("text:listen").unwrap();
         app.wait_for("text:heard [typed over there]").unwrap();
+    }
+
+    /// A terminal session, up, whose words to the shell can be read.
+    #[component]
+    fn HeardShell() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        open(store, "111111111".into(), String::new(), SessionKind::Terminal);
+        let session = store.sessions.list.get_untracked()[0];
+        let (to_host, said) = tokio::sync::mpsc::unbounded_channel();
+        let (password, _) = tokio::sync::mpsc::unbounded_channel();
+        let (files, _) = tokio::sync::mpsc::unbounded_channel();
+        let (tunnels, _) = tokio::sync::mpsc::unbounded_channel();
+        let (record, _) = tokio::sync::mpsc::unbounded_channel();
+        let (_, events) = std::sync::mpsc::channel();
+        session.live.with(|l| {
+            let clipboard = Arc::default();
+            l.handle = Some(controller::Handle { to_host, password, files, tunnels, record, clipboard, events });
+        });
+        session.state.update(|s| s.connected = true);
+        session.terminal(|t| t.connected());
+        let said = stored(said);
+        let heard = signal(String::new());
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(move || {
+                view()
+                    .flex_1()
+                    .child(ui::button(ui::Look::Soft, || "listen", move || {
+                        said.with(|said| {
+                            while let Ok(msg) = said.try_recv() {
+                                if let Msg::TermData(bytes) = msg {
+                                    heard.set(String::from_utf8_lossy(&bytes).replace('\r', "/"));
+                                }
+                            }
+                        })
+                    }))
+                    .child(text(move || format!("heard [{}]", heard.get())))
+                    .child(sessions())
+            });
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    #[test]
+    fn the_clipboard_is_pasted_into_the_terminal() {
+        let mut app = desktop(Root::of::<HeardShell>());
+        app.set_clipboard(Some("dir\r\nexit".into()));
+        app.wait_for("terminal").unwrap();
+        app.settle();
+        // The terminal has the keyboard as soon as it is up.
+        app.press_key("ctrl+v").unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.wait_for("text:heard [dir/exit]").unwrap();
+        // And from its menu, for who doesn't know the chord.
+        app.set_clipboard(Some("whoami".into()));
+        app.long_press("terminal-lines").unwrap();
+        app.press("role:menu >> text:en-US.session.paste").unwrap();
+        app.wait_for_gone("role:menu", GONE).unwrap();
+        app.settle();
+        app.press("text:listen").unwrap();
+        app.wait_for("text:heard [whoami]").unwrap();
     }
 
     /// What the engine of [`Asked`] says is sent here, and then rung.

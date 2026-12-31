@@ -334,6 +334,7 @@
   "session.noteSaved": "Đã lưu ghi chú",
   "session.ontopFailed": "Không thể giữ cửa sổ trên cùng: %{reason}",
   "session.passwordRequired": "Cần mật khẩu",
+  "session.paste": "Dán",
   "session.printFailed": "Không in được tài liệu từ máy kia: %{error}",
   "session.printed": "Đã in tài liệu từ máy kia (bản sao ở %{path})",
   "session.privacyOff": "Chế độ riêng tư tắt",

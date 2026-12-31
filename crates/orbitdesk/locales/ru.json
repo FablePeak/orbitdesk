@@ -334,6 +334,7 @@
   "session.noteSaved": "Заметка сохранена",
   "session.ontopFailed": "Не удаётся держать окно поверх других: %{reason}",
   "session.passwordRequired": "Нужен пароль",
+  "session.paste": "Вставить",
   "session.printFailed": "Не удалось напечатать документ с другого компьютера: %{error}",
   "session.printed": "Документ с другого компьютера напечатан (копия в %{path})",
   "session.privacyOff": "Приватный режим выключен",

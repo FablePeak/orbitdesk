@@ -334,6 +334,7 @@
   "session.noteSaved": "Zapisano notatkę",
   "session.ontopFailed": "Nie można trzymać okna na wierzchu: %{reason}",
   "session.passwordRequired": "Wymagane hasło",
+  "session.paste": "Wklej",
   "session.printFailed": "Nie można wydrukować dokumentu z drugiego komputera: %{error}",
   "session.printed": "Wydrukowano dokument z drugiego komputera (kopia w %{path})",
   "session.privacyOff": "Tryb prywatny wyłączony",

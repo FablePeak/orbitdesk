@@ -334,6 +334,7 @@
   "session.noteSaved": "Note enregistrée",
   "session.ontopFailed": "Impossible de garder la fenêtre au premier plan : %{reason}",
   "session.passwordRequired": "Mot de passe requis",
+  "session.paste": "Coller",
   "session.printFailed": "Impossible d'imprimer le document de l'autre ordinateur : %{error}",
   "session.printed": "Document de l'autre ordinateur imprimé (copie dans %{path})",
   "session.privacyOff": "Mode privé désactivé",

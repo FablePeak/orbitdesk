@@ -334,6 +334,7 @@
   "session.noteSaved": "Nota salvata",
   "session.ontopFailed": "Impossibile tenere la finestra in primo piano: %{reason}",
   "session.passwordRequired": "Password richiesta",
+  "session.paste": "Incolla",
   "session.printFailed": "Impossibile stampare il documento dall'altro computer: %{error}",
   "session.printed": "Stampato un documento dall'altro computer (copia in %{path})",
   "session.privacyOff": "Modalità privata disattivata",

@@ -334,6 +334,7 @@
   "session.noteSaved": "备注已保存",
   "session.ontopFailed": "无法将窗口置顶：%{reason}",
   "session.passwordRequired": "需要密码",
+  "session.paste": "粘贴",
   "session.printFailed": "无法打印来自对方电脑的文档：%{error}",
   "session.printed": "已打印来自对方电脑的文档（副本在 %{path}）",
   "session.privacyOff": "隐私模式已关闭",

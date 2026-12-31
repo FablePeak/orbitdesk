@@ -334,6 +334,7 @@
   "session.noteSaved": "Notiz gespeichert",
   "session.ontopFailed": "Fenster kann nicht im Vordergrund gehalten werden: %{reason}",
   "session.passwordRequired": "Passwort erforderlich",
+  "session.paste": "Einfügen",
   "session.printFailed": "Das Dokument vom anderen Computer konnte nicht gedruckt werden: %{error}",
   "session.printed": "Ein Dokument vom anderen Computer wurde gedruckt (Kopie in %{path})",
   "session.privacyOff": "Privatsphäre-Modus aus",

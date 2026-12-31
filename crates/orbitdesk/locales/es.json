@@ -334,6 +334,7 @@
   "session.noteSaved": "Nota guardada",
   "session.ontopFailed": "No se puede mantener la ventana encima: %{reason}",
   "session.passwordRequired": "Se requiere contraseña",
+  "session.paste": "Pegar",
   "session.printFailed": "No se pudo imprimir el documento del otro equipo: %{error}",
   "session.printed": "Se imprimió un documento del otro equipo (copia en %{path})",
   "session.privacyOff": "Modo privado desactivado",

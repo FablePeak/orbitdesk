@@ -334,6 +334,7 @@
   "session.noteSaved": "メモを保存しました",
   "session.ontopFailed": "ウィンドウを最前面に保てません：%{reason}",
   "session.passwordRequired": "パスワードが必要です",
+  "session.paste": "貼り付け",
   "session.printFailed": "相手のコンピューターの文書を印刷できませんでした: %{error}",
   "session.printed": "相手のコンピューターの文書を印刷しました（コピー: %{path}）",
   "session.privacyOff": "プライバシーモード オフ",

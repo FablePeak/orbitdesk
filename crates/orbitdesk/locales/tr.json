@@ -334,6 +334,7 @@
   "session.noteSaved": "Not kaydedildi",
   "session.ontopFailed": "Pencere üstte tutulamıyor: %{reason}",
   "session.passwordRequired": "Parola gerekli",
+  "session.paste": "Yapıştır",
   "session.printFailed": "Diğer bilgisayardaki belge yazdırılamadı: %{error}",
   "session.printed": "Diğer bilgisayardan bir belge yazdırıldı (kopyası: %{path})",
   "session.privacyOff": "Gizli mod kapalı",

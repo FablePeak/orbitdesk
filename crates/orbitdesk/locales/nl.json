@@ -334,6 +334,7 @@
   "session.noteSaved": "Notitie opgeslagen",
   "session.ontopFailed": "Kan het venster niet bovenop houden: %{reason}",
   "session.passwordRequired": "Wachtwoord vereist",
+  "session.paste": "Plakken",
   "session.printFailed": "Kan het document van de andere computer niet afdrukken: %{error}",
   "session.printed": "Document van de andere computer afgedrukt (kopie in %{path})",
   "session.privacyOff": "Privémodus uit",

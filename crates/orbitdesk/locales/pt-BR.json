@@ -334,6 +334,7 @@
   "session.noteSaved": "Nota salva",
   "session.ontopFailed": "Não é possível manter a janela no topo: %{reason}",
   "session.passwordRequired": "Senha necessária",
+  "session.paste": "Colar",
   "session.printFailed": "Não foi possível imprimir o documento do outro computador: %{error}",
   "session.printed": "Documento do outro computador impresso (cópia em %{path})",
   "session.privacyOff": "Modo privado desativado",

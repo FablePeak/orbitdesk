@@ -5,12 +5,13 @@
 use nsh_core::element::WheelEvent;
 use nsh_core::keyboard::{KeyCapture, KeyEvent};
 use nsh_core::keymap::Keystroke;
+use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_core::WheelDelta;
 use orbitdesk_proto::msg::Msg;
 
 use super::Session;
-use crate::ui::{self, radius, theme as tokens};
+use crate::ui::{self, Entry, radius, theme as tokens};
 
 /// Text size and line height, in points.
 const SIZE: f32 = 13.0;
@@ -180,6 +181,30 @@ impl Terminal {
         self.send(text.as_bytes().to_vec())
     }
 
+    /// What a clipboard holds, put to the shell as typed: a line ends with
+    /// Enter, no other control character gets through, and a program that asks
+    /// for it is told where the paste starts and stops.
+    pub fn paste(&mut self, words: &str) -> Option<Msg> {
+        // More than is ever shared as a clipboard is left alone.
+        if words.len() > crate::clipboard::MAX_TEXT {
+            return None;
+        }
+        let typed: String = words
+            .replace("\r\n", "\n")
+            .chars()
+            .map(|c| if c == '\n' { '\r' } else { c })
+            .filter(|&c| c == '\r' || c == '\t' || !c.is_control())
+            .collect();
+        if typed.is_empty() {
+            return None;
+        }
+        let mut bytes = typed.into_bytes();
+        if self.parser.screen().bracketed_paste() {
+            bytes = [b"\x1b[200~".as_slice(), &bytes, b"\x1b[201~"].concat();
+        }
+        self.send(bytes)
+    }
+
     /// The screen's lines, the cursor drawn in.
     pub fn lines(&self) -> Vec<Vec<Run>> {
         let screen = self.parser.screen();
@@ -265,6 +290,22 @@ fn key_bytes(name: &str, ctrl: bool, alt: bool, shift: bool, app_cursor: bool) -
     })
 }
 
+/// Whether a key asks for the clipboard, by the chords terminals paste with.
+/// Ctrl+V is the shell's own, except on Windows, where terminals paste with it.
+fn pastes(os: Os, key: &str, ctrl: bool, shift: bool, alt: bool, cmd: bool) -> bool {
+    if alt {
+        return false;
+    }
+    if key.eq_ignore_ascii_case("v") {
+        return match os {
+            Os::MacOs => cmd && !ctrl,
+            Os::Windows => ctrl && !cmd,
+            _ => ctrl && shift && !cmd,
+        };
+    }
+    key == "Insert" && shift && !ctrl && !cmd
+}
+
 // --- the view ----------------------------------------------------------------
 
 /// The keys and chords the terminal keeps from the window: the rest type text.
@@ -281,6 +322,8 @@ fn terminal_keys() -> KeyCapture {
         .flat_map(|key| ["", "shift+", "ctrl+", "ctrl+shift+", "alt+"].iter().filter_map(move |m| parse(format!("{m}{key}"))))
         .chain(characters.iter().flat_map(|c| ["ctrl+", "alt+"].iter().filter_map(move |m| parse(format!("{m}{c}")))))
         .chain(parse("ctrl+space".into()))
+        .chain(parse("ctrl+shift+v".into()))
+        .chain((os == Os::MacOs).then(|| parse("cmd+v".into())).flatten())
         .collect::<Vec<_>>();
     KeyCapture::keys(keys)
 }
@@ -309,7 +352,7 @@ pub fn terminal_view(session: Session) -> View {
             focus.focus();
         }
     });
-    let grid = view().child(each(
+    let grid = view().test_id("terminal-lines").child(each(
         move || (0..count.get()).collect::<Vec<_>>(),
         |row: &usize| *row,
         move |row: ReadSignal<usize>, _| {
@@ -318,6 +361,8 @@ pub fn terminal_view(session: Session) -> View {
             view().h(px(LINE)).child(dynamic(move || line_view(&line.get(), cell.get())))
         },
     ));
+    let grid = ui::context(grid, move || vec![Entry::plain(t!("session.paste"), move || session.paste_terminal())]);
+    let os = nsh_core::element::os();
     // Unseen: its box says how wide one character is.
     let measure = view()
         .absolute()
@@ -347,12 +392,18 @@ pub fn terminal_view(session: Session) -> View {
         })
         .on_press_down(move |_: &()| focus.focus())
         .on_key_down(move |e: &KeyEvent| {
-            // The Command or Windows key stays with this computer.
-            if e.is_composing || e.modifiers.cmd || e.modifiers.alt_graph {
+            if e.is_composing || e.modifiers.alt_graph {
                 return;
             }
-            let (ctrl, alt, shift) = (e.modifiers.ctrl, e.modifiers.alt, e.modifiers.shift);
-            session.terminal(|t| t.key(&e.key, ctrl, alt, shift));
+            let (ctrl, alt, shift, cmd) = (e.modifiers.ctrl, e.modifiers.alt, e.modifiers.shift, e.modifiers.cmd);
+            if pastes(os, &e.key, ctrl, shift, alt, cmd) {
+                session.paste_terminal();
+                return;
+            }
+            // The Command or Windows key stays with this computer.
+            if !cmd {
+                session.terminal(|t| t.key(&e.key, ctrl, alt, shift));
+            }
         })
         .on_text_input(move |text: &str| session.terminal(|t| t.text(text)))
         .on_wheel(move |e: &WheelEvent| {
@@ -477,6 +528,28 @@ mod tests {
         term.resized(2.0 * PAD + 400.0, 2.0 * PAD + 2.0 * LINE);
         let shown: Vec<String> = term.lines().iter().map(|l| l[0].text.trim_end().to_string()).collect();
         assert_eq!(shown, ["3", "4"]);
+    }
+
+    #[test]
+    fn a_paste_is_typed_line_by_line_and_marked_when_asked() {
+        let mut term = connected();
+        let typed = |bytes: &[u8]| Some(Msg::TermData(bytes.to_vec()));
+        // An escape in the clipboard can't end the paste or start a command.
+        assert_eq!(term.paste("cd ..\r\ndir\n\u{1b}[201~x\t"), typed(b"cd ..\rdir\r[201~x\t"));
+        assert_eq!(term.paste("\u{3}"), None);
+        term.feed(b"\x1b[?2004h");
+        assert_eq!(term.paste("ls"), typed(b"\x1b[200~ls\x1b[201~"));
+    }
+
+    #[test]
+    fn each_system_pastes_with_its_own_chords() {
+        assert!(pastes(Os::Windows, "v", true, false, false, false));
+        assert!(pastes(Os::Linux, "V", true, true, false, false));
+        // Ctrl+V alone is the shell's there.
+        assert!(!pastes(Os::Linux, "v", true, false, false, false));
+        assert!(pastes(Os::MacOs, "v", false, false, false, true));
+        assert!(pastes(Os::Linux, "Insert", false, true, false, false));
+        assert!(!pastes(Os::Windows, "v", true, false, true, false));
     }
 
     #[test]

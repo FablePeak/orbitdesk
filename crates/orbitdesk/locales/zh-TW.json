@@ -334,6 +334,7 @@
   "session.noteSaved": "已儲存備註",
   "session.ontopFailed": "無法將視窗保持在最上層：%{reason}",
   "session.passwordRequired": "需要密碼",
+  "session.paste": "貼上",
   "session.printFailed": "無法列印來自對方電腦的文件：%{error}",
   "session.printed": "已列印來自對方電腦的文件（副本在 %{path}）",
   "session.privacyOff": "隱私模式已關閉",

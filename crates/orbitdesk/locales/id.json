@@ -334,6 +334,7 @@
   "session.noteSaved": "Catatan disimpan",
   "session.ontopFailed": "Tidak dapat menjaga jendela tetap di atas: %{reason}",
   "session.passwordRequired": "Kata Sandi Diperlukan",
+  "session.paste": "Tempel",
   "session.printFailed": "Tidak dapat mencetak dokumen dari komputer lain: %{error}",
   "session.printed": "Dokumen dari komputer lain telah dicetak (salinan di %{path})",
   "session.privacyOff": "Mode privasi mati",
