@@ -283,6 +283,11 @@ impl Receiver {
         self.xfers.remove(&xfer);
     }
 
+    /// The transfers being written.
+    pub fn expected(&self) -> Vec<u32> {
+        self.xfers.keys().copied().collect()
+    }
+
     /// Feed a FileStart, FileChunk, FileEnd or TransferDone message.
     pub fn handle(&mut self, m: Msg) -> Option<(u32, Received)> {
         let xfer = match &m {

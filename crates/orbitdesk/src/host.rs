@@ -2,7 +2,12 @@
 
 use crate::{audio, capture, config::Accept, core::CoreRef, input::Injector, privacy, recording};
 use anyhow::{anyhow, bail, Result};
-use std::{sync::atomic::Ordering, time::{Duration, Instant}};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 use orbitdesk_proto::{
     crypto,
     msg::{HostInfo, Msg, Permissions, RemoteAction, SessionKind},
@@ -17,6 +22,44 @@ const MAX_FAILURES_PER_MINUTE: usize = 5;
 const ASK_SECONDS: u64 = 60;
 const MAX_TRIES: u32 = 3;
 const NO_FILES: &str = "file transfer isn't allowed in this session";
+
+/// Where this computer's numbers for the copied files it sends start.
+const HOST_COPIES: u32 = 0xC000_0000;
+
+/// Stops the transfers `perms` no longer allows, and returns what to tell the
+/// other side. Copied files are a clipboard and a file transfer both. What
+/// comes in loses the file it was writing; what goes out is told to stop, and
+/// leaves `downloads`, so that what it has still queued is dropped.
+fn stop_transfers(
+    perms: Permissions,
+    downloads: &mut HashMap<u32, std::sync::Arc<crate::files::Progress>>,
+    uploads: &mut crate::files::Receiver,
+    copied_in: &mut HashMap<u32, PathBuf>,
+) -> Vec<Msg> {
+    let copying = perms.file_transfer && perms.clipboard;
+    let over = |xfer| Msg::TransferDone { xfer, error: Some(NO_FILES.into()) };
+    let mut said = Vec::new();
+    downloads.retain(|&xfer, progress| {
+        let allowed = if xfer >= HOST_COPIES { copying } else { perms.file_transfer };
+        if !allowed {
+            progress.cancel.store(true, Ordering::Relaxed);
+            said.push(over(xfer));
+        }
+        allowed
+    });
+    for xfer in uploads.expected() {
+        if if copied_in.contains_key(&xfer) { copying } else { perms.file_transfer } {
+            continue;
+        }
+        uploads.cancel(xfer);
+        copied_in.remove(&xfer);
+        // The first stops an uploader that is still sending, the second ends
+        // its transfer.
+        said.push(Msg::FileError { xfer, msg: NO_FILES.into() });
+        said.push(over(xfer));
+    }
+    said
+}
 
 /// A session kind whose main permission is off is refused up front.
 fn kind_refused(kind: SessionKind, p: Permissions) -> Option<&'static str> {
@@ -487,15 +530,15 @@ async fn serve(
     let mut clip = perms.clipboard.then(crate::clipboard::subscribe);
     // File manager replies and outgoing file data, produced on blocking threads.
     let (fs_tx, mut fs_rx) = mpsc::channel::<Msg>(16);
-    let mut downloads: std::collections::HashMap<u32, std::sync::Arc<crate::files::Progress>> = Default::default();
+    let mut downloads: HashMap<u32, std::sync::Arc<crate::files::Progress>> = Default::default();
     let mut uploads = crate::files::Receiver::default();
     let mut upload_failed = std::collections::HashSet::<u32>::new();
     // Copied files from the controller being written, and where they go.
-    let mut clip_in = std::collections::HashMap::<u32, std::path::PathBuf>::new();
+    let mut clip_in = HashMap::<u32, PathBuf>::new();
     let mut clip_image = crate::clipboard::ImageParts::default();
     // Our own transfer numbers for copied files sent the other way; the
     // controller numbers its own from 1.
-    let mut clip_xfer = 0xC000_0000u32;
+    let mut clip_xfer = HOST_COPIES;
     let (mut tunnels, mut tunnel_rx) = crate::tunnel::Tunnels::new();
     // A Terminal session's shell, started when the controller says its size.
     // Each shell has a channel of its own, so that what one taken away still
@@ -567,6 +610,15 @@ async fn serve(
         }};
     }
 
+    macro_rules! stop_files {
+        () => {{
+            let perms = *live.lock().unwrap();
+            for m in stop_transfers(perms, &mut downloads, &mut uploads, &mut clip_in) {
+                tx.send(&m).await?;
+            }
+        }};
+    }
+
     // Stops what the person here has taken back. Done as they do it: a
     // terminal or a tunnel has nothing coming from the other side to notice it
     // by.
@@ -594,6 +646,17 @@ async fn serve(
                     tx.send(&Msg::TunnelClose { id }).await?;
                 }
             }
+            // Files under way, and copied files when the clipboard goes too.
+            stop_files!();
+            // A call is sound too: this microphone stops going out.
+            let calling = core.state.lock().unwrap().incoming.iter().any(|i| i.session == session && i.call != crate::core::Call::None);
+            if !perms.audio && calling {
+                voice = None;
+                flag(&|i| i.call = crate::core::Call::None);
+                tx.send(&Msg::VoiceState { on: false, error: Some("voice calls aren't allowed in this session".into()) }).await?;
+            }
+            // Sound is captured while it may be sent, and again once it may.
+            update_audio!();
         }};
     }
 
@@ -713,6 +776,13 @@ async fn serve(
                     }
                 },
                 Some(m) = fs_rx.recv() => {
+                    stop_files!();
+                    // What a stopped download had already read goes nowhere.
+                    if let Msg::FileStart { xfer, .. } | Msg::FileChunk { xfer, .. } | Msg::FileEnd { xfer } | Msg::TransferDone { xfer, .. } = &m {
+                        if !downloads.contains_key(xfer) {
+                            continue;
+                        }
+                    }
                     if let Msg::TransferDone { xfer, error } = &m {
                         downloads.remove(xfer);
                         if let Some(e) = error { info!("download {xfer} by {who} failed: {e}") }
@@ -1065,6 +1135,8 @@ async fn serve(
                             tx.send(&Msg::TransferDone { xfer, error: Some(NO_FILES.into()) }).await?;
                         }
                         m @ (Msg::FileStart { .. } | Msg::FileChunk { .. } | Msg::FileEnd { .. } | Msg::TransferDone { .. }) => {
+                            // Taken back while more of it was on the way.
+                            stop_files!();
                             let start = match &m { Msg::FileStart { xfer, path, size, .. } => Some((path.clone(), *size, clip_in.contains_key(xfer))), _ => None };
                             if let Some((xfer, r)) = uploads.handle(m) {
                                 if let Some((path, size, clipboard)) = start {
@@ -1165,8 +1237,17 @@ async fn serve(
     }
     ctl.stop.store(true, Ordering::Release);
     drop(frame_rx);
-    let _ = tx.send(&Msg::Bye("session ended".into())).await;
-    tx.close().await;
+    // Closing with some of what they sent still unread resets the link, and
+    // they'd read of a network error instead of this. So it is read until they
+    // hang up, on a task of its own: here, the session is over now.
+    tokio::spawn(async move {
+        // Both at once: they may not be reading while theirs goes unread.
+        let bye = async {
+            let _ = tx.send(&Msg::Bye("session ended".into())).await;
+        };
+        tokio::join!(bye, let_them_hang_up(&mut rx));
+        tx.close().await;
+    });
     if let Some(t) = capture_thread {
         let _ = tokio::task::spawn_blocking(move || t.join()).await;
     }
@@ -1314,12 +1395,51 @@ async fn recv_timeout(rx: &mut transport::SecureStream, secs: u64) -> Result<Opt
     tokio::time::timeout(Duration::from_secs(secs), rx.recv()).await.map_err(|_| anyhow!("peer timed out"))?
 }
 
-/// Waits, not for long, for the other side to close after being refused. The
-/// reason can be lost when this side closes first: what still arrives here (the
-/// relay pings every 30 s, half the wait for an answer) then resets the link.
+/// Waits, not for long, for the other side to close after being told it is
+/// refused or over. That can be lost when this side closes first: what still
+/// arrives here (more of an upload, or the relay's ping every 30 s) then resets
+/// the link.
 async fn let_them_hang_up(rx: &mut transport::SecureStream) {
     let gone = async { while let Ok(Some(_)) = rx.recv().await {} };
     let _ = tokio::time::timeout(Duration::from_secs(5), gone).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Copied files are a clipboard and a file transfer both: without the
+    /// clipboard the ones under way stop and leave no part behind, while a file
+    /// sent or fetched by hand goes on.
+    #[test]
+    fn copied_files_stop_with_the_clipboard() {
+        const THEIRS: u32 = 0x8000_0001;
+        let dir = std::env::temp_dir().join(format!("orbitdesk-copied-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut uploads = crate::files::Receiver::default();
+        for (xfer, name) in [(1, "by hand"), (THEIRS, "copied")] {
+            uploads.expect(xfer, dir.clone(), None);
+            uploads.handle(Msg::FileStart { xfer, path: name.into(), size: 2 });
+            uploads.handle(Msg::FileChunk { xfer, data: vec![1] });
+        }
+        let mut copied_in = HashMap::from([(THEIRS, dir.clone())]);
+        let ours = HOST_COPIES + 1;
+        let mut downloads: HashMap<u32, std::sync::Arc<crate::files::Progress>> = HashMap::from([(2, Default::default()), (ours, Default::default())]);
+        let going = downloads[&ours].clone();
+
+        let perms = Permissions { clipboard: false, ..Permissions::ALL };
+        let said = stop_transfers(perms, &mut downloads, &mut uploads, &mut copied_in);
+
+        let over = |xfer| Msg::TransferDone { xfer, error: Some(NO_FILES.into()) };
+        assert_eq!(said, [over(ours), Msg::FileError { xfer: THEIRS, msg: NO_FILES.into() }, over(THEIRS)]);
+        assert!(going.cancel.load(Ordering::Relaxed), "still being read");
+        assert_eq!(downloads.keys().collect::<Vec<_>>(), [&2]);
+        assert_eq!(uploads.expected(), [1]);
+        assert!(dir.join("by hand").exists() && !dir.join("copied").exists());
+        drop(uploads);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// Whether this computer's screen is shared through the Wayland portal.

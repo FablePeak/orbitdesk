@@ -1,5 +1,6 @@
 //! What a person does across the screens: popups, dialogs and signing in.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,7 @@ use super::testing::{
     start,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
-use crate::controller::{Event, Handle};
+use crate::controller::{Event, FileCmd, Handle};
 use crate::core::{Ask, Call, CoreRef, Link, SIGN_IN_REFUSED};
 use nsh_core::prelude::px;
 use nsh_testing::Headless;
@@ -1076,6 +1077,127 @@ fn a_terminal_turned_off_ends_once() {
             panic!("the terminal ended twice: {code:?} {error:?}");
         }
     }
+}
+
+/// Calls `host` for its files.
+fn call_for_files(host: &CoreRef, address: &str) -> Handle {
+    let password = host.state.lock().unwrap().otp.clone();
+    let caller = core(NOWHERE, |_| {});
+    let handle = crate::controller::start(caller, address.to_string(), password, SessionKind::FileTransfer, false, || {});
+    heard_from(&handle, |e| matches!(e, Event::Connected { .. }).then_some(()));
+    handle
+}
+
+/// Two empty folders, one for each side of a transfer.
+fn two_folders(test: &str) -> (PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("orbitdesk-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (here, there) = (root.join("here"), root.join("there"));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&there).unwrap();
+    (here, there)
+}
+
+/// A file too big to have gone before something is done about it.
+fn big(file: &Path) {
+    std::fs::File::create(file).unwrap().set_len(64 << 20).unwrap();
+}
+
+/// Waits until some of `file` has been written.
+fn under_way(file: &Path) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !std::fs::metadata(file).is_ok_and(|m| m.len() > 0) {
+        assert!(Instant::now() < end, "the transfer never started");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// How transfer `xfer` ended.
+fn outcome(handle: &Handle, xfer: u32) -> Option<String> {
+    heard_from(handle, |e| match e {
+        Event::Transfer { xfer: of, done: true, error, .. } if of == xfer => Some(error),
+        _ => None,
+    })
+}
+
+/// File transfer turned off stops what is under way, both ways, with the reason
+/// and no part of a file, and it works again once given back.
+#[test]
+fn file_transfer_turned_off_stops_what_is_under_way() {
+    let host = host_apart();
+    let (address, _done) = serving(&host);
+    let caller = call_for_files(&host, &address);
+    let (here, there) = two_folders("off");
+    big(&here.join("up"));
+    big(&there.join("down"));
+    let allow = |yes: bool| {
+        let (session, mut perms) = {
+            let state = host.state.lock().unwrap();
+            let there = &state.incoming[0];
+            let perms = *there.perms.lock().unwrap();
+            (there.session.clone(), perms)
+        };
+        perms.file_transfer = yes;
+        host.set_perms(&session, perms);
+    };
+    let send = |xfer, name: &str| {
+        let remote_dir = there.to_string_lossy().into_owned();
+        caller.files.send(FileCmd::Upload { xfer, local: here.join(name), remote_dir }).ok().unwrap();
+    };
+    let fetch = |xfer, name: &str| {
+        let remote = there.join(name).to_string_lossy().into_owned();
+        caller.files.send(FileCmd::Download { xfer, remote, local_dir: here.clone() }).ok().unwrap();
+    };
+    let refused = Some("file transfer isn't allowed in this session".to_string());
+
+    send(1, "up");
+    under_way(&there.join("up"));
+    allow(false);
+    assert_eq!(outcome(&caller, 1), refused, "the upload");
+    assert!(!there.join("up").exists(), "part of the upload was left there");
+
+    allow(true);
+    fetch(2, "down");
+    under_way(&here.join("down"));
+    allow(false);
+    assert_eq!(outcome(&caller, 2), refused, "the download");
+    assert!(!here.join("down").exists(), "part of the download was left here");
+
+    allow(true);
+    std::fs::write(here.join("note"), b"there").unwrap();
+    std::fs::write(there.join("reply"), b"here").unwrap();
+    send(3, "note");
+    assert_eq!(outcome(&caller, 3), None);
+    fetch(4, "reply");
+    assert_eq!(outcome(&caller, 4), None);
+    assert_eq!(std::fs::read(there.join("note")).unwrap(), b"there");
+    assert_eq!(std::fs::read(here.join("reply")).unwrap(), b"here");
+    let _ = std::fs::remove_dir_all(here.parent().unwrap());
+}
+
+/// Disconnect while a file is on its way here: it is over at once, the other
+/// side is told the session was closed, not that the network broke, and no part
+/// of the file is kept.
+#[test]
+fn disconnect_during_an_upload_reads_as_a_disconnect() {
+    let host = host_apart();
+    let (address, done) = serving(&host);
+    let caller = call_for_files(&host, &address);
+    let (here, there) = two_folders("disconnect");
+    big(&here.join("up"));
+    let remote_dir = there.to_string_lossy().into_owned();
+    caller.files.send(FileCmd::Upload { xfer: 1, local: here.join("up"), remote_dir }).ok().unwrap();
+    under_way(&there.join("up"));
+    host.state.lock().unwrap().incoming[0].disconnect();
+    done.recv_timeout(Duration::from_secs(3)).expect("the session was still on here");
+    assert!(!there.join("up").exists(), "part of the upload was left there");
+    let why = loop {
+        if let Event::Closed(why) = caller.events.recv_timeout(Duration::from_secs(10)).expect("they never heard") {
+            break why;
+        }
+    };
+    assert_eq!(why, "session ended");
+    let _ = std::fs::remove_dir_all(here.parent().unwrap());
 }
 
 /// `orbitdesk connect` to `host`, with its password.

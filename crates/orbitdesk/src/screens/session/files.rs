@@ -327,6 +327,14 @@ impl Files {
         None
     }
 
+    /// The session is over: what was going goes no further.
+    pub fn ended(&mut self) {
+        for row in self.transfers.iter_mut().filter(|t| !t.done) {
+            row.done = true;
+            row.error.get_or_insert_with(|| "disconnected".into());
+        }
+    }
+
     /// A transfer moved on; once it ends, its new files are listed.
     pub fn progress(&mut self, xfer: u32, file: String, bytes: u64, done: bool, error: Option<String>) -> Option<Msg> {
         let row = self.transfers.iter_mut().find(|t| t.xfer == xfer)?;
@@ -744,7 +752,7 @@ fn part(t: &Transfer) -> f32 {
 /// own words are its own; both stay as they are.
 fn said(error: &str) -> String {
     match error {
-        "cancelled" | "file transfer isn't allowed in this session" => engine_words(error),
+        "cancelled" | "disconnected" | "file transfer isn't allowed in this session" => engine_words(error),
         _ => error.to_string(),
     }
 }

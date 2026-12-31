@@ -718,7 +718,11 @@ async fn run(
                         }
                     }
                     Msg::TransferDone { xfer, error } if uploads.contains_key(&xfer) => {
-                        uploads.remove(&xfer);
+                        // Over before it was all sent, if the other side
+                        // refused it: nothing more of it is read.
+                        if let Some(p) = uploads.remove(&xfer) {
+                            p.cancel.store(true, Ordering::Relaxed);
+                        }
                         if let Some(p) = active.remove(&xfer) {
                             emit(report(xfer, &p, true, error));
                         }

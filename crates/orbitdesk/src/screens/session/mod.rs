@@ -356,6 +356,10 @@ impl Session {
                             }
                         }
                         Event::Closed(_) => {
+                            self.browse(|f| {
+                                f.ended();
+                                None
+                            });
                             self.tunnels.update(Tunnels::closed);
                             self.terminal(|t| {
                                 t.disconnected();
@@ -1155,6 +1159,54 @@ mod tests {
             let typed = app.screen().input_text("secret").unwrap();
             assert_eq!(typed, Some("7"), "waiting: {waiting}, by button: {by_button}");
         }
+    }
+
+    /// Its own engine: the tests run side by side.
+    static SENDS: std::sync::Mutex<Option<(std::sync::mpsc::Sender<Event>, Arc<Notify>)>> = std::sync::Mutex::new(None);
+
+    /// A file session, up, with a file on its way.
+    #[component]
+    fn Sending() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(NOWHERE, |_| {}), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        open(store, "111111111".into(), String::new(), SessionKind::FileTransfer);
+        let session = store.sessions.list.get_untracked()[0];
+        let (to_host, _) = tokio::sync::mpsc::unbounded_channel();
+        let (password, _) = tokio::sync::mpsc::unbounded_channel();
+        let (files, _) = tokio::sync::mpsc::unbounded_channel();
+        let (tunnels, _) = tokio::sync::mpsc::unbounded_channel();
+        let (record, _) = tokio::sync::mpsc::unbounded_channel();
+        let (says, events) = std::sync::mpsc::channel();
+        session.live.with(|l| {
+            let clipboard = Arc::default();
+            l.handle = Some(controller::Handle { to_host, password, files, tunnels, record, clipboard, events });
+            *SENDS.lock().unwrap() = Some((says, l.ring.clone()));
+        });
+        session.state.update(|s| s.connected = true);
+        session.browse(|f| {
+            let row = files::Transfer { xfer: 1, up: true, name: "up.bin".into(), file: String::new(), bytes: 1, total: Some(2), done: false, error: None };
+            f.transfers.push(row);
+            None
+        });
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(sessions);
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    #[test]
+    fn a_transfer_stops_with_its_session() {
+        let mut app = desktop(Root::of::<Sending>());
+        app.wait_for("label:en-US.files.stop").unwrap();
+        {
+            let engine = SENDS.lock().unwrap();
+            let (says, ring) = engine.as_ref().unwrap();
+            says.send(Event::Closed("session ended".into())).unwrap();
+            ring.notify_one();
+        }
+        app.wait_for_gone("label:en-US.files.stop", GONE).unwrap();
     }
 
     fn two_connected() -> Headless {
