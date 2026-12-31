@@ -47,12 +47,23 @@ struct State {
     chosen: Signal<Option<String>>,
     /// The keyboard is on the plate.
     keyed: Signal<bool>,
+    /// How far down the bar over the plate reaches.
+    bar: Signal<f32>,
+    /// The room the chosen one's card takes of the plate's corner.
+    corner: Signal<(f32, f32)>,
 }
 
 pub fn home() -> View {
     let store = store();
     let browse = store.browse;
-    let state = State { target: browse.target, query: browse.query, chosen: browse.chosen, keyed: signal(false) };
+    let state = State {
+        target: browse.target,
+        query: browse.query,
+        chosen: browse.chosen,
+        keyed: signal(false),
+        bar: signal(0.0),
+        corner: signal((0.0, 0.0)),
+    };
     store.core().query_online();
     let tab = store.browse.tab;
     if tab.get_untracked().hidden(&store.cfg.get_untracked()) {
@@ -497,7 +508,7 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
             move || orbit.get() && super::shell::narrow(),
             move || comes_in(view().flex_1().min_h(px(0.0)).child(plate(state)), switched, motion::tilt_up()),
         ))
-        .child(bar.child(tools))
+        .child(bar.child(tools).on_layout(move |b: &Bounds<Points>| state.bar.set(b.origin.y.0 + b.size.height.0)))
         .child(when(
             move || store.browse.tab.get() == Tab::AddressBook,
             move || browse_view::book_bar(store),
@@ -530,6 +541,11 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
                     .items_end()
                     .gap_2()
                     .pointer_events(PointerEvents::BoxNone)
+                    // In a narrow window the plate ends where the card does.
+                    .on_layout(move |b: &Bounds<Points>| {
+                        let beyond = if super::shell::narrow() { 0.0 } else { 20.0 };
+                        state.corner.set((b.size.width.0 + beyond, b.size.height.0 + beyond));
+                    })
                     .child(not_on_plate(state))
                     // In a box of its own: the card keeps to the start of
                     // whatever holds it, and the words above can be wider.
@@ -603,7 +619,15 @@ fn plate(state: State) -> impl IntoElement {
     scene::scene(
         move || computers.get(),
         move || pick.get(),
-        || if super::shell::narrow() { 0.0 } else { dock_width().0 },
+        // In a narrow window the panels and the bar are not over it.
+        move || {
+            let beside = !super::shell::narrow();
+            scene::Covered {
+                left: if beside { dock_width().0 } else { 0.0 },
+                top: if beside { state.bar.get() } else { 0.0 },
+                corner: state.corner.get(),
+            }
+        },
         move || store.cfg.get().scene == SceneMode::Still,
         move |id| state.chosen.set(Some(id)),
         move || store.orbit.set(false),

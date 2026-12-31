@@ -41,6 +41,17 @@ fn said(name: &str, id: &str, online: bool) -> String {
     format!("{name}, {state}")
 }
 
+/// What lies over the plate: nothing is named under it.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Covered {
+    /// The panels down the left side.
+    pub left: f32,
+    /// The bar along the top.
+    pub top: f32,
+    /// The chosen one's card in the bottom right corner: its width and height.
+    pub corner: (f32, f32),
+}
+
 /// A computer to stand on the plate.
 #[derive(Clone, PartialEq)]
 pub struct Body {
@@ -111,7 +122,7 @@ struct World {
     want: f32,
     chosen: Option<String>,
     view: (f32, f32),
-    covered_left: f32,
+    covered: Covered,
     drag: Option<f32>,
     running: bool,
     /// The setting asks for the picture without the movement.
@@ -132,8 +143,9 @@ struct Tag {
     y: f32,
     width: f32,
     height: f32,
-    /// The name's top, from the box's.
+    /// The name's top, from the box's, and its middle, from the box's middle.
     label: f32,
+    aside: f32,
     named: bool,
 }
 
@@ -153,8 +165,13 @@ struct Frame {
     mine: Option<(f32, f32)>,
 }
 
-/// Where each computer stands: the online ones alternate between the inner
-/// two rings, the offline ones are on the outer one.
+/// So few that they all stand on the inner ring, evenly round it: further out
+/// they would pass under the panels, the card or the bar.
+const FEW: usize = 5;
+
+/// Where each computer stands. A few share the inner ring; of more, the online
+/// ones alternate between the inner two rings and the offline ones are on the
+/// outer one.
 fn arrange(online: &[bool]) -> Vec<(f32, f32)> {
     let ring_of: Vec<usize> = {
         let mut up = 0;
@@ -175,7 +192,11 @@ fn arrange(online: &[bool]) -> Vec<(f32, f32)> {
     let count = |ring: usize| ring_of.iter().filter(|r| **r == ring).count();
     ring_of
         .iter()
-        .map(|&ring| {
+        .enumerate()
+        .map(|(at, &ring)| {
+            if online.len() <= FEW {
+                return (RINGS[0], at as f32 * TAU / online.len() as f32);
+            }
             let i = taken[ring];
             taken[ring] += 1;
             (RINGS[ring], start[ring] + i as f32 * TAU / count(ring) as f32)
@@ -248,7 +269,7 @@ impl World {
     fn step(&mut self, dt: f32) -> Frame {
         let ease = |rate: f32| 1.0 - (-dt * rate).exp();
         let mut moving = toward(&mut self.spin, self.want, ease(9.0), 0.0006);
-        let goal = Camera::home(self.view, self.covered_left);
+        let goal = Camera::home(self.view, self.covered.left);
         let mut camera = self.camera.unwrap_or(goal);
         moving |= toward(&mut camera.mid.0, goal.mid.0, ease(8.0), 0.3);
         moving |= toward(&mut camera.mid.1, goal.mid.1, ease(8.0), 0.3);
@@ -308,24 +329,50 @@ impl World {
             frame.looks.push([r, g, b, kind]);
             placed.push((mover, chosen, x, z));
         }
+        let fronted = self
+            .movers
+            .iter()
+            .any(|m| Some(&m.body.id) == self.chosen.as_ref() && m.ring < 3.0 && (m.angle + self.spin).cos() > 0.75);
+        if !fronted {
+            let at = camera.project(0.0, 0.0, 1.02);
+            frame.mine = Some((at.0, at.1 + 4.0));
+        }
         // Names, front first after the chosen one; a name that would cover
-        // another goes above its computer, or waits.
+        // another, or a screen, goes above its computer, or waits.
         placed.sort_by(|a, b| b.1.cmp(&a.1).then(b.3.total_cmp(&a.3)));
-        let mut names: Vec<(f32, f32, f32, f32)> = Vec::new();
-        for (mover, chosen, x, z) in placed {
+        // This computer's screen first, then theirs.
+        let mut screens = vec![screen(&camera, 0.0, 0.0, 1.18)];
+        screens.extend(placed.iter().map(|(m, _, x, z)| screen(&camera, *x, *z, m.size)));
+        let (wide, high) = self.view;
+        let Covered { left, top: bar, corner } = self.covered;
+        let card: Area = (wide - corner.0, high - corner.1, wide, high);
+        // "This computer" is a name too.
+        let mut names: Vec<Area> = frame.mine.iter().map(|&(x, y)| (x - 48.0, y, x + 48.0, y + 18.0)).collect();
+        for (at, (mover, chosen, x, z)) in placed.into_iter().enumerate() {
             let foot = camera.project(x, 0.0, z);
             let top = camera.project(x, 0.95 * mover.size, z);
             let width = 1.02 * mover.size * foot.2;
             let height = foot.1 - top.1;
             let below = if chosen { camera.project(x, 0.0, z + 0.66).1 - foot.1 + 2.0 } else { 4.0 + 0.16 * foot.2 * mover.size };
             let half = mover.body.name.chars().count().min(24) as f32 * 4.0 + 8.0;
-            let clear = |at: f32| {
-                let area = (foot.0 - half, at, foot.0 + half, at + 20.0);
-                let taken = names.iter().any(|n| area.0 < n.2 && area.2 > n.0 && area.1 < n.3 && area.3 > n.1);
-                // Nor under the panels: the status line is there.
-                (!taken && area.3 <= self.view.1 && area.0 >= self.covered_left).then_some(area)
+            // Moved in from an edge, while it still reaches its computer.
+            let middle = foot.0.max(left + half).min(wide - half);
+            let clear = |y: f32| {
+                let area: Area = (middle - half, y, middle + half, y + 20.0);
+                let taken = overlaps(area, card) || names.iter().any(|&n| overlaps(area, n));
+                // Nor under the panels, the bar or the card.
+                let inside = (middle - foot.0).abs() <= half && area.3 <= high && area.1 >= bar;
+                (!taken && inside).then_some(area)
             };
-            let spot = clear(foot.1 + below).or_else(|| clear(top.1 - 24.0));
+            // Below it, above it, or close under its foot: the screen in front
+            // of one at the back reaches up nearly to there.
+            let mut spots = vec![clear(foot.1 + below), clear(top.1 - 24.0), clear(foot.1 + 1.0)];
+            // Behind the card, its name stands over the card.
+            if overlaps(screens[at + 1], card) {
+                spots.extend([clear(card.1 - 22.0), clear(card.1 - 44.0)]);
+            }
+            let bare = |area: &Area| screens.iter().enumerate().all(|(of, &s)| of == at + 1 || !overlaps(*area, s));
+            let spot = spots.iter().flatten().copied().find(bare).or_else(|| spots.iter().flatten().copied().next());
             if let Some(area) = spot {
                 names.push(area);
             }
@@ -339,21 +386,28 @@ impl World {
                 width,
                 height,
                 label: spot.map_or(0.0, |a| a.1 - top.1),
+                aside: spot.map_or(0.0, |a| (a.0 + a.2) / 2.0 - foot.0),
                 named: spot.is_some() && !mover.leaving,
             });
         }
         // Keyboard order: ring by ring, round each.
         frame.tags.sort_by(|a, b| a.id.cmp(&b.id));
-        let covered = self
-            .movers
-            .iter()
-            .any(|m| Some(&m.body.id) == self.chosen.as_ref() && m.ring < 3.0 && (m.angle + self.spin).cos() > 0.75);
-        if !covered {
-            let at = camera.project(0.0, 0.0, 1.02);
-            frame.mine = Some((at.0, at.1 + 4.0));
-        }
         frame
     }
+}
+
+/// Left, top, right and bottom.
+type Area = (f32, f32, f32, f32);
+
+fn overlaps(a: Area, b: Area) -> bool {
+    a.0 < b.2 && a.2 > b.0 && a.1 < b.3 && a.3 > b.1
+}
+
+/// Where the screen standing at `x`, `z` is drawn.
+fn screen(camera: &Camera, x: f32, z: f32, size: f32) -> Area {
+    let foot = camera.project(x, 0.0, z);
+    let half = 0.51 * size * foot.2;
+    (foot.0 - half, camera.project(x, 0.95 * size, z).1, foot.0 + half, foot.1)
 }
 
 /// The computer on the plate `by` places round from `chosen`: ring by ring,
@@ -455,30 +509,30 @@ pub fn available() -> bool {
 }
 
 /// The plate with `bodies` on it, `chosen` turned to the front.
-/// `covered_left` is how much of the left side the panels cover; `keyed` says
-/// the keyboard is on the plate ([`keys`]).
+/// `covered` is what lies over it; `keyed` says the keyboard is on the plate
+/// ([`keys`]).
 pub fn scene(
     bodies: impl Fn() -> Vec<Body> + 'static,
     chosen: impl Fn() -> Option<String> + 'static,
-    covered_left: impl Fn() -> f32 + 'static,
+    covered: impl Fn() -> Covered + 'static,
     still: impl Fn() -> bool + 'static,
     on_pick: impl Fn(String) + Copy + 'static,
     on_failed: impl Fn() + 'static,
     keyed: Signal<bool>,
 ) -> View {
-    built(bodies, chosen, covered_left, still, on_pick, on_failed, Some(keyed))
+    built(bodies, chosen, covered, still, on_pick, on_failed, Some(keyed))
 }
 
 /// The plate alone, with nothing on it to read or press: what stands behind a
 /// card.
 pub fn backdrop(bodies: impl Fn() -> Vec<Body> + 'static, still: impl Fn() -> bool + 'static) -> View {
-    built(bodies, || None, || 0.0, still, |_| {}, || {}, None)
+    built(bodies, || None, Covered::default, still, |_| {}, || {}, None)
 }
 
 fn built(
     bodies: impl Fn() -> Vec<Body> + 'static,
     chosen: impl Fn() -> Option<String> + 'static,
-    covered_left: impl Fn() -> f32 + 'static,
+    covered: impl Fn() -> Covered + 'static,
     still: impl Fn() -> bool + 'static,
     on_pick: impl Fn(String) + Copy + 'static,
     on_failed: impl Fn() + 'static,
@@ -490,12 +544,12 @@ fn built(
     // The picture takes a moment to build the first time.
     let drawn = signal(false);
     effect(move || {
-        let (list, pick, view_size, left, still) = (bodies(), chosen(), size.get(), covered_left(), still());
+        let (list, pick, view_size, over, still) = (bodies(), chosen(), size.get(), covered(), still());
         if view_size.0 <= 0.0 {
             return;
         }
         motor.world.with(|w| {
-            (w.view, w.covered_left, w.still) = (view_size, left, still);
+            (w.view, w.covered, w.still) = (view_size, over, still);
             w.set(list, pick);
         });
         motor.kick();
@@ -633,7 +687,7 @@ fn computer(tag: ReadSignal<Tag>, keyed: Signal<bool>, on_pick: impl Fn(String) 
         .child(
             view()
                 .absolute()
-                .left(move || px(tag.with(|t| t.width / 2.0) - 90.0))
+                .left(move || px(tag.with(|t| t.width / 2.0 + t.aside) - 90.0))
                 .top(move || px(tag.with(|t| t.label)))
                 .w(px(180.0))
                 .items_center()
@@ -659,10 +713,77 @@ mod tests {
         Shader::compile(SHADER).unwrap();
     }
 
+    /// Home at 880 by 560, 1120 by 720 and 1600 by 900: the plate's size and
+    /// what lies over it.
+    const WINDOWS: [((f32, f32), Covered); 3] = [
+        ((804.0, 560.0), Covered { left: 300.0, top: 130.0, corner: (272.0, 290.0) }),
+        ((1044.0, 720.0), Covered { left: 330.0, top: 126.0, corner: (382.0, 365.0) }),
+        ((1524.0, 900.0), Covered { left: 330.0, top: 76.0, corner: (382.0, 365.0) }),
+    ];
+
+    /// The plate at rest with `online` computers on it and the `chosen`th in front.
+    fn settled(online: &[bool], chosen: usize, view: (f32, f32), covered: Covered) -> (Frame, Camera) {
+        let mut world = World { view, covered, ..World::default() };
+        let bodies = online
+            .iter()
+            .enumerate()
+            .map(|(i, &online)| Body { id: format!("{i}"), name: format!("DESKTOP-{i}"), online, open: false })
+            .collect();
+        world.set(bodies, Some(format!("{chosen}")));
+        let frame = (0..3).map(|_| world.step(9.0)).last().unwrap();
+        (frame, world.camera.unwrap())
+    }
+
+    fn share(a: Area, over: Area) -> f32 {
+        let across = (a.2.min(over.2) - a.0.max(over.0)).max(0.0);
+        let down = (a.3.min(over.3) - a.1.max(over.1)).max(0.0);
+        across * down / ((a.2 - a.0) * (a.3 - a.1))
+    }
+
+    fn name_area(tag: &Tag) -> Area {
+        let middle = tag.x + tag.width / 2.0 + tag.aside;
+        let half = tag.name.chars().count().min(24) as f32 * 4.0 + 8.0;
+        (middle - half, tag.y + tag.label, middle + half, tag.y + tag.label + 20.0)
+    }
+
+    /// One to five computers: each is seen, or at least its name is, whichever
+    /// is in front.
+    #[test]
+    fn every_computer_is_seen_beside_the_card() {
+        for (view, covered) in WINDOWS {
+            let card = (view.0 - covered.corner.0, view.1 - covered.corner.1, view.0, view.1);
+            for count in 1..=5_usize {
+                // Offline ones stand further out.
+                for away in 0..=1_usize.min(count - 1) {
+                    let online: Vec<bool> = (0..count).map(|i| i + away < count).collect();
+                    for chosen in 0..count {
+                        let (frame, camera) = settled(&online, chosen, view, covered);
+                        let mine = screen(&camera, 0.0, 0.0, 1.18);
+                        let panels = (0.0, 0.0, covered.left, view.1);
+                        for tag in &frame.tags {
+                            let at = format!("{view:?} {count} computers, {away} away, {chosen} in front: {}", tag.name);
+                            let drawn = (tag.x, tag.y, tag.x + tag.width, tag.y + tag.height);
+                            let name = name_area(tag);
+                            assert!(tag.named, "no name at {at}");
+                            assert!(share(name, card) == 0.0 && name.0 >= covered.left && name.1 >= covered.top, "name covered at {at}");
+                            assert!(share(name, mine) == 0.0, "name over this computer's screen at {at}");
+                            assert!(share(drawn, panels) < 0.2, "under the panels at {at}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn online_computers_alternate_rings_and_offline_ones_stand_outside() {
-        let rings: Vec<f32> = arrange(&[true, false, true, true]).into_iter().map(|p| p.0).collect();
-        assert_eq!(rings, [RINGS[0], RINGS[2], RINGS[1], RINGS[0]]);
+        let rings = |online: &[bool]| arrange(online).into_iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(
+            rings(&[true, false, true, true, true, true]),
+            [RINGS[0], RINGS[2], RINGS[1], RINGS[0], RINGS[1], RINGS[0]]
+        );
+        // A few stay together, close in.
+        assert_eq!(rings(&[true, false, true]), [RINGS[0]; 3]);
     }
 
     #[test]
@@ -700,15 +821,14 @@ mod tests {
 
     #[test]
     fn no_name_lies_under_the_panels() {
-        let mut world = World { view: (800.0, 600.0), covered_left: 330.0, ..Default::default() };
+        let mut world = World { view: (800.0, 600.0), covered: Covered { left: 330.0, ..Default::default() }, ..Default::default() };
         let names: Vec<Body> = (0..12).map(|i| body(&format!("a long computer name {i}"))).collect();
         world.set(names, None);
         for spin in 0..16 {
             world.spin = spin as f32 * TAU / 16.0;
             world.want = world.spin;
             for tag in rest(&mut world).tags.iter().filter(|t| t.named) {
-                let half = tag.name.chars().count().min(24) as f32 * 4.0 + 8.0;
-                assert!(tag.x + tag.width / 2.0 - half >= 330.0, "{} at {spin}", tag.name);
+                assert!(name_area(tag).0 >= 329.9, "{} at {spin}", tag.name);
             }
         }
     }
@@ -716,10 +836,15 @@ mod tests {
     #[test]
     fn the_arrows_go_round_the_plate() {
         let list = [body("1"), body("2"), body("3")];
-        // "1" and "3" are on the inner ring, "2" on the next.
+        assert_eq!(neighbour(&list, Some("1"), 1).as_deref(), Some("2"));
+        assert_eq!(neighbour(&list, Some("3"), 1).as_deref(), Some("1"));
+        assert_eq!(neighbour(&list, Some("1"), -1).as_deref(), Some("3"));
+        // Of more, "1", "3" and "5" are on the inner ring, "2", "4" and "6" on
+        // the next.
+        let list = ["1", "2", "3", "4", "5", "6"].map(body);
         assert_eq!(neighbour(&list, Some("1"), 1).as_deref(), Some("3"));
-        assert_eq!(neighbour(&list, Some("3"), 1).as_deref(), Some("2"));
-        assert_eq!(neighbour(&list, Some("1"), -1).as_deref(), Some("2"));
+        assert_eq!(neighbour(&list, Some("5"), 1).as_deref(), Some("2"));
+        assert_eq!(neighbour(&list, Some("1"), -1).as_deref(), Some("6"));
     }
 
     #[test]
