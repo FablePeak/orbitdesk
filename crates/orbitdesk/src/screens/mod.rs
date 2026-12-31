@@ -131,26 +131,31 @@ pub fn App(props: AppProps) -> impl IntoElement {
     if store.core().ui.load(std::sync::atomic::Ordering::Relaxed) {
         updates::check(store, false);
     }
-    app_window()
-        .id("main")
-        .title(brand::name())
-        .attributes(move || attributes(tray::keeps_running(store)))
-        .content(move || {
-            tray::attach(store, current_window());
-            view()
-                .flex_1()
-                .font_family("Be Vietnam Pro")
-                .child(shell::shell(|place| match place {
-                    Place::Home => home::home().into_element(),
-                    Place::Sessions => session::sessions().into_element(),
-                    Place::Incoming => incoming::incoming(false).into_element(),
-                    Place::Settings => settings::settings().into_element(),
-                    Place::Files => session::file_sessions().into_element(),
-                    Place::Recordings => recordings::recordings().into_element(),
-                    Place::SignIn => sign_in::sign_in().into_element(),
-                }))
-                .child(toasts.layer())
-                .child(connection::connection_window(store))
-        })
+    // The main window, and beside it the sessions that have their own: those
+    // stay when the main one is closed.
+    dynamic(move || {
+        let main = app_window()
+            .id("main")
+            .title(brand::name())
+            .attributes(move || attributes(tray::keeps_running(store)))
+            .content(move || {
+                tray::attach(store, current_window());
+                view()
+                    .flex_1()
+                    .font_family("Be Vietnam Pro")
+                    .child(shell::shell(|place| match place {
+                        Place::Home => home::home().into_element(),
+                        Place::Sessions => session::sessions().into_element(),
+                        Place::Incoming => incoming::incoming(false).into_element(),
+                        Place::Settings => settings::settings().into_element(),
+                        Place::Files => session::file_sessions().into_element(),
+                        Place::Recordings => recordings::recordings().into_element(),
+                        Place::SignIn => sign_in::sign_in().into_element(),
+                    }))
+                    .child(toasts.layer())
+                    .child(connection::connection_window(store))
+            });
+        vec![main.into_element(), session::windows(store)]
+    })
 }
 

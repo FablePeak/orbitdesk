@@ -31,8 +31,9 @@ use self::picture::Picture;
 use self::term::Terminal;
 use self::tunnels::Tunnels;
 pub use self::files::size_words;
-pub use self::view::{file_sessions, sessions};
+pub use self::view::{file_sessions, sessions, windows};
 use super::store::{Place, Store};
+use crate::ui::Toasts;
 use crate::config::ViewOpts;
 use crate::tunnel::Forward;
 use crate::controller::{self, Event, FileCmd, TunnelCmd};
@@ -65,6 +66,8 @@ pub struct Session {
     /// The forwards of a tunnel session.
     tunnels: Signal<Tunnels>,
     live: Stored<Live>,
+    /// What is said in its own window, when it has one.
+    toasts: Toasts,
 }
 
 impl PartialEq for Session {
@@ -80,16 +83,43 @@ pub struct Sessions {
     pub front: Signal<u64>,
     /// All of them side by side instead of the front one.
     pub deck: Signal<bool>,
+    /// The ones in windows of their own.
+    pub apart: Signal<Vec<u64>>,
     next: Stored<u64>,
 }
 
 impl Sessions {
     pub fn new() -> Self {
-        Sessions { list: signal(Vec::new()), front: signal(0), deck: signal(false), next: stored(0) }
+        Sessions { list: signal(Vec::new()), front: signal(0), deck: signal(false), apart: signal(Vec::new()), next: stored(0) }
     }
 
     pub fn get(&self, id: u64) -> Option<Session> {
         self.list.with_untracked(|list| list.iter().find(|s| s.id == id).copied())
+    }
+
+    fn is_apart(&self, id: u64) -> bool {
+        self.apart.with_untracked(|apart| apart.contains(&id))
+    }
+
+    /// The ones in the main window.
+    fn here(&self) -> Vec<Session> {
+        let mut list = self.list.get();
+        self.apart.with(|apart| list.retain(|s| !apart.contains(&s.id)));
+        list
+    }
+
+    /// The one that was in front left the main window: the newest there is
+    /// now, and Home when there is none.
+    fn left(&self, store: Store, id: u64) {
+        let here = self.list.with_untracked(|list| {
+            self.apart.with_untracked(|apart| list.iter().rev().find(|s| !apart.contains(&s.id)).map(|s| s.id))
+        });
+        if self.front.get_untracked() == id {
+            self.front.set(here.unwrap_or(0));
+        }
+        if here.is_none() && store.place.get_untracked() == Place::Sessions {
+            store.place.set(Place::Home);
+        }
     }
 }
 
@@ -117,7 +147,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     let setup = Setup { split_displays: cfg.displays_in_windows, want_display: display, ask_for_note: cfg.ask_for_note() };
     let ring = Arc::new(Notify::new());
     let rung = ring.clone();
-    let (owner, (state, files, terminal, term_version, tunnels, live)) = create_root(move || {
+    let (owner, (state, files, terminal, term_version, tunnels, live, toasts)) = create_root(move || {
         let live = Live {
             target,
             password,
@@ -130,9 +160,9 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
         };
         let files = if kind == SessionKind::FileTransfer { Files::new() } else { Files::default() };
         let state = signal(State::new(kind, cfg.quality, cfg.codec, opts));
-        (state, signal(files), stored(Terminal::default()), signal(0_u64), signal(Tunnels::default()), stored(live))
+        (state, signal(files), stored(Terminal::default()), signal(0_u64), signal(Tunnels::default()), stored(live), Toasts::new())
     });
-    let session = Session { id, owner, state, files, terminal, term_version, tunnels, live };
+    let session = Session { id, owner, state, files, terminal, term_version, tunnels, live, toasts };
     session.connect(store);
     owner.run(move || {
         spawn(async move {
@@ -142,6 +172,14 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
             }
         });
     });
+    // A screen gets a window of its own when that is asked for, and a display
+    // split off from another always does. The rest stay in the main window.
+    if has_screen(kind) && (cfg.new_window || display.is_some()) {
+        // Before it is listed, so the main window never draws it.
+        sessions.apart.update(|apart| apart.push(id));
+        sessions.list.update(|list| list.push(session));
+        return session;
+    }
     sessions.list.update(|list| list.push(session));
     sessions.front.set(id);
     sessions.deck.set(false);
@@ -282,17 +320,36 @@ impl Session {
         for effect in effects {
             match effect {
                 Effect::Send(msg) => self.send(msg),
-                Effect::Toast(words) => store.toasts.say(words),
+                Effect::Toast(words) => self.notice(store, words),
                 Effect::Split(displays) => {
                     let (target, password) = self.live.with(|l| (l.target.clone(), l.password.clone()));
                     let kind = self.state.with_untracked(|s| s.kind);
                     for display in displays {
                         open_on(store, target.clone(), password.clone(), kind, Some(display));
                     }
-                    store.sessions.front.set(self.id);
+                    if !store.sessions.is_apart(self.id) {
+                        store.sessions.front.set(self.id);
+                    }
                 }
             }
         }
+    }
+
+    /// Says `words` in the window the session is in.
+    fn notice(&self, store: Store, words: impl Into<SharedString>) {
+        if store.sessions.is_apart(self.id) { self.toasts.say(words) } else { store.toasts.say(words) }
+    }
+
+    /// Takes it out of the main window into one of its own.
+    pub fn move_out(&self, store: Store) {
+        let sessions = store.sessions;
+        let id = self.id;
+        if sessions.is_apart(id) {
+            return;
+        }
+        self.release_all();
+        sessions.apart.update(|apart| apart.push(id));
+        sessions.left(store, id);
     }
 
     /// Does something with the folders and sends what that asks.
@@ -411,7 +468,9 @@ impl Session {
         let mut state = self.state.get_untracked();
         if state.connected && state.ask_note(wanted, true) {
             self.state.set(state);
-            store.sessions.front.set(self.id);
+            if !store.sessions.is_apart(self.id) {
+                store.sessions.front.set(self.id);
+            }
             return;
         }
         self.remove(store);
@@ -425,13 +484,10 @@ impl Session {
         self.hang_up();
         let sessions = store.sessions;
         let id = self.id;
+        // Unlisted first: its window closes before it could show in the main one.
         sessions.list.update(|list| list.retain(|s| s.id != id));
-        if sessions.front.get_untracked() == id {
-            sessions.front.set(sessions.list.with_untracked(|list| list.last().map(|s| s.id).unwrap_or(0)));
-        }
-        if sessions.list.with_untracked(|list| list.is_empty()) && store.place.get_untracked() == Place::Sessions {
-            store.place.set(Place::Home);
-        }
+        sessions.apart.update(|apart| apart.retain(|other| *other != id));
+        sessions.left(store, id);
         // Once the views that read it are gone.
         let owner = self.owner;
         Owner::detached().run(move || {
@@ -568,7 +624,7 @@ impl Session {
             if let Some(session) = self.state.with_untracked(|s| s.server_session.clone()) {
                 store.core().send(ToServer::Audit(AuditEvent::Note { session, note: text }));
                 if !then_close {
-                    store.toasts.say(t!("session.noteSaved"));
+                    self.notice(store, t!("session.noteSaved"));
                 }
             }
         }
@@ -599,7 +655,7 @@ impl Session {
             }
             written.map(|_| path)
         });
-        store.toasts.say(match saved {
+        self.notice(store, match saved {
             Ok(path) => t!("session.screenshotSaved", path = path.display().to_string()),
             Err(e) => t!("session.screenshotFailed", error = e),
         });
@@ -614,7 +670,7 @@ impl Session {
         core.state.lock().unwrap().switch_tokens.push(crate::core::SwitchToken { token: token.clone(), from, at: Instant::now() });
         self.send(Msg::SwitchSides(token.clone()));
         self.state.update(|s| s.switching = Some((token, Instant::now())));
-        store.toasts.say(t!("session.waitingSwitch"));
+        self.notice(store, t!("session.waitingSwitch"));
         let session = *self;
         self.owner.run(move || {
             spawn(async move {
@@ -625,7 +681,7 @@ impl Session {
                     if at.elapsed() >= Duration::from_secs(crate::core::SWITCH_SECONDS) {
                         core.state.lock().unwrap().switch_tokens.retain(|t| t.token != token);
                         session.state.update(|s| s.switching = None);
-                        store.toasts.say(t!("session.switchFailed"));
+                        session.notice(store, t!("session.switchFailed"));
                         break;
                     }
                     if !waiting {
@@ -689,5 +745,115 @@ impl Session {
         for msg in messages {
             self.send(msg);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::LazyLock;
+    use std::sync::atomic::Ordering;
+
+    use nsh_core::platform::Os;
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    use super::*;
+    use crate::core::{Core, CoreRef};
+    use crate::ui;
+
+    static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap()
+    });
+
+    /// An engine whose server is nowhere and which saves nothing.
+    fn core(new_window: bool) -> CoreRef {
+        let mut cfg: crate::config::Config = serde_json::from_value(serde_json::json!({
+            "server": "ws://127.0.0.1:9", "uuid": "u", "secret": "s",
+            "keypair": orbitdesk_proto::crypto::KeyPair::generate(), "salt": [1, 2]
+        }))
+        .unwrap();
+        cfg.new_window = new_window;
+        cfg.language = "en".into();
+        let core = Core::start_as(cfg, RUNTIME.handle().clone(), false);
+        // As the command line has it: the app asks GitHub for nothing.
+        core.ui.store(false, Ordering::Relaxed);
+        core
+    }
+
+    /// The app on a desktop, where it has windows.
+    fn desktop(root: nsh_engine::Root) -> Headless {
+        let mut config = EngineConfig::new(root);
+        config.environment.os = Os::Windows;
+        Headless::start(config).unwrap()
+    }
+
+    /// Opens a session from Home, as a user does.
+    fn connect(app: &mut Headless) {
+        app.type_text("remote-id", "123456789").unwrap();
+        app.press("connect").unwrap();
+    }
+
+    fn start(new_window: bool) -> Headless {
+        let mut app = desktop(crate::screens::root(core(new_window)));
+        app.wait_for("remote-id").unwrap();
+        app
+    }
+
+    #[test]
+    fn a_session_stays_in_the_main_window() {
+        let mut app = start(false);
+        connect(&mut app);
+        app.wait_for("text:123 456 789").unwrap();
+        assert_eq!(app.window_ids().unwrap(), ["main"]);
+    }
+
+    #[test]
+    fn a_session_gets_its_own_window_when_asked_for() {
+        let mut app = start(true);
+        connect(&mut app);
+        app.settle();
+        assert_eq!(app.window_ids().unwrap(), ["main", "session-1"]);
+        // The main window stays where it was.
+        app.wait_for("remote-id").unwrap();
+        app.press_window_close("session-1").unwrap();
+        app.settle();
+        assert_eq!(app.window_ids().unwrap(), ["main"]);
+    }
+
+    /// The Sessions place beside the sessions' own windows, and a way to move
+    /// the first one out (the session's menu needs a live connection).
+    #[component]
+    fn Apart() -> impl IntoElement {
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core(false), toasts);
+        provide_context(store);
+        provide_context(toasts);
+        open(store, "111111111".into(), String::new(), SessionKind::Control);
+        open(store, "222222222".into(), String::new(), SessionKind::Control);
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(move || {
+                view()
+                    .flex_1()
+                    .child(ui::button(ui::Look::Soft, || "move", move || {
+                        store.sessions.list.get_untracked()[0].move_out(store)
+                    }))
+                    .child(sessions())
+            });
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    #[test]
+    fn a_session_moves_to_a_window_of_its_own() {
+        let mut app = desktop(Root::of::<Apart>());
+        app.wait_for("text:111 111 111").unwrap();
+        app.press("text:move").unwrap();
+        app.settle();
+        assert_eq!(app.window_ids().unwrap(), ["main", "session-1"]);
+        app.press_window_close("session-1").unwrap();
+        app.settle();
+        assert_eq!(app.window_ids().unwrap(), ["main"]);
+        // The other one is where it was.
+        app.wait_for("text:222 222 222").unwrap();
     }
 }

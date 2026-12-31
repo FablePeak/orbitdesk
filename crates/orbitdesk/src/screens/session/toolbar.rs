@@ -359,6 +359,10 @@ fn picture_menu(store: Store, session: Session, on_top: Signal<bool>) -> Vec<Ent
     out.push(option(t!("toolbar.qualityMonitor").into(), opts.quality_monitor, |o| o.quality_monitor ^= true));
     out.push(Entry::Separator);
     out.push(Entry::plain(t!("toolbar.refresh"), move || session.send(Msg::Refresh)));
+    // With nothing left behind there is no point in moving.
+    if !store.sessions.is_apart(session.id) && store.sessions.here().len() > 1 {
+        out.push(Entry::plain(t!("toolbar.newWindow"), move || session.move_out(store)));
+    }
     // Read here, while the menu is being built inside its window.
     let window = current_window();
     let full = window.state().is_some_and(|w| w.mode == WindowMode::FullScreen);
@@ -432,7 +436,7 @@ fn action_menu(store: Store, session: Session) -> Vec<Entry> {
                 spawn(async move {
                     let words = clipboard_text().await;
                     if words.is_empty() {
-                        store.toasts.say(t!("toolbar.clipboardEmpty"));
+                        session.notice(store, t!("toolbar.clipboardEmpty"));
                     } else {
                         session.send(Msg::Text(words));
                     }

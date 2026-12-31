@@ -156,8 +156,9 @@ not tried.
 - Releases are not signed yet (`nsh.json` has no `updater.publicKey`), so a
   download is checked against the size and SHA-256 in `latest.json`, fetched
   over HTTPS.
-- A session can't move to a window of its own yet: with "separate windows"
-  for displays, each display opens in a tab.
+- File transfers, terminals and tunnels stay in the main window, where each
+  has its place; only a screen can have a window of its own. Moving a
+  connected screen out from its menu was not tried in the running app.
 - A terminal can't paste, as before.
 - The call and sound buttons of the session's toolbar are rebuilt when they
   change, so they lose the keyboard focus. To fix.

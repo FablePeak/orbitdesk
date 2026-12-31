@@ -4,15 +4,21 @@
 use std::time::Duration;
 
 use nsh_base::{tab, tabs, theme};
+use nsh_core::desktop::WindowAttributes;
+use nsh_core::element::desktop::window;
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::SessionKind;
 
 use super::{Call, Session, deck, dialogs, files, has_screen, screen, term, toolbar, tunnels};
+use crate::screens::brand;
 use crate::screens::store::{Place, Store, store};
 use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
 
 /// How far down the screen the bar reaches, with its hide button.
 const BAR_ROOM: f32 = 140.0;
+/// A session's own window as it opens, and the smallest it gets.
+const OWN_SIZE: (f32, f32) = (1000.0, 700.0);
+const OWN_MIN: (f32, f32) = (640.0, 440.0);
 
 /// The Sessions place: every session.
 pub fn sessions() -> View {
@@ -29,7 +35,7 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
     let store = store();
     let all = store.sessions;
     let listed = computed(move || {
-        let mut list = all.list.get();
+        let mut list = all.here();
         list.retain(|s| only.is_none_or(|kind| s.state.with_untracked(|state| state.kind) == kind));
         list
     });
@@ -171,6 +177,46 @@ fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> 
                 .w(px(30.0))
                 .h(px(30.0)),
         )
+}
+
+/// A window for each session that has one of its own. Closing it closes the
+/// session.
+pub fn windows(store: Store) -> AnyElement {
+    let all = store.sessions;
+    each(
+        move || {
+            let apart = all.apart.get();
+            let mut list = all.list.get();
+            list.retain(|s| apart.contains(&s.id));
+            list
+        },
+        |s: &Session| s.id,
+        move |item: ReadSignal<Session>, _| own_window(store, item.get_untracked()),
+    )
+}
+
+fn own_window(store: Store, session: Session) -> impl IntoElement {
+    let mut attributes = WindowAttributes::default();
+    attributes.min_size = Some(Some(size(px(OWN_MIN.0), px(OWN_MIN.1))));
+    // A note may be wanted first.
+    attributes.close_on_press = Some(false);
+    window()
+        .id(format!("session-{}", session.id))
+        .title(move || format!("{} - {}", session.label(store), brand::name()))
+        .default_size(size(px(OWN_SIZE.0), px(OWN_SIZE.1)))
+        .attributes(attributes)
+        .on_close_press(move |_| session.close(store))
+        .content(move || {
+            let on_top = signal(false);
+            view()
+                .flex_1()
+                .relative()
+                .bg(tokens::stage)
+                .text_color(tokens::stage_foreground)
+                .font_family("Be Vietnam Pro")
+                .child(in_front(store, session, on_top))
+                .child(session.toasts.layer())
+        })
 }
 
 fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
