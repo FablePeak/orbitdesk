@@ -17,7 +17,7 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 - [x] View: the plate (instead of big tiles) or the list; sort: last used, remote ID, remote host, username
 - [x] Online dots
 - [x] Peer menu (secondary button on a row, or the "…" of the chosen computer's card): Connect, Transfer file, View only, TCP tunneling, Terminal, RDP, View camera, Rename, add to or remove from Favorites, Remove, Add to address book, Edit tags, Remove from address book, Forget password, Wake up
-- [ ] Address books: choose the book (own, shared with read, write or full control), read-only notice, add a computer (ID, name, password)
+- [x] Address books: choose the book (own, shared with read, write or full control), read-only notice, add a computer (ID, name, password)
 - [x] Tags: add, rename, delete, color (12 colors and the default), filter by tags, by intersection, untagged, unselect all
 - [x] Discovered: scan the local network, empty text
 - [ ] Update banner: version available, Update or Download, progress
@@ -97,9 +97,11 @@ that Settings lays out in light and dark, English and Vietnamese. The rest of
 Settings and Incoming is written but not tried yet, so it stays unticked.
 macOS and Linux have not been run.
 
-Home was tried without a server: online dots were only seen offline, and only
-the address book kept on this computer was there, so shared books, their
-passwords and the read-only notice are untried and that box stays open.
+Shared books were tried against a server run on this computer: a read-only,
+a read and write and a full control one, shared by another user. The read-only
+one shows no add button and no editing commands; adding a computer with a
+password and renaming a tag reached the server; a computer connected with the
+password kept in its book, without asking.
 Covered by tests but not tried live: filtering by intersection, unselecting all
 tags, and a computer answering on the local network. Forget password, Wake up
 and starting RDP from the peer menu were not tried.

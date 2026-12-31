@@ -91,7 +91,9 @@ pub fn pick(
                 .justify_between()
                 .gap_3()
                 .h(px(46.0))
-                .w(px(220.0))
+                // Wider for a long choice, up to a point; then it is cut short.
+                .min_w(px(220.0))
+                .max_w(px(300.0))
                 .pl(px(14.0))
                 .pr(px(10.0))
                 .rounded(px(radius::CONTROL))
@@ -104,7 +106,7 @@ pub fn pick(
                 .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
                 .transition_colors()
                 .eased(motion::INSTANT)
-                .child(text(shown).font_weight(FontWeight::MEDIUM).truncate())
+                .child(text(shown).flex_1().min_w(px(0.0)).font_weight(FontWeight::MEDIUM).truncate())
                 .child(icon(Icon::Down).text_color(move || theme().muted_foreground)),
         )
 }
@@ -217,5 +219,33 @@ fn row(entry: Entry) -> AnyElement {
                 .child(icon(Icon::Tick).text_color(tokens::tick).opacity(if checked == Some(true) { 1.0_f32 } else { 0.0 }))
                 .into_element()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    use super::*;
+
+    const LONG: &str = "A shared book with a name far too long for the button that shows it";
+
+    #[component]
+    fn Picker() -> impl IntoElement {
+        view()
+            .flex_row()
+            .child(pick(|| "Book".into(), || vec![("a".into(), LONG.into())], || "a".into(), |_| {}))
+            .child(view().test_id("after").size(px(10.0)))
+    }
+
+    #[test]
+    fn a_long_choice_stays_inside_its_button() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Picker>())).unwrap();
+        app.wait_for(LONG).unwrap();
+        app.settle();
+        let words = app.screen().layout(LONG).unwrap().expect("the choice").bounds;
+        let after = app.screen().layout("after").unwrap().expect("what follows").bounds;
+        assert!(words.origin.x + words.size.width <= after.origin.x, "{words:?} {after:?}");
     }
 }

@@ -15,11 +15,14 @@ const STAYS: Duration = Duration::from_millis(2600);
 pub struct Toasts {
     shown: Signal<Vec<(u64, SharedString)>>,
     next: Stored<u64>,
+    /// The root's: a toast said from a dialog or a menu outlives it, and
+    /// its timer must too.
+    owner: Owner,
 }
 
 impl Toasts {
     pub fn new() -> Self {
-        Toasts { shown: signal(Vec::new()), next: stored(0) }
+        Toasts { shown: signal(Vec::new()), next: stored(0), owner: Owner::current() }
     }
 
     pub fn say(&self, words: impl Into<SharedString>) {
@@ -31,7 +34,9 @@ impl Toasts {
             let extra = list.len().saturating_sub(3);
             list.drain(..extra);
         });
-        set_timeout(STAYS, move || shown.update(|list| list.retain(|(other, _)| *other != id)));
+        self.owner.run(|| {
+            let _ = set_timeout(STAYS, move || shown.update(|list| list.retain(|(other, _)| *other != id)));
+        });
     }
 
     /// Draws them; placed once, over the whole window.
@@ -75,4 +80,43 @@ impl Default for Toasts {
 /// The app's toasts, provided by the root.
 pub fn toasts() -> Toasts {
     use_context::<Toasts>().expect("the root provides the toasts")
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_base::button;
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    use super::*;
+
+    #[component]
+    fn FromADialog() -> impl IntoElement {
+        let toasts = Toasts::new();
+        let open = signal(true);
+        view()
+            .child(when(
+                move || open.get(),
+                move || {
+                    button()
+                        .test_id("save")
+                        // What a dialog's answer does: it closes, then confirms.
+                        .on_press(move |_: &()| {
+                            open.set(false);
+                            toasts.say("Saved");
+                        })
+                        .child(text("Save"))
+                },
+            ))
+            .child(toasts.layer())
+    }
+
+    #[test]
+    fn a_toast_leaves_though_what_said_it_is_gone() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<FromADialog>())).unwrap();
+        app.wait_for("Save").unwrap();
+        app.press("save").unwrap();
+        app.wait_for("Saved").unwrap();
+        app.wait_for_gone("Saved", Duration::from_secs(8)).unwrap();
+    }
 }

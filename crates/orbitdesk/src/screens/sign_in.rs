@@ -407,15 +407,6 @@ fn code_face(flow: Flow, app: bool) -> View {
     view()
         .gap_3()
         .child(ui::title(move || if app { t!("signin.appCodeTitle") } else { t!("signin.checkEmail") }))
-        .child(ui::note(move || {
-            if app {
-                t!("signin.twoStepHint")
-            } else if flow.offer.get().is_some_and(|o| o.open) {
-                t!("signin.codeSent", email = to())
-            } else {
-                t!("signin.codeMaybeSent", email = to())
-            }
-        }))
         .child(if app {
             // A recovery code is longer than six digits and has letters.
             ui::text_box(flow.code)
@@ -425,9 +416,19 @@ fn code_face(flow: Flow, app: bool) -> View {
                 .on_submit(move |_: &str| flow.by_email(false))
                 .into_element()
         } else {
-            code_boxes(flow).into_element()
+            code_boxes(flow.code, move || flow.by_email(false)).into_element()
         })
         .child(error_line(flow))
+        // Under the boxes: the emailed code's words say "above".
+        .child(ui::note(move || {
+            if app {
+                t!("signin.twoStepHint")
+            } else if flow.offer.get().is_some_and(|o| o.open) {
+                t!("signin.codeSent", email = to())
+            } else {
+                t!("signin.codeMaybeSent", email = to())
+            }
+        }))
         .child(
             ui::button(Look::Primary, || t!("signin.signIn"), move || flow.by_email(false))
                 .disabled(move || flow.busy.get())
@@ -436,29 +437,29 @@ fn code_face(flow: Flow, app: bool) -> View {
         .child(when(
             move || !app,
             move || {
-                link(
-                    || t!("signin.sendAgain").into(),
-                    move || flow.by_email(true),
-                )
-                .disabled(move || flow.busy.get() || flow.wait.get() > 0)
+                // Its own words count down until it can be pressed.
+                let words = move || -> SharedString {
+                    match flow.wait.get() {
+                        0 => t!("signin.sendAgain").into(),
+                        seconds => t!("signin.sendAgainIn", seconds = seconds).into(),
+                    }
+                };
+                ui::button(Look::Quiet, words, move || flow.by_email(true))
+                    .disabled(move || flow.busy.get() || flow.wait.get() > 0)
             },
-        ))
-        .child(when(
-            move || !app && flow.wait.get() > 0,
-            move || ui::note(move || t!("signin.sendAgainIn", seconds = flow.wait.get())),
         ))
         .child(link(|| t!("signin.otherAddress").into(), move || flow.go(Step::Email)))
 }
 
-fn code_boxes(flow: Flow) -> impl IntoElement {
+/// The emailed code's boxes; `full` runs when the last one is filled.
+fn code_boxes(code: Signal<String>, full: impl Fn() + 'static) -> impl IntoElement {
     otp_input()
         .length(CODE_LENGTH)
-        .value(move || Some(SharedString::from(flow.code.get())))
+        .value(move || Some(SharedString::from(code.get())))
         .accessibility_label(t!("signin.verificationCode"))
         .test_id("code")
-        .flex_row()
-        .justify_center()
-        .gap_2()
+        // The cells lie in a group of their own, which needs the row.
+        .group_style(|s| s.flex_row().justify_center().gap_2())
         .cell_style(|s| {
             s.w(px(44.0))
                 .h(px(54.0))
@@ -473,9 +474,9 @@ fn code_boxes(flow: Flow) -> impl IntoElement {
         })
         .cell_class("focus:border-ring focus:border-2")
         .on_change(move |v: &SharedString| {
-            flow.code.set(v.to_string());
+            code.set(v.to_string());
             if v.len() as u32 == CODE_LENGTH {
-                flow.by_email(false);
+                full();
             }
         })
 }
@@ -602,4 +603,28 @@ fn account(flow: Flow) -> impl IntoElement {
             })
             .test_id("log-out"),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    use super::*;
+
+    #[component]
+    fn Boxes() -> impl IntoElement {
+        let code = signal(String::new());
+        view().w(px(360.0)).child(code_boxes(code, || {}))
+    }
+
+    #[test]
+    fn the_code_boxes_lie_in_a_row() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Boxes>())).unwrap();
+        app.wait_for("code").unwrap();
+        app.settle();
+        let boxes = app.screen().layout("code").unwrap().expect("the code boxes");
+        // One box high: stacked, the six would be six times that.
+        assert!(boxes.bounds.size.height < px(60.0), "{:?}", boxes.bounds);
+    }
 }
