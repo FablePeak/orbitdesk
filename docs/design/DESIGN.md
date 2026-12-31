@@ -62,6 +62,7 @@ Defined once in the theme. Screens never use raw values.
 | `primary` / `primary_foreground` | `#ff7a59` / `#2a0d04` | same |
 | `primary_edge` (the button's lower edge) | `#c44a2b` | same |
 | `success` | `#0e7a5c` | `#5fdcb0` |
+| `stage_success` (on the stage, dark in both) | `#5fdcb0` | `#5fdcb0` |
 | `danger` | `#b3261e` | `#ffb4a9` |
 
 - Type: Be Vietnam Pro (OFL), 400 to 700, bundled with the app. It was drawn

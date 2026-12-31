@@ -207,6 +207,17 @@ fn doing(p: &Person) -> String {
     }
 }
 
+/// What saying yes to the request would give away.
+fn warning(p: &Person) -> String {
+    match p.kind {
+        SessionKind::FileTransfer => t!("incoming.warningFiles"),
+        SessionKind::Terminal => t!("incoming.warningTerminal"),
+        SessionKind::Tunnel => t!("incoming.warningTunnel"),
+        SessionKind::Camera => t!("incoming.warningCamera"),
+        _ => t!("incoming.warning"),
+    }
+}
+
 /// Keeps a press that may have come through a session from giving anything to
 /// a session: the other side can work this window as well as the person here.
 #[derive(Clone, Copy)]
@@ -300,7 +311,7 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) 
         .child(when(is(|p| p.ask), move || {
             view()
                 .gap_3()
-                .child(ui::note(|| t!("incoming.warning")))
+                .child(ui::note(read(warning)))
                 .child(
                     view()
                         .flex_row()

@@ -72,9 +72,16 @@ pub fn note(words: impl IntoReactive<SharedString>) -> Text {
 
 /// A dot that says online (filled with `success`) or not.
 pub fn dot(online: impl Fn() -> bool + 'static) -> View {
-    view().size(px(9.0)).flex_none().rounded_full().bg(move || {
-        if online() { tokens::success() } else { theme().muted_foreground.opacity(0.6) }
-    })
+    spot().bg(move || if online() { tokens::success() } else { theme().muted_foreground.opacity(0.6) })
+}
+
+/// The same on the stage, where a card's colors would be lost.
+pub fn stage_dot(online: impl Fn() -> bool + 'static) -> View {
+    spot().bg(move || if online() { tokens::stage_success() } else { tokens::stage_muted() })
+}
+
+fn spot() -> View {
+    view().size(px(9.0)).flex_none().rounded_full()
 }
 
 /// A hairline between groups.

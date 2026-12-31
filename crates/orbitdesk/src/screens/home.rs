@@ -338,7 +338,7 @@ fn status_line() -> impl IntoElement {
         .items_center()
         .gap_2()
         .px_1()
-        .child(ui::dot(move || store.link.get() == Link::Online))
+        .child(ui::stage_dot(move || store.link.get() == Link::Online))
         .child(
             text(move || match store.link.get() {
                 Link::Online => t!("home.ready"),

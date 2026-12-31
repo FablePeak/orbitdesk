@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use nsh_core::desktop::{DisplayId, SizeToContent, WindowAttributes, WindowFrame, WindowPosition};
+use nsh_core::desktop::{DisplayId, SizeToContent, WindowAttributes, WindowFrame, WindowMode, WindowPosition};
 use nsh_core::element::desktop::{WindowRef, current_window, displays, window};
 use nsh_core::prelude::*;
 
@@ -59,6 +59,19 @@ fn opened() -> impl IntoElement {
                 .bg(ui::theme::stage)
                 .text_color(ui::theme::stage_foreground)
                 .font_family("Be Vietnam Pro")
+                // The view is as tall as what is in it, which is what the
+                // window fits. Maximised, or dragged taller, the stage still
+                // goes to the window's edges.
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .w(move || nsh_core::element::window().width)
+                        .h(move || nsh_core::element::window().height)
+                        .bg(ui::theme::stage)
+                        .test_id("connection-stage"),
+                )
                 .child(scroll().max_h(px(tallest)).child(incoming(true)))
         });
     match room {
@@ -78,9 +91,9 @@ fn keep_lower_edge(me: &WindowRef, lower: f32) {
     let window = me.clone();
     let hold = move |b: Bounds<Points>| {
         let state = window.state();
-        let minimized = state.as_ref().is_some_and(|s| s.minimized);
+        let parked = state.as_ref().is_some_and(|s| s.minimized || s.mode != WindowMode::Normal);
         let screen = usable(state.and_then(|s| s.display));
-        let to = held.with(|held| held.follow(b.origin.y.0, b.size.height.0, minimized, screen));
+        let to = held.with(|held| held.follow(b.origin.y.0, b.size.height.0, parked, screen));
         if let Some(top) = to {
             window.set_bounds(WindowFrame { y: Some(px(top)), ..Default::default() });
         }
@@ -120,10 +133,11 @@ impl Held {
     /// Takes a report of the window at `top`, `height` tall, on a screen
     /// usable from `screen.0` down to `screen.1`; where its top should go
     /// instead, if anywhere.
-    fn follow(&mut self, top: f32, height: f32, minimized: bool, screen: (f32, f32)) -> Option<f32> {
-        // A minimised window is reported off every screen, the size of its
-        // icon: answering that would bring it back, somewhere else.
-        if minimized {
+    fn follow(&mut self, top: f32, height: f32, parked: bool, screen: (f32, f32)) -> Option<f32> {
+        // Minimised, a window is reported off every screen, the size of its
+        // icon; maximised, the size of the screen. Neither is a place it was
+        // put: answering one would move it, and dragged back it would be lost.
+        if parked {
             return None;
         }
         if self.height.is_some_and(|h| (h - height).abs() < 0.5) {
@@ -163,6 +177,14 @@ mod tests {
         assert_eq!(held.follow(-32000.0, 28.0, true, SCREEN), None);
         assert_eq!(held.follow(704.0, 320.0, false, SCREEN), None);
         // And it still grows from the same lower edge.
+        assert_eq!(held.follow(704.0, 600.0, false, SCREEN), Some(424.0));
+    }
+
+    #[test]
+    fn maximised_it_is_left_alone_and_comes_back_where_it_was() {
+        let mut held = opened();
+        assert_eq!(held.follow(0.0, 1040.0, true, SCREEN), None);
+        assert_eq!(held.follow(704.0, 320.0, false, SCREEN), None);
         assert_eq!(held.follow(704.0, 600.0, false, SCREEN), Some(424.0));
     }
 

@@ -139,24 +139,33 @@ pub fn book_bar(store: Store) -> impl IntoElement {
             move || !writable.get(),
             move || ui::note(|| t!("books.readOnly")).text_color(tokens::stage_muted).test_id("read-only"),
         ))
-        .child(scroll().flex_1().min_w(px(140.0)).max_h(px(72.0)).child(chips))
-        .child(ui::menu(
-            ui::tip(
-                ui::stage_toggle(Icon::Tag, || t!("tags.title"), || false, || {}).test_id("tags-menu"),
-                || t!("tags.title").into(),
-            ),
-            move || tags_menu(store),
-        ))
-        .child(when(
-            move || writable.get(),
-            move || {
-                ui::tip(
-                    ui::stage_toggle(Icon::Plus, || t!("peer.addToBook"), || false, move || browse.ask.set(Some(Ask::Add(None))))
-                        .test_id("book-add"),
-                    || t!("peer.addToBook").into(),
-                )
-            },
-        ))
+        .child(scroll().flex_1().min_w(px(100.0)).max_h(px(72.0)).child(chips))
+        // Together, so that one of them is never left on a line of its own.
+        .child(
+            view()
+                .flex_row()
+                .flex_none()
+                .gap_2()
+                .child(ui::menu(
+                    ui::tip(
+                        ui::stage_toggle(Icon::Tag, || t!("tags.title"), || false, || {}).test_id("tags-menu"),
+                        || t!("tags.title").into(),
+                    ),
+                    move || tags_menu(store),
+                ))
+                .child(when(
+                    move || writable.get(),
+                    move || {
+                        ui::tip(
+                            ui::stage_toggle(Icon::Plus, || t!("peer.addToBook"), || false, move || {
+                                browse.ask.set(Some(Ask::Add(None)))
+                            })
+                            .test_id("book-add"),
+                            || t!("peer.addToBook").into(),
+                        )
+                    },
+                )),
+        )
 }
 
 fn tags_menu(store: Store) -> Vec<Entry> {

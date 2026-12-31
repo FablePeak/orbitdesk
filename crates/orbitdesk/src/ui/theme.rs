@@ -96,6 +96,8 @@ colors! {
     primary_highlight = "primary-highlight",
     /// Online, connected, done.
     success = "success",
+    /// [`success`] on the stage, which is dark in both appearances.
+    stage_success = "stage-success",
     /// The mark of the current choice in a popup.
     tick = "tick",
     /// Around another computer's screen, which is shown as it is.
@@ -183,6 +185,19 @@ mod tests {
         assert_eq!(theme.color("primary-foreground"), Some(AdaptiveColor::from(rgb(0xffffff))));
         assert_eq!(accented(Some("coral")), THEME);
         assert_eq!(accented(None), THEME);
+    }
+
+    #[test]
+    fn the_status_dot_is_seen_on_the_stage() {
+        let theme: serde_json::Value = serde_json::from_str(THEME).unwrap();
+        for look in ["light", "dark"] {
+            let shade = |name: &str| luminance(hex(theme["cssVars"][look][name].as_str().unwrap()).unwrap());
+            for dot in ["stage-success", "stage-muted"] {
+                let (a, b) = (shade(dot), shade("stage"));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(ratio >= 3.0, "{look} {dot}: {ratio:.2} to 1");
+            }
+        }
     }
 
     #[test]

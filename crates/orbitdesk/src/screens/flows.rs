@@ -782,6 +782,32 @@ fn a_press_from_the_session_turns_no_permission_on() {
         .expect("not disconnected");
 }
 
+/// The warning under a request is true of what that kind of session gets.
+#[test]
+fn a_request_says_what_saying_yes_would_give_away() {
+    for (kind, what) in [
+        (SessionKind::Control, "They will see your screen."),
+        (SessionKind::View, "They will see your screen."),
+        (SessionKind::FileTransfer, "They will be able to open, change and delete your files."),
+        (SessionKind::Terminal, "They will be able to run commands on this computer."),
+        (SessionKind::Tunnel, "They will be able to reach services on this computer and its network."),
+        (SessionKind::Camera, "They will see what your camera sees."),
+    ] {
+        let engine = core(NOWHERE, |_| {});
+        let mut app = start(engine.clone());
+        let (answer, _answered) = tokio::sync::oneshot::channel();
+        engine.state.lock().unwrap().asks.push(Ask {
+            session: "asks".into(),
+            who: "Second (987 654 321)".into(),
+            user: None,
+            kind,
+            answer: Arc::new(Mutex::new(Some(answer))),
+        });
+        engine.changed();
+        app.wait_for(&format!("text:Only accept if you know who this is. {what}")).unwrap();
+    }
+}
+
 #[test]
 fn a_press_from_the_session_lets_nobody_else_in() {
     let engine = core(NOWHERE, |_| {});

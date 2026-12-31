@@ -17,7 +17,11 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     selected: impl Fn() -> T + Copy + 'static,
     on_select: impl Fn(T) + Copy + 'static,
 ) -> TabsElement {
-    row(named(items), selected, on_select, tokens::rail, tokens::stage_muted, || false)
+    // In a narrow window the row takes the room there is, and a name too long
+    // for its share goes onto a second line: nothing runs off the edge.
+    row(named(items), selected, on_select, tokens::rail, tokens::stage_muted, || false, true)
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
 }
 
 /// The same with a picture for each choice, where words don't fit; the words
@@ -28,7 +32,7 @@ pub fn segmented_icons<T: Copy + PartialEq + 'static>(
     on_select: impl Fn(T) + Copy + 'static,
 ) -> TabsElement {
     let items = items.into_iter().map(|(value, label, which)| (value, label, Some(which))).collect();
-    row(items, selected, on_select, tokens::rail, tokens::stage_muted, || false)
+    row(items, selected, on_select, tokens::rail, tokens::stage_muted, || false, false)
 }
 
 fn named<T>(items: Vec<(T, fn() -> SharedString)>) -> Vec<(T, fn() -> SharedString, Option<Icon>)> {
@@ -43,7 +47,7 @@ pub fn choice<T: Copy + PartialEq + 'static>(
     // Shown, but not to be changed.
     locked: impl Fn() -> bool + Copy + 'static,
 ) -> TabsElement {
-    row(named(items), selected, on_select, || theme().secondary, || theme().muted_foreground, locked).self_start()
+    row(named(items), selected, on_select, || theme().secondary, || theme().muted_foreground, locked, false).self_start()
 }
 
 fn row<T: Copy + PartialEq + 'static>(
@@ -53,6 +57,8 @@ fn row<T: Copy + PartialEq + 'static>(
     back: fn() -> AdaptiveColor,
     quiet: fn() -> AdaptiveColor,
     locked: impl Fn() -> bool + Copy + 'static,
+    // Words may take two lines.
+    wraps: bool,
 ) -> TabsElement {
     let mut row = tabs()
         .style_when(locked, |s| s.opacity(0.45))
@@ -76,22 +82,23 @@ fn row<T: Copy + PartialEq + 'static>(
                 .on_press(move |_: &()| on_select(value))
                 .disabled(locked)
                 .cursor_pointer()
-                .h(px(38.0))
+                .min_h(px(38.0))
                 .px(px(11.0))
                 .style_when(compact, |s| s.px(px(8.0)))
                 .items_center()
                 .justify_center()
                 .rounded(px(radius::INNER))
                 .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring));
+        choice = if wraps { choice.flex_shrink(1.0) } else { choice.h(px(38.0)) };
         choice = match which {
-            None => choice.child(
-                text(label)
-                    .font_weight(FontWeight::MEDIUM)
-                    .whitespace_nowrap()
-                    .transition_colors()
-                    .eased(motion::FAST)
-                    .text_color(ink),
-            ),
+            None => {
+                let words = text(label).font_weight(FontWeight::MEDIUM).transition_colors().eased(motion::FAST).text_color(ink);
+                choice.child(if wraps {
+                    words.flex_shrink(1.0).text_center().line_height(px(17.0))
+                } else {
+                    words.whitespace_nowrap()
+                })
+            }
             Some(which) => tip(choice.accessibility_label(move || Some(label())), move || label())
                 .w(px(42.0))
                 .child(icon(which).text_color(ink)),
@@ -99,4 +106,37 @@ fn row<T: Copy + PartialEq + 'static>(
         row = row.child(choice);
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    use super::*;
+
+    /// The room Home's bar has in the smallest window.
+    const ROOM: f32 = 454.0;
+
+    #[component]
+    fn Crowded() -> impl IntoElement {
+        let names: Vec<(u8, fn() -> SharedString)> = vec![
+            (0, || "Sesiones recientes".into()),
+            (1, || "Favoritos".into()),
+            (2, || "Descubiertos".into()),
+            (3, || "Libreta de direcciones".into()),
+        ];
+        view().w(px(ROOM)).flex_row().flex_wrap().child(segmented(names, || 0, |_| {}))
+    }
+
+    #[test]
+    fn names_too_long_for_the_row_take_two_lines() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Crowded>())).unwrap();
+        app.wait_for("Favoritos").unwrap();
+        app.settle();
+        let of = |words: &str| app.screen().layout(words).unwrap().expect("a choice").bounds;
+        let (short, last) = (of("Favoritos"), of("Libreta de direcciones"));
+        assert!(last.origin.x + last.size.width <= px(ROOM), "{last:?}");
+        assert!(last.size.height > short.size.height, "{short:?} {last:?}");
+    }
 }
