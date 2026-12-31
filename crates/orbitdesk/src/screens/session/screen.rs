@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use nsh_core::element::{ContextMenuEvent, ImageSrc, MouseEvent, PressEvent, WheelEvent, pixel_ratio};
+use nsh_core::element::{ContextMenuEvent, ImageSrc, MouseEvent, NativeEvent, PressEvent, WheelEvent, pixel_ratio};
 use nsh_core::keyboard::{KeyCapture, KeyEvent};
 use nsh_core::keymap::Keystroke;
 use nsh_core::prelude::*;
@@ -14,7 +14,7 @@ use orbitdesk_proto::msg::MouseButton as Button;
 
 use super::input::KeyIn;
 use super::picture::{BAR, Fit, Placement, Renderer, fit, thumb};
-use super::Session;
+use super::{Session, Sessions};
 use crate::config::{KeyboardMode, ScrollStyle, ViewStyle};
 use crate::ui::theme as tokens;
 
@@ -79,7 +79,7 @@ fn movable(style: ViewStyle) -> bool {
 
 /// The screen of `session`, filling the room it is given. `on_move` hears
 /// how far down the pointer is.
-pub fn screen(session: Session, on_move: impl Fn(f32) + Copy + 'static) -> View {
+pub fn screen(sessions: Sessions, session: Session, on_move: impl Fn(f32) + Copy + 'static) -> View {
     let state = session.state;
     let area = signal((0.0_f32, 0.0_f32));
     let pointer = signal((0.0_f32, 0.0_f32));
@@ -112,6 +112,7 @@ pub fn screen(session: Session, on_move: impl Fn(f32) + Copy + 'static) -> View 
     });
 
     let picture = session.picture();
+    sessions.await_picture(&picture);
     let place: Placement = Placement::default();
     let told = (picture.clone(), place.clone());
     effect(move || {
@@ -162,6 +163,12 @@ pub fn screen(session: Session, on_move: impl Fn(f32) + Copy + 'static) -> View 
                     let (picture, place) = (picture.clone(), place.clone());
                     move || Renderer::new(Arc::clone(&picture), Arc::clone(&place))
                 })
+                .on_native_event(move |e: &NativeEvent| {
+                    if &*e.name == "drawn" {
+                        sessions.drawn();
+                    }
+                })
+                .test_id("remote-picture")
                 .absolute()
                 .inset_0()
                 .pointer_events(PointerEvents::None),

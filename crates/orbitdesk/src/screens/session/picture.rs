@@ -103,6 +103,12 @@ impl Picture {
         self.wake();
     }
 
+    /// Whether there is a screen to show.
+    pub fn has_picture(&self) -> bool {
+        let size = self.pixels.lock().unwrap().size;
+        size.0 > 0 && size.1 > 0
+    }
+
     /// The screen as it is now, for a screenshot.
     pub fn snapshot(&self) -> Option<(usize, usize, Vec<u8>)> {
         let p = self.pixels.lock().unwrap();
@@ -166,11 +172,13 @@ pub struct Renderer {
     pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     uploaded: Option<Uploaded>,
     seen: u64,
+    /// It has said that the picture is drawn.
+    told: bool,
 }
 
 impl Renderer {
     pub fn new(picture: Arc<Picture>, place: Placement) -> Self {
-        Renderer { picture, place, pipeline: None, uploaded: None, seen: 0 }
+        Renderer { picture, place, pipeline: None, uploaded: None, seen: 0, told: false }
     }
 
     fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
@@ -301,10 +309,18 @@ impl GpuRenderer for Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let mut shown = false;
         if let (Some((_, pipeline)), Some(uploaded)) = (self.pipeline.as_ref(), self.uploaded.as_ref()) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &uploaded.bind, &[]);
             pass.draw(0..6, 0..1);
+            shown = w > 0.0 && h > 0.0;
+        }
+        drop(pass);
+        // Said once, for whoever waits to see it.
+        if shown && !self.told {
+            self.told = true;
+            frame.emit("drawn", Default::default());
         }
     }
 }

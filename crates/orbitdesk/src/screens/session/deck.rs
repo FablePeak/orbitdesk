@@ -6,7 +6,7 @@ use nsh_base::theme;
 use nsh_core::element::{AdaptiveColor, ImageSrc, ResizeMode};
 use nsh_core::prelude::*;
 
-use super::{Session, has_screen, view::kind_icon};
+use super::{PICTURE_WAIT, Session, has_screen, view::kind_icon};
 use crate::screens::store::Store;
 use crate::ui::{self, Eased, motion, radius, theme as tokens};
 
@@ -70,6 +70,8 @@ fn step(key: &str, at: usize, count: usize) -> Option<usize> {
 
 pub fn deck(store: Store, listed: Memo<Vec<Session>>, front: Memo<Option<Session>>) -> View {
     let area = signal((0.0_f32, 0.0_f32));
+    // Card pictures still loading.
+    let loading = signal(0_usize);
     let all = store.sessions;
     let cards = view()
         .absolute()
@@ -77,13 +79,25 @@ pub fn deck(store: Store, listed: Memo<Vec<Session>>, front: Memo<Option<Session
         .child(each(
             move || listed.get(),
             |s: &Session| s.id,
-            move |item: ReadSignal<Session>, _| card(store, item.get_untracked(), listed, front, area),
+            move |item: ReadSignal<Session>, _| card(store, item.get_untracked(), listed, front, area, loading),
         ));
     let leaving = all.leaving;
+    // It is seen once it is laid out and its cards have their pictures; until
+    // then what was there stays in sight. A picture that doesn't load holds it
+    // back only so long.
+    let seen = all.seen;
+    effect(move || {
+        if area.get().0 > 0.0 && loading.get() == 0 {
+            seen.set(true);
+        }
+    });
+    let _ = set_timeout(PICTURE_WAIT, move || seen.set(true));
+    cleanup(move || seen.set(false));
     view()
         .absolute()
         .inset_0()
         .overflow_hidden()
+        .opacity(move || if seen.get() || leaving.get() { 1.0_f32 } else { 0.0 })
         // Left: nothing of what comes under it shows until the card is there.
         .style_when(move || leaving.get(), |s| s.bg(tokens::stage).pointer_events(PointerEvents::None))
         .on_layout(move |b: &Bounds<Points>| area.set((b.size.width.0, b.size.height.0)))
@@ -110,6 +124,7 @@ fn card(
     listed: Memo<Vec<Session>>,
     front: Memo<Option<Session>>,
     area: Signal<(f32, f32)>,
+    loading: Signal<usize>,
 ) -> View {
     let all = store.sessions;
     let chosen = computed(move || front.get().is_some_and(|s| s.id == session.id));
@@ -145,7 +160,15 @@ fn card(
         Some(ImageSrc::rgba(width, height, small.into_raw()))
     });
     let face = match thumbnail {
-        Some(picture) => image(picture).absolute().inset_0().object_fit(ResizeMode::Contain).into_element(),
+        Some(picture) => {
+            loading.update(|n| *n += 1);
+            image(picture)
+                .on_load_end(move |_: &()| loading.update(|n| *n = n.saturating_sub(1)))
+                .absolute()
+                .inset_0()
+                .object_fit(ResizeMode::Contain)
+                .into_element()
+        }
         None => view()
             .absolute()
             .inset_0()

@@ -87,13 +87,32 @@ pub struct Sessions {
     /// All of them side by side instead of the front one.
     pub deck: Signal<bool>,
     /// The deck was just left: it is still over the session, while its card
-    /// grows into place.
+    /// grows into place and the screen under it draws.
     pub leaving: Signal<bool>,
+    /// The deck's cards have their pictures: it is seen, and what was under
+    /// it can go.
+    pub seen: Signal<bool>,
+    /// What still holds the left deck over the session.
+    cover: Stored<Cover>,
     /// The ones in windows of their own.
     pub apart: Signal<Vec<u64>>,
     next: Stored<u64>,
     /// Where the store was made, for what outlives the view that asked.
     owner: Owner,
+}
+
+/// How long the deck waits for a picture that doesn't come.
+const PICTURE_WAIT: Duration = Duration::from_millis(600);
+
+/// What the deck, once left, still waits for before it goes.
+#[derive(Clone, Copy, Default)]
+struct Cover {
+    /// Which leaving this is: what an earlier one set going is not heeded.
+    turn: u64,
+    /// The chosen card to fill the place.
+    growing: bool,
+    /// The screen under it to have drawn its picture.
+    undrawn: bool,
 }
 
 impl Sessions {
@@ -103,6 +122,8 @@ impl Sessions {
             front: signal(0),
             deck: signal(false),
             leaving: signal(false),
+            seen: signal(false),
+            cover: stored(Cover::default()),
             apart: signal(Vec::new()),
             next: stored(0),
             owner: Owner::current(),
@@ -118,18 +139,60 @@ impl Sessions {
         }
     }
 
-    /// From the deck to the session in front: the chosen card grows to fill
-    /// the place, and by then the screen under it has been drawn, which would
-    /// show black until it is.
+    /// From the deck to the session in front. The deck stays over it while
+    /// the chosen card grows to fill the place and until the screen under it
+    /// has drawn its picture: taken off sooner, that shows black.
     pub fn leave_deck(&self) {
-        let leaving = self.leaving;
-        if !reduce_motion() {
-            leaving.set(true);
+        // Never seen: what was there still is.
+        if self.seen.get_untracked() {
+            let turn = self.cover.with(|c| {
+                *c = Cover { turn: c.turn + 1, growing: true, undrawn: false };
+                c.turn
+            });
+            self.leaving.set(true);
+            let grow = Duration::from_millis(if reduce_motion() { 0 } else { motion::SLOW as u64 });
+            let all = *self;
             self.owner.run(move || {
-                let _ = set_timeout(Duration::from_millis(motion::SLOW as u64), move || leaving.set(false));
+                let _ = set_timeout(grow, move || all.uncover(turn, |c| c.growing = false));
+                let _ = set_timeout(grow + PICTURE_WAIT, move || all.uncover(turn, |c| c.undrawn = false));
             });
         }
         self.deck.set(false);
+    }
+
+    /// One thing the cover of leaving `turn` waited for is so.
+    fn uncover(&self, turn: u64, so: impl FnOnce(&mut Cover)) {
+        let done = self.cover.with(|c| {
+            if c.turn != turn {
+                return false;
+            }
+            so(c);
+            !c.growing && !c.undrawn
+        });
+        if done {
+            self.leaving.set(false);
+        }
+    }
+
+    /// A screen's view was made. Under the deck just left, the deck waits for
+    /// it to draw, when there is a picture to draw.
+    fn await_picture(&self, picture: &Picture) {
+        if self.leaving.get_untracked() && picture.has_picture() {
+            self.cover.with(|c| c.undrawn = true);
+        }
+    }
+
+    /// A screen has drawn its picture.
+    fn drawn(&self) {
+        if !self.leaving.get_untracked() {
+            return;
+        }
+        let turn = self.cover.with(|c| c.turn);
+        let all = *self;
+        self.owner.run(move || {
+            // It is on the screen from the next frame.
+            let _ = request_animation_frame(move |_| all.uncover(turn, |c| c.undrawn = false));
+        });
     }
 
     pub fn get(&self, id: u64) -> Option<Session> {
@@ -967,7 +1030,12 @@ mod tests {
                             }))
                             .child(asks("ask-quality", |s| s.dialog = Some(Dialog::Quality(50, 30))))
                             .child(asks("ask-restart", |s| s.dialog = Some(Dialog::Restart)))
-                            .child(asks("ask-note", |s| s.dialog = Some(Dialog::Note { then_close: true }))),
+                            .child(asks("ask-note", |s| s.dialog = Some(Dialog::Note { then_close: true })))
+                            .child(ui::button(ui::Look::Soft, || "ask-picture", move || {
+                                let dot = controller::Patch { x: 0, y: 0, w: 1, h: 1, rgba: vec![9, 9, 9, 255] };
+                                second.picture().paint((4, 4), &[dot]);
+                            }))
+                            .child(ui::button(ui::Look::Soft, || "say-drawn", move || store.sessions.drawn())),
                     )
                     .child(sessions())
             });
@@ -1207,6 +1275,32 @@ mod tests {
             ring.notify_one();
         }
         app.wait_for_gone("label:en-US.files.stop", GONE).unwrap();
+    }
+
+    /// The deck is seen only once its cards have their pictures, and once left
+    /// stays over the screen until that has drawn its own: gone sooner, either
+    /// shows black. Neither waits for ever.
+    #[test]
+    fn the_deck_covers_until_there_is_something_to_see() {
+        let soon = Duration::from_secs(3);
+        let mut app = two_connected();
+        app.press("text:ask-picture").unwrap();
+        app.press("all-sessions").unwrap();
+        // The card's picture hasn't loaded: what was there is still there.
+        assert!(app.screen().layout("remote-picture").unwrap().is_some(), "taken away before the deck can be seen");
+        app.wait_for_gone("remote-picture", soon).unwrap();
+        app.press_key("Escape").unwrap();
+        // The card has grown, but nothing is drawn under it.
+        app.wait(Duration::from_millis(motion::SLOW as u64 + 100)).unwrap();
+        assert!(app.screen().layout("deck").unwrap().is_some(), "uncovered before anything was drawn");
+        // As its renderer says, which headless has none of.
+        app.press("text:say-drawn").unwrap();
+        app.wait_for_gone("deck", Duration::from_millis(200)).unwrap();
+        // And with no word from it, the deck still goes.
+        app.press("all-sessions").unwrap();
+        app.wait_for_gone("remote-picture", soon).unwrap();
+        app.press_key("Escape").unwrap();
+        app.wait_for_gone("deck", soon).unwrap();
     }
 
     fn two_connected() -> Headless {

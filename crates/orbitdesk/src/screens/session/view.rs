@@ -47,6 +47,8 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
     });
     // The deck takes more than one.
     let decked = computed(move || all.deck.get() && listed.with(|l| l.len() > 1));
+    // What is in front stays under the deck until that can be seen.
+    let covered = computed(move || decked.get() && all.seen.get());
     // Stays with the window while the sessions and the places come and go.
     let on_top = store.on_top;
     view()
@@ -64,7 +66,7 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
                 .min_h(px(0.0))
                 .relative()
                 .child(dynamic(move || {
-                    if decked.get() {
+                    if covered.get() {
                         return view().into_element();
                     }
                     match front.get() {
@@ -72,7 +74,8 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
                         None => view().into_element(),
                     }
                 }))
-                // Over the session for a moment after it is left.
+                // Over the session while its pictures load, and for a moment
+                // after it is left.
                 .child(when(move || decked.get() || all.leaving.get(), move || deck::deck(store, listed, front))),
         )
 }
@@ -168,7 +171,7 @@ fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> 
         .on_press(move |_: &()| {
             if all.get(session.id).is_some() {
                 all.front.set(session.id);
-                all.deck.set(false);
+                all.leave_deck();
             }
         })
         .cursor_pointer()
@@ -250,7 +253,7 @@ fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
         }
     };
     let body = match kind {
-        _ if has_screen(kind) => screen::screen(session, on_move),
+        _ if has_screen(kind) => screen::screen(store.sessions, session, on_move),
         SessionKind::FileTransfer => files::files_view(store, session),
         SessionKind::Terminal => term::terminal_view(session),
         // What is left: port forwarding.
