@@ -14,6 +14,11 @@ fn an_email_and_its_codes_sign_in() {
     app.type_text("email", "someone@example.com").unwrap();
     app.press("send-code").unwrap();
     app.wait_for("code").unwrap();
+    // The address can be changed before a code is typed.
+    app.press("text:Use another address").unwrap();
+    app.wait_for("email").unwrap();
+    app.press("send-code").unwrap();
+    app.wait_for("code").unwrap();
     // A wrong code says so and leaves the boxes to try again.
     app.paste("code", &nsh_core::PasteEvent::new("111111".to_string())).unwrap();
     app.wait_for("text:Wrong code").unwrap();
