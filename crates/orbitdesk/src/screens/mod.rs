@@ -2,19 +2,24 @@
 //! engine stays in the rest of the crate.
 
 mod home;
+mod incoming;
 mod job;
 mod peers;
+mod scene;
 mod sessions;
+mod settings;
 mod shell;
 mod sign_in;
 mod store;
+mod updates;
 
 use std::sync::{Arc, Mutex};
 
 use nsh_core::desktop::WindowAttributes;
 use nsh_core::element::desktop::window as app_window;
+use nsh_core::element::set_color_scheme;
 use nsh_core::i18n::{Translations, set_locale};
-use nsh_core::platform::Locale;
+use nsh_core::platform::{Appearance, Locale};
 use nsh_core::prelude::*;
 
 #[cfg(target_os = "linux")]
@@ -25,7 +30,7 @@ use nsh_platform_macos as platform;
 use nsh_platform_windows as platform;
 
 use self::store::{Place, Store};
-use crate::{core::CoreRef, i18n, ui};
+use crate::{config::ThemePref, core::CoreRef, i18n, ui};
 
 /// Every language, merged from `locales/` by the build script.
 const TRANSLATIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/translations.json"));
@@ -86,6 +91,15 @@ fn speak(code: &str) {
     set_locale(Locale::parse(i18n::current()));
 }
 
+/// Light, dark or as the system is.
+fn apply_theme(pref: ThemePref) {
+    set_color_scheme(match pref {
+        ThemePref::System => Appearance::System,
+        ThemePref::Light => Appearance::Light,
+        ThemePref::Dark => Appearance::Dark,
+    });
+}
+
 #[derive(Clone, PartialEq, Props)]
 pub struct AppProps {
     pub engine: Prop<u32>,
@@ -96,6 +110,7 @@ pub fn App(props: AppProps) -> impl IntoElement {
     let core = ENGINES.lock().unwrap()[props.engine.get_untracked() as usize].clone();
     let store = Store::new(core);
     speak(&store.cfg.get_untracked().language);
+    apply_theme(store.cfg.get_untracked().theme);
     let toasts = ui::Toasts::new();
     provide_context(store);
     provide_context(toasts);
@@ -111,7 +126,9 @@ pub fn App(props: AppProps) -> impl IntoElement {
                 .child(shell::shell(|place| match place {
                     Place::Home => home::home().into_element(),
                     Place::Sessions => sessions::sessions().into_element(),
-                    Place::Files | Place::Incoming | Place::Settings => soon(place).into_element(),
+                    Place::Incoming => incoming::incoming().into_element(),
+                    Place::Settings => settings::settings().into_element(),
+                    Place::Files | Place::Recordings => soon(place).into_element(),
                     Place::SignIn => sign_in::sign_in().into_element(),
                 }))
                 .child(toasts.layer())
@@ -122,8 +139,7 @@ pub fn App(props: AppProps) -> impl IntoElement {
 fn soon(place: Place) -> View {
     let title = match place {
         Place::Files => "rail.files",
-        Place::Incoming => "rail.incoming",
-        _ => "rail.settings",
+        _ => "settings.general.recordings",
     };
     view().flex_1().items_center().justify_center().child(ui::panel().child(ui::title(move || t!(title))))
 }

@@ -115,6 +115,9 @@ pub struct Config {
     /// or `zh-CN`; empty follows the system.
     #[serde(default)]
     pub language: String,
+    /// Home's 3D scene: moving, still or off.
+    #[serde(default)]
+    pub scene: SceneMode,
     /// The desktop portal's permission to share this screen again without
     /// asking (Wayland), when the portal gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +320,18 @@ impl CodecPref {
             CodecPref::Jpeg => orbitdesk_proto::msg::VideoCodec::Jpeg,
         }
     }
+}
+
+/// Home's 3D scene in the nsh interface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneMode {
+    #[default]
+    Full,
+    /// Drawn, but nothing moves.
+    Still,
+    /// No scene: the list.
+    Off,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -708,6 +723,7 @@ impl Config {
                 permanent_managed: false,
                 book_merged: Vec::new(),
                 language: String::new(),
+                scene: SceneMode::default(),
                 wayland_token: None,
                 verify: Verify::Both,
                 otp_len: 6,

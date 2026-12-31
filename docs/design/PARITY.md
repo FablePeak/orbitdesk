@@ -38,7 +38,7 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 - [ ] Display: default image quality (and custom), codec, the host's limits
 - [ ] Account: logged in as, log out, log in
 - [ ] About: version, license, server, key fingerprint, credits
-- [ ] Language menu: "Default (system)" and 16 languages
+- [x] Language menu: "Default (system)" and 16 languages
 
 ## Sign in (login dialog in `home.rs`)
 
@@ -88,8 +88,13 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 - [ ] Closing the window keeps the app in the tray while it can take sessions
 - [ ] Organization's branding: app name, accent color, logo
 - [ ] "Switch sides" opens the session back
-- [ ] Theme follows the setting at once
+- [x] Theme follows the setting at once
 
 ## Gaps
 
-(Filled in as they are found.)
+Checked in the running app so far: the two ticked boxes, the 3D scene, and
+that Settings lays out in light and dark, English and Vietnamese. The rest of
+Settings and Incoming is written but not tried yet, so it stays unticked.
+
+- Updates open the release page to download, until nsh's updater replaces
+  `update.rs`.

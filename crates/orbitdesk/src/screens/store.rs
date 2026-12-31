@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
+use orbitdesk_proto::msg::SessionKind;
 
 use super::Handle;
 use crate::{
@@ -22,6 +23,8 @@ pub enum Place {
     Incoming,
     Settings,
     SignIn,
+    /// Reached from Settings; not on the rail.
+    Recordings,
 }
 
 /// The app's settings as a screen reads them. They compare by when they were
@@ -57,6 +60,12 @@ pub struct Store {
     /// How many ask to get in, and how many are in.
     pub asking: Signal<usize>,
     pub connected: Signal<usize>,
+    /// Someone controls this computer without leave to change its settings.
+    pub shut: Signal<bool>,
+    /// Goes up with every refresh, for what reads the engine directly.
+    pub changes: Signal<u64>,
+    /// Home shows the 3D scene rather than the list.
+    pub orbit: Signal<bool>,
 }
 
 impl Store {
@@ -73,6 +82,9 @@ impl Store {
             online: signal(HashSet::new()),
             asking: signal(0),
             connected: signal(0),
+            shut: signal(false),
+            changes: signal(0),
+            orbit: signal(true),
         };
         store.refresh();
         store
@@ -87,7 +99,7 @@ impl Store {
     pub fn refresh(&self) {
         let core = self.core();
         // Copy out first: setting a signal can run code that reads the engine.
-        let (cfg, link, id, otp, account, online, asking, connected) = {
+        let (cfg, link, id, otp, account, online, asking, connected, shut) = {
             let s = core.state.lock().unwrap();
             (
                 s.cfg.clone(),
@@ -98,6 +110,7 @@ impl Store {
                 s.online.clone(),
                 s.asks.len(),
                 s.incoming.len(),
+                s.incoming.iter().any(|i| i.kind == SessionKind::Control && !i.perms.lock().unwrap().remote_config),
             )
         };
         self.cfg.set(Settings(Arc::new(cfg)));
@@ -108,6 +121,8 @@ impl Store {
         self.online.set(online);
         self.asking.set(asking);
         self.connected.set(connected);
+        self.shut.set(shut);
+        self.changes.update(|n| *n += 1);
     }
 
     /// Changes a setting and saves it.

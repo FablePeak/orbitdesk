@@ -31,6 +31,8 @@ macro_rules! colors {
 colors! {
     /// Behind everything: the plate stands on it.
     stage = "stage",
+    /// The top of the plate the computers stand on.
+    plate = "plate",
     /// Text on [`stage`] and [`rail`].
     stage_foreground = "stage-foreground",
     /// Quieter text on [`stage`] and [`rail`].

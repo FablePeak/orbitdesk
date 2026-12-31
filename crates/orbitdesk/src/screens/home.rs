@@ -7,14 +7,26 @@ use nsh_core::prelude::*;
 use orbitdesk_proto::msg::{RemoteAction, SessionKind};
 
 use super::peers::{Computer, Tab, known, matching};
+use super::scene::{self, Body};
 use super::store::{Place, Store, store};
-use crate::ui::Toasts;
+use crate::config::SceneMode;
 use crate::core::Link;
+use crate::ui::Toasts;
 use crate::ui::{self, Entry, Icon, Look, radius, toasts};
 
 /// The width of the two panels, narrower in a small window.
 fn dock_width() -> Points {
     if nsh_core::element::window().width < px(1000.0) { px(300.0) } else { px(330.0) }
+}
+
+/// Below this the card is narrow and its other actions are icons only.
+fn small() -> bool {
+    let window = nsh_core::element::window();
+    window.width < px(1000.0) || window.height < px(660.0)
+}
+
+fn card_width() -> Points {
+    if small() { px(252.0) } else { px(362.0) }
 }
 
 /// The state Home keeps while it is shown.
@@ -33,13 +45,22 @@ pub fn home() -> View {
         query: signal(String::new()),
         chosen: signal(None),
     };
-    store().core().query_online();
+    let store = store();
+    store.core().query_online();
+    // The scene needs shaders and the setting; the list has the same actions.
+    let drawable = scene::available();
+    let can_orbit = computed(move || drawable && store.cfg.get().scene != SceneMode::Off);
+    let orbit = computed(move || can_orbit.get() && store.orbit.get());
     view()
         .flex_1()
+        .relative()
         .style_when(super::shell::narrow, |s| s.flex_col())
         .style_when(|| !super::shell::narrow(), |s| s.flex_row())
+        // First, so the panels lie over it. In a narrow window it has its own
+        // room under them instead.
+        .child(when(move || orbit.get() && !super::shell::narrow(), move || plate(state)))
         .child(dock(state))
-        .child(computers(state))
+        .child(computers(state, can_orbit, orbit))
 }
 
 fn copy(toasts: Toasts, words: SharedString, said: &'static str) {
@@ -278,14 +299,19 @@ fn listed(state: State, store: Store) -> Vec<Computer> {
         .collect()
 }
 
-fn computers(state: State) -> impl IntoElement {
+fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>) -> impl IntoElement {
     let store = store();
     let tabs: Vec<(Tab, fn() -> SharedString)> = Tab::ALL
         .into_iter()
         .filter(|t| !t.hidden(&store.cfg.get_untracked()))
         .map(|t| (t, tab_label(t)))
         .collect();
+    let views: Vec<(bool, fn() -> SharedString)> =
+        vec![(true, || t!("home.orbit").into()), (false, || t!("home.list.list").into())];
+    let views = stored(views);
     let bar = view()
+        .relative()
+        .pointer_events(PointerEvents::BoxNone)
         .flex_row()
         .flex_wrap()
         .items_center()
@@ -298,25 +324,68 @@ fn computers(state: State) -> impl IntoElement {
                 .test_id("search")
                 .h(px(46.0))
                 .flex_1()
-                .min_w(px(160.0))
+                .min_w(px(120.0))
+                .basis(px(120.0))
                 .max_w(px(260.0)),
-        );
+        )
+        .child(when(move || can_orbit.get(), move || ui::segmented(views.get(), move || orbit.get(), move |o| store.orbit.set(o))));
     view()
         .flex_1()
+        .relative()
         .min_h(px(0.0))
         .p_5()
         .pl_3()
         .gap_3()
+        // Empty room lets the pointer through to the plate behind.
+        .pointer_events(PointerEvents::BoxNone)
+        .child(when(move || orbit.get() && super::shell::narrow(), move || plate(state)))
         .child(bar)
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.0))
-                .flex_row()
-                .gap_3()
-                .child(peer_list(state))
-                .child(chosen_card(state)),
-        )
+        .child(when(
+            move || !orbit.get(),
+            move || {
+                view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .flex_row()
+                    .gap_3()
+                    .child(peer_list(state))
+                    .child(chosen_card(state, computed(move || state.chosen.get())))
+            },
+        ))
+        .child(when(
+            move || orbit.get(),
+            move || view().absolute().right(px(20.0)).bottom(px(20.0)).child(chosen_card(state, front(state))),
+        ))
+}
+
+/// The computer at the front of the plate: the one picked, or the first.
+fn front(state: State) -> Memo<Option<String>> {
+    let store = store();
+    computed(move || {
+        let list = listed(state, store);
+        state.chosen.get().filter(|id| list.iter().any(|c| &c.id == id)).or_else(|| list.first().map(|c| c.id.clone()))
+    })
+}
+
+/// The computers standing on the plate; one is always chosen.
+fn plate(state: State) -> impl IntoElement {
+    let store = store();
+    let computers = computed(move || listed(state, store));
+    let pick = front(state);
+    scene::scene(
+        move || {
+            computers.with(|list| {
+                list.iter()
+                    .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online, open: false })
+                    .collect()
+            })
+        },
+        move || pick.get(),
+        || if super::shell::narrow() { 0.0 } else { dock_width().0 },
+        move || store.cfg.get().scene == SceneMode::Still,
+        move |id| state.chosen.set(Some(id)),
+        move || store.orbit.set(false),
+    )
 }
 
 fn peer_list(state: State) -> impl IntoElement {
@@ -392,11 +461,11 @@ fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
 }
 
 /// The card of the computer picked from the list.
-fn chosen_card(state: State) -> impl IntoElement {
+fn chosen_card(state: State, current: Memo<Option<String>>) -> impl IntoElement {
     let store = store();
     let toasts = toasts();
     let card = computed(move || {
-        let id = state.chosen.get()?;
+        let id = current.get()?;
         listed(state, store).into_iter().find(|c| c.id == id)
     });
     when(
@@ -407,12 +476,12 @@ fn chosen_card(state: State) -> impl IntoElement {
             let favorite = move || card.with(|c| c.as_ref().is_some_and(|c| c.peer.favorite));
             let online = move || card.with(|c| c.as_ref().is_some_and(|c| c.online));
             let open = move |kind| {
-                if let Some(id) = state.chosen.get_untracked() {
+                if let Some(id) = current.get_untracked() {
                     connect(toasts, &id, kind);
                 }
             };
             ui::panel()
-                .w(px(280.0))
+                .w(card_width())
                 .flex_none()
                 .self_start()
                 .child(
@@ -433,7 +502,7 @@ fn chosen_card(state: State) -> impl IntoElement {
                                 Icon::Star,
                                 move || if favorite() { t!("peer.unfavorite") } else { t!("peer.favorite") },
                                 move || {
-                                    let Some(id) = state.chosen.get_untracked() else { return };
+                                    let Some(id) = current.get_untracked() else { return };
                                     store.change(|c| {
                                         let p = c.peers.entry(id).or_default();
                                         p.favorite = !p.favorite;
@@ -452,15 +521,28 @@ fn chosen_card(state: State) -> impl IntoElement {
                         .child(ui::note(move || if online() { t!("home.online") } else { t!("home.offline") })),
                 )
                 .child(ui::button(Look::Primary, || t!("peer.connect"), move || open(SessionKind::Control)).test_id("card-connect"))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .children(other_kinds(store).into_iter().map(|(i, key, kind)| {
-                            ui::icon_text_button(Look::Soft, i, move || t!(key), move || open(kind)).flex_1()
-                        })),
-                )
+                .child(dynamic(move || {
+                    let narrow = small();
+                    let columns = if narrow { 4 } else { 2 };
+                    let kinds = other_kinds(store);
+                    view().gap_2().children(kinds.chunks(columns).map(move |row| {
+                        let cells = row.iter().map(|&(i, key, kind)| {
+                            let press = move || open(kind);
+                            let button = if narrow {
+                                ui::icon_button(Look::Soft, i, move || t!(key), press)
+                            } else {
+                                ui::icon_text_button(Look::Soft, i, move || t!(key), press)
+                                    .justify_start()
+                                    .px(px(9.0))
+                                    .text_size(px(13.5))
+                            };
+                            view().flex_1().basis(px(0.0)).min_w(px(0.0)).child(button.w(relative(1.0)))
+                        });
+                        // Empty cells keep a short last row's buttons as wide as the others.
+                        let empty = (row.len()..columns).map(|_| view().flex_1().basis(px(0.0)));
+                        view().flex_row().gap_2().children(cells.chain(empty).collect::<Vec<_>>())
+                    }).collect::<Vec<_>>())
+                }))
         },
     )
 }

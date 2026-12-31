@@ -82,7 +82,10 @@ pub fn icon_text_button(
     label: impl IntoReactive<SharedString>,
     on_press: impl Fn() + 'static,
 ) -> ButtonElement {
-    base(look, on_press).px_3().child(icon(which)).child(text(label))
+    base(look, on_press)
+        .px_3()
+        .child(icon(which))
+        .child(text(label).min_w(px(0.0)).flex_shrink(1.0).truncate())
 }
 
 /// A square button with only an icon; `label` is what screen readers say.

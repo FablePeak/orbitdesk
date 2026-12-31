@@ -2,10 +2,13 @@
 //! and of layout elements only; colors, radii and motion live here.
 
 mod button;
+mod dialog;
 mod field;
 pub mod icon;
 pub mod motion;
 mod popup;
+mod rows;
+mod sections;
 mod segmented;
 mod surface;
 mod switch;
@@ -13,11 +16,14 @@ pub mod theme;
 mod toast;
 
 pub use button::{HEIGHT, Look, button, icon_button, icon_text_button};
+pub use dialog::dialog;
 pub use field::{labelled, text_box};
 pub use icon::{Icon, icon};
 pub use motion::Eased;
 pub use popup::{Entry, menu, pick};
-pub use segmented::segmented;
+pub use rows::{managed, option_row};
+pub use sections::sections;
+pub use segmented::{choice, segmented};
 pub use surface::{dot, drop_shadow, note, panel, separator, subtitle, title};
 pub use switch::switch;
 pub use toast::{Toasts, toasts};
