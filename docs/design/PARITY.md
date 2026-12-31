@@ -72,7 +72,7 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Terminal, tunnels, recordings
 
-- [ ] Terminal window (`terminal.rs`)
+- [x] Terminal window (`terminal.rs`)
 - [ ] Tunnels: local port, remote host, remote port, add, remove, open connections, RDP launch (`tunnels.rs`)
 - [ ] Recordings: list, play, export to AVI with progress (`recordings.rs`)
 
@@ -101,7 +101,9 @@ over a direct connection: password, the picture, the toolbar, the display and
 actions menus, the custom quality dialog, a chat message out, the quality
 monitor, disconnecting and moving the mouse; in a file session: listing both
 sides, opening folders, a new folder and its deletion on the other side, a
-file each way, and the keyboard in a list. Buttons, keys and the wheel are
+file each way, and the keyboard in a list; in a terminal: the shell of a
+Windows host, typing Vietnamese, colors, the cursor, history, scrolling back
+and the shell's end. Buttons, keys and the wheel are
 covered by tests of what is sent, not tried live (on one computer they would
 have driven the desktop itself). Everything else there is untried.
 
@@ -109,6 +111,7 @@ have driven the desktop itself). Everything else there is untried.
   `update.rs`.
 - A session can't move to a window of its own yet: with "separate windows"
   for displays, each display opens in a tab.
-- Terminal and tunnel sessions connect but show nothing yet.
+- Tunnel sessions connect but show nothing yet.
+- A terminal can't paste, as before.
 - The middle, back and forward buttons click but can't be held
   (longbridge/nsh#9365, FablePeak/orbitdesk#1).

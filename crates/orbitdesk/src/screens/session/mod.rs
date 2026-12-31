@@ -8,6 +8,7 @@ mod input;
 mod model;
 mod picture;
 mod screen;
+mod term;
 mod toolbar;
 mod view;
 
@@ -25,6 +26,7 @@ use self::input::{Held, KeyIn};
 pub use self::model::{AskKind, Call, ChatLine, Dialog, State};
 use self::model::{Effect, Setup, apply};
 use self::picture::Picture;
+use self::term::Terminal;
 pub use self::view::sessions;
 use super::store::{Place, Store};
 use crate::config::ViewOpts;
@@ -52,6 +54,9 @@ pub struct Session {
     pub state: Signal<State>,
     /// The two folders and the transfers of a file transfer session.
     files: Signal<Files>,
+    /// A terminal session's screen, and a count of the changes to it.
+    terminal: Stored<Terminal>,
+    term_version: Signal<u64>,
     live: Stored<Live>,
 }
 
@@ -98,7 +103,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     let setup = Setup { split_displays: cfg.displays_in_windows, want_display: display, ask_for_note: cfg.ask_for_note() };
     let ring = Arc::new(Notify::new());
     let rung = ring.clone();
-    let (owner, (state, files, live)) = create_root(move || {
+    let (owner, (state, files, terminal, term_version, live)) = create_root(move || {
         let live = Live {
             target,
             password,
@@ -110,9 +115,10 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
             meter: (Instant::now(), 0, 0),
         };
         let files = if kind == SessionKind::FileTransfer { Files::new() } else { Files::default() };
-        (signal(State::new(kind, cfg.quality, cfg.codec, opts)), signal(files), stored(live))
+        let state = signal(State::new(kind, cfg.quality, cfg.codec, opts));
+        (state, signal(files), stored(Terminal::default()), signal(0_u64), stored(live))
     });
-    let session = Session { id, owner, state, files, live };
+    let session = Session { id, owner, state, files, terminal, term_version, live };
     session.connect(store);
     owner.run(move || {
         spawn(async move {
@@ -201,15 +207,35 @@ impl Session {
                     state.size = size;
                 }
                 Event::Fs(m) => self.browse(|f| f.answered(m)),
+                Event::Term(data) => self.terminal(|t| t.feed(&data)),
+                Event::TermExit { code, error } => {
+                    let words = match (error, code) {
+                        (Some(error), _) => t!("session.terminalClosed", error = error),
+                        (None, Some(code)) => t!("session.shellExit", code = code),
+                        (None, None) => t!("session.shellEnded"),
+                    };
+                    self.terminal(|t| {
+                        t.ended = Some(words.to_string());
+                        None
+                    });
+                }
                 Event::Transfer { xfer, file, bytes, done, error } => {
                     self.browse(|f| f.progress(xfer, file, bytes, done, error))
                 }
                 other => {
-                    if let Event::Connected { info, .. } = &other {
-                        if state.kind == SessionKind::FileTransfer {
+                    match &other {
+                        Event::Connected { info, .. } if state.kind == SessionKind::FileTransfer => {
                             let windows = info.as_ref().is_some_and(|i| i.os == "windows");
                             self.browse(|f| Some(f.connected(windows)));
                         }
+                        Event::Connected { .. } if state.kind == SessionKind::Terminal => {
+                            self.terminal(Terminal::connected)
+                        }
+                        Event::Closed(_) => self.terminal(|t| {
+                            t.disconnected();
+                            None
+                        }),
+                        _ => {}
                     }
                     effects.extend(apply(&mut state, &setup, now, other))
                 }
@@ -246,6 +272,27 @@ impl Session {
         if let Some(msg) = msg {
             self.send(msg);
         }
+    }
+
+    /// Does something with the terminal, sends what that asks and redraws it.
+    fn terminal(&self, f: impl FnOnce(&mut Terminal) -> Option<Msg>) {
+        let msg = self.terminal.with(f);
+        self.term_version.update(|n| *n += 1);
+        if let Some(msg) = msg {
+            self.send(msg);
+        }
+    }
+
+    fn lines(&self) -> Vec<Vec<term::Run>> {
+        self.terminal.with(|t| t.lines())
+    }
+
+    fn cell_width(&self) -> f32 {
+        self.terminal.with(|t| t.cell())
+    }
+
+    fn ended(&self) -> Option<String> {
+        self.terminal.with(|t| t.ended.clone())
     }
 
     /// Sends what is selected on one side to the other.
