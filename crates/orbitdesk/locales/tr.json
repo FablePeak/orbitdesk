@@ -233,6 +233,7 @@
   "incoming.wants.view": "bu ekranı görmek istiyor",
   "incoming.wantsCall": "Sesli arama istiyor",
   "incoming.warning": "Yalnızca kim olduğunu biliyorsanız kabul edin. Ekranınızı görecek.",
+  "incoming.warningControl": "Yalnızca kim olduğunu biliyorsanız kabul edin. Ekranınızı görecek, farenizi ve klavyenizi kontrol edecek.",
   "incoming.warningFiles": "Yalnızca kim olduğunu biliyorsanız kabul edin. Dosyalarınızı açabilecek, değiştirebilecek ve silebilecek.",
   "incoming.warningTerminal": "Yalnızca kim olduğunu biliyorsanız kabul edin. Bu bilgisayarda komut çalıştırabilecek.",
   "incoming.warningTunnel": "Yalnızca kim olduğunu biliyorsanız kabul edin. Bu bilgisayardaki ve ağındaki hizmetlere erişebilecek.",

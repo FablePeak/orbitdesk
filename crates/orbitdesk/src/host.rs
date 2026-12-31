@@ -282,6 +282,7 @@ async fn serve(
             who: who.clone(),
             user: controller.user.clone(),
             kind,
+            perms,
             answer: std::sync::Arc::new(std::sync::Mutex::new(Some(atx))),
         });
         core.changed();

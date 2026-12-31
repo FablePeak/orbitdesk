@@ -140,13 +140,18 @@ fn other_kinds(store: Store) -> Vec<(Icon, &'static str, SessionKind)> {
     .collect()
 }
 
+/// The room the panels' shadows need beyond the dock's right padding.
+const SHADE: f32 = 16.0;
+
 fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
     // The plate lies under this column: where no panel is, the pointer goes
-    // through to it.
+    // through to it. Beside the computers it reaches into their padding, or
+    // it would cut the panels' shadows off.
     scroll()
+        .test_id("dock")
         .flex_none()
         .pointer_events(PointerEvents::BoxNone)
-        .style_when(|| !super::shell::narrow(), |s| s.w(dock_width()))
+        .style_when(|| !super::shell::narrow(), |s| s.w(px(dock_width().0 + SHADE)).mr(px(-SHADE)))
         .child(
             view()
                 .p_5()
@@ -155,6 +160,7 @@ fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
                 // Closer together in a low window, so that the status line
                 // under the panels is in sight.
                 .style_when(short, |s| s.p_3().pr_2().gap_2())
+                .style_when(|| !super::shell::narrow(), |s| s.pr(px(8.0 + SHADE)))
                 .pointer_events(PointerEvents::BoxNone)
                 .child(control_panel(state))
                 .child(desk_panel(change))
@@ -185,6 +191,7 @@ fn control_panel(state: State) -> impl IntoElement {
         },
     );
     ui::panel()
+        .test_id("control-panel")
         .style_when(short, |s| s.p_4().gap_2())
         .child(ui::title(|| t!("home.control")))
         .child(
@@ -602,7 +609,7 @@ fn bodies(state: State) -> Memo<Vec<Body>> {
         listed(state, store)
             .into_iter()
             // One nothing is known of is drawn as the others are, not dimmed.
-        .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online || c.unknown(), open: false })
+            .map(|c| Body { id: c.id.clone(), name: c.name().to_string(), online: c.online || c.unknown(), open: false })
             .collect()
     })
 }

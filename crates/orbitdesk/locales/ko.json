@@ -233,6 +233,7 @@
   "incoming.wants.view": "이 화면을 보려고 합니다",
   "incoming.wantsCall": "음성 통화를 요청합니다",
   "incoming.warning": "누구인지 알 때만 수락하세요. 상대방이 내 화면을 보게 됩니다.",
+  "incoming.warningControl": "누구인지 알 때만 수락하세요. 상대방이 내 화면을 보고 마우스와 키보드를 제어하게 됩니다.",
   "incoming.warningFiles": "누구인지 알 때만 수락하세요. 상대방이 내 파일을 열고, 바꾸고, 삭제할 수 있게 됩니다.",
   "incoming.warningTerminal": "누구인지 알 때만 수락하세요. 상대방이 이 컴퓨터에서 명령을 실행할 수 있게 됩니다.",
   "incoming.warningTunnel": "누구인지 알 때만 수락하세요. 상대방이 이 컴퓨터와 네트워크의 서비스에 접속할 수 있게 됩니다.",

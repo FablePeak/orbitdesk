@@ -78,6 +78,8 @@ pub struct Ask {
     /// The controller's account on the server, if its app is logged in.
     pub user: Option<String>,
     pub kind: SessionKind,
+    /// What saying yes would let them do.
+    pub perms: orbitdesk_proto::msg::Permissions,
     pub answer: Arc<Mutex<Option<oneshot::Sender<bool>>>>,
 }
 

@@ -233,6 +233,7 @@
   "incoming.wants.view": "möchte diesen Bildschirm sehen",
   "incoming.wantsCall": "Möchte einen Sprachanruf",
   "incoming.warning": "Nur annehmen, wenn Sie wissen, wer das ist. Die Person sieht Ihren Bildschirm.",
+  "incoming.warningControl": "Nur annehmen, wenn Sie wissen, wer das ist. Die Person sieht Ihren Bildschirm und steuert Maus und Tastatur.",
   "incoming.warningFiles": "Nur annehmen, wenn Sie wissen, wer das ist. Die Person kann Ihre Dateien öffnen, ändern und löschen.",
   "incoming.warningTerminal": "Nur annehmen, wenn Sie wissen, wer das ist. Die Person kann auf diesem Computer Befehle ausführen.",
   "incoming.warningTunnel": "Nur annehmen, wenn Sie wissen, wer das ist. Die Person erreicht Dienste auf diesem Computer und in seinem Netzwerk.",

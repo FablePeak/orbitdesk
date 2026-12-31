@@ -233,6 +233,7 @@
   "incoming.wants.view": "想查看這個螢幕",
   "incoming.wantsCall": "要求語音通話",
   "incoming.warning": "只有在知道對方是誰時才接受。對方會看到你的螢幕。",
+  "incoming.warningControl": "只有在知道對方是誰時才接受。對方會看到你的螢幕，並控制你的滑鼠和鍵盤。",
   "incoming.warningFiles": "只有在知道對方是誰時才接受。對方將能開啟、修改和刪除你的檔案。",
   "incoming.warningTerminal": "只有在知道對方是誰時才接受。對方將能在這台電腦上執行指令。",
   "incoming.warningTunnel": "只有在知道對方是誰時才接受。對方將能存取這台電腦及其網路中的服務。",

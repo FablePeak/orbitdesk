@@ -786,13 +786,17 @@ fn a_press_from_the_session_turns_no_permission_on() {
 /// The warning under a request is true of what that kind of session gets.
 #[test]
 fn a_request_says_what_saying_yes_would_give_away() {
-    for (kind, what) in [
-        (SessionKind::Control, "They will see your screen."),
-        (SessionKind::View, "They will see your screen."),
-        (SessionKind::FileTransfer, "They will be able to open, change and delete your files."),
-        (SessionKind::Terminal, "They will be able to run commands on this computer."),
-        (SessionKind::Tunnel, "They will be able to reach services on this computer and its network."),
-        (SessionKind::Camera, "They will see what your camera sees."),
+    use orbitdesk_proto::msg::Permissions;
+    let watching = Permissions { input: false, ..Permissions::ALL };
+    for (kind, perms, what) in [
+        (SessionKind::Control, Permissions::ALL, "They will see your screen and control your mouse and keyboard."),
+        // Not allowed here: they only get to look.
+        (SessionKind::Control, watching, "They will see your screen."),
+        (SessionKind::View, watching, "They will see your screen."),
+        (SessionKind::FileTransfer, Permissions::ALL, "They will be able to open, change and delete your files."),
+        (SessionKind::Terminal, Permissions::ALL, "They will be able to run commands on this computer."),
+        (SessionKind::Tunnel, Permissions::ALL, "They will be able to reach services on this computer and its network."),
+        (SessionKind::Camera, Permissions::ALL, "They will see what your camera sees."),
     ] {
         let engine = core(NOWHERE, |_| {});
         let mut app = start(engine.clone());
@@ -802,6 +806,7 @@ fn a_request_says_what_saying_yes_would_give_away() {
             who: "Second (987 654 321)".into(),
             user: None,
             kind,
+            perms,
             answer: Arc::new(Mutex::new(Some(answer))),
         });
         engine.changed();
@@ -821,6 +826,7 @@ fn the_request_window_is_painted_however_large_it_is_made() {
         who: "Second (987 654 321)".into(),
         user: None,
         kind: SessionKind::Control,
+        perms: orbitdesk_proto::msg::Permissions::ALL,
         answer: Arc::new(Mutex::new(Some(answer))),
     });
     engine.changed();
@@ -859,6 +865,7 @@ fn a_request_takes_the_keyboard_from_nobody() {
         who: "Second (987 654 321)".into(),
         user: None,
         kind: SessionKind::Control,
+        perms: orbitdesk_proto::msg::Permissions::ALL,
         answer: Arc::new(Mutex::new(Some(answer))),
     });
     engine.changed();
@@ -879,6 +886,7 @@ fn a_press_from_the_session_lets_nobody_else_in() {
         who: "Second (987 654 321)".into(),
         user: None,
         kind: SessionKind::Control,
+        perms: orbitdesk_proto::msg::Permissions::ALL,
         answer: Arc::new(Mutex::new(Some(answer))),
     });
     engine.changed();
@@ -1215,6 +1223,33 @@ fn the_command_line_runs_a_terminal_to_its_end() {
     let (address, done) = serving(&host);
     command_line(&host, &[&address, "--terminal", SUM]).unwrap();
     done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with it");
+}
+
+/// The words of an empty place stand in its middle.
+#[test]
+fn an_empty_place_says_so_in_its_middle() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    for place in ["Sessions", "Files"] {
+        go(&mut app, place);
+        app.wait_for("empty-place").unwrap();
+        app.settle();
+        let panel = app.screen().layout("empty-place").unwrap().unwrap().bounds;
+        let middle = f32::from(panel.origin.y) + f32::from(panel.size.height) / 2.0;
+        assert!((middle - 360.0).abs() < 20.0, "{place}: {panel:?}");
+    }
+}
+
+/// The dock doesn't end at its panels: their shadows would be cut off there.
+#[test]
+fn the_dock_leaves_room_for_the_panels_shadows() {
+    let mut app = start(core(NOWHERE, |_| {}));
+    app.settle();
+    let right = |name: &str| {
+        let bounds = app.screen().layout(name).unwrap().unwrap().bounds;
+        f32::from(bounds.origin.x) + f32::from(bounds.size.width)
+    };
+    let room = right("dock") - right("control-panel");
+    assert!(room >= 20.0, "{room}");
 }
 
 /// A display that sleeps sends no picture: a command that asked for none is

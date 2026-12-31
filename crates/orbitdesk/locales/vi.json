@@ -233,6 +233,7 @@
   "incoming.wants.view": "muốn xem màn hình này",
   "incoming.wantsCall": "Muốn gọi thoại",
   "incoming.warning": "Chỉ chấp nhận nếu bạn biết người này. Họ sẽ thấy màn hình của bạn.",
+  "incoming.warningControl": "Chỉ chấp nhận nếu bạn biết người này. Họ sẽ thấy màn hình và điều khiển chuột, bàn phím của bạn.",
   "incoming.warningFiles": "Chỉ chấp nhận nếu bạn biết người này. Họ sẽ mở, sửa và xóa được tệp của bạn.",
   "incoming.warningTerminal": "Chỉ chấp nhận nếu bạn biết người này. Họ sẽ chạy được lệnh trên máy tính này.",
   "incoming.warningTunnel": "Chỉ chấp nhận nếu bạn biết người này. Họ sẽ truy cập được các dịch vụ trên máy tính này và trong mạng của nó.",

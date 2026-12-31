@@ -233,6 +233,7 @@
   "incoming.wants.view": "ingin melihat layar ini",
   "incoming.wantsCall": "Ingin panggilan suara",
   "incoming.warning": "Terima hanya jika Anda mengenal orang ini. Mereka akan melihat layar Anda.",
+  "incoming.warningControl": "Terima hanya jika Anda mengenal orang ini. Mereka akan melihat layar Anda serta mengendalikan tetikus dan keyboard Anda.",
   "incoming.warningFiles": "Terima hanya jika Anda mengenal orang ini. Mereka akan dapat membuka, mengubah, dan menghapus file Anda.",
   "incoming.warningTerminal": "Terima hanya jika Anda mengenal orang ini. Mereka akan dapat menjalankan perintah di komputer ini.",
   "incoming.warningTunnel": "Terima hanya jika Anda mengenal orang ini. Mereka akan dapat mengakses layanan di komputer ini dan di jaringannya.",

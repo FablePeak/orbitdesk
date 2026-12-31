@@ -233,6 +233,7 @@
   "incoming.wants.view": "veut voir cet écran",
   "incoming.wantsCall": "Demande un appel vocal",
   "incoming.warning": "N'acceptez que si vous savez qui c'est. Cette personne verra votre écran.",
+  "incoming.warningControl": "N'acceptez que si vous savez qui c'est. Cette personne verra votre écran et contrôlera votre souris et votre clavier.",
   "incoming.warningFiles": "N'acceptez que si vous savez qui c'est. Cette personne pourra ouvrir, modifier et supprimer vos fichiers.",
   "incoming.warningTerminal": "N'acceptez que si vous savez qui c'est. Cette personne pourra exécuter des commandes sur cet ordinateur.",
   "incoming.warningTunnel": "N'acceptez que si vous savez qui c'est. Cette personne pourra atteindre les services de cet ordinateur et de son réseau.",

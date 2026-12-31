@@ -233,6 +233,7 @@
   "incoming.wants.view": "quiere ver esta pantalla",
   "incoming.wantsCall": "Quiere una llamada de voz",
   "incoming.warning": "Acepta solo si sabes quién es. Verá tu pantalla.",
+  "incoming.warningControl": "Acepta solo si sabes quién es. Verá tu pantalla y controlará tu ratón y tu teclado.",
   "incoming.warningFiles": "Acepta solo si sabes quién es. Podrá abrir, cambiar y eliminar tus archivos.",
   "incoming.warningTerminal": "Acepta solo si sabes quién es. Podrá ejecutar comandos en este equipo.",
   "incoming.warningTunnel": "Acepta solo si sabes quién es. Podrá acceder a los servicios de este equipo y de su red.",

@@ -233,6 +233,7 @@
   "incoming.wants.view": "wants to view this screen",
   "incoming.wantsCall": "Wants a voice call",
   "incoming.warning": "Only accept if you know who this is. They will see your screen.",
+  "incoming.warningControl": "Only accept if you know who this is. They will see your screen and control your mouse and keyboard.",
   "incoming.warningFiles": "Only accept if you know who this is. They will be able to open, change and delete your files.",
   "incoming.warningTerminal": "Only accept if you know who this is. They will be able to run commands on this computer.",
   "incoming.warningTunnel": "Only accept if you know who this is. They will be able to reach services on this computer and its network.",

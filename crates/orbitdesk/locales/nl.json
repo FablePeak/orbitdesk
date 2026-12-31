@@ -233,6 +233,7 @@
   "incoming.wants.view": "wil dit scherm zien",
   "incoming.wantsCall": "Wil een spraakoproep",
   "incoming.warning": "Accepteer alleen als je weet wie het is. Diegene ziet je scherm.",
+  "incoming.warningControl": "Accepteer alleen als je weet wie het is. Diegene ziet je scherm en bedient je muis en toetsenbord.",
   "incoming.warningFiles": "Accepteer alleen als je weet wie het is. Diegene kan je bestanden openen, wijzigen en verwijderen.",
   "incoming.warningTerminal": "Accepteer alleen als je weet wie het is. Diegene kan opdrachten uitvoeren op deze computer.",
   "incoming.warningTunnel": "Accepteer alleen als je weet wie het is. Diegene kan bij de diensten op deze computer en in zijn netwerk.",

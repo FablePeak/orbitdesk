@@ -43,7 +43,7 @@ fn people(core: &CoreRef, accepting: Option<Person>) -> Vec<Person> {
         user: a.user.clone(),
         kind: a.kind,
         ask: true,
-        perms: Permissions::NONE,
+        perms: a.perms,
         allowed: Permissions::NONE,
         seconds: 0,
         chat: Vec::new(),
@@ -214,6 +214,7 @@ fn warning(p: &Person) -> String {
         SessionKind::Terminal => t!("incoming.warningTerminal"),
         SessionKind::Tunnel => t!("incoming.warningTunnel"),
         SessionKind::Camera => t!("incoming.warningCamera"),
+        SessionKind::Control if p.perms.input => t!("incoming.warningControl"),
         _ => t!("incoming.warning"),
     }
 }

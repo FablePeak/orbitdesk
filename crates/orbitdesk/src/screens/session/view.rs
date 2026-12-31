@@ -65,6 +65,8 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
                 .flex_1()
                 .min_h(px(0.0))
                 .relative()
+                // With no session, the words above have the whole place.
+                .style_when(move || none.get(), |s| s.hidden())
                 .child(dynamic(move || {
                     if covered.get() {
                         return view().into_element();
@@ -83,6 +85,7 @@ fn place(only: Option<SessionKind>, none_title: &'static str, none_hint: &'stati
 fn empty(store: Store, title: &'static str, hint: &'static str) -> View {
     view().flex_1().items_center().justify_center().p_6().child(
         ui::panel()
+            .test_id("empty-place")
             .w(px(400.0))
             .max_w(relative(1.0))
             .child(ui::title(move || t!(title)))
