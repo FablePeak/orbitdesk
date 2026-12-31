@@ -368,12 +368,14 @@ pub fn keys(
     on_pick: impl Fn(String) + 'static,
 ) -> View {
     keyed.set(false);
+    // It must stay one the pointer could reach: Windows leaves a view with
+    // no pointer events out of the Tab order, though the headless runner
+    // keeps it.
     view()
         .absolute()
         .w(px(1.0))
         .h(px(1.0))
         .focusable(move || !bodies().is_empty())
-        .pointer_events(PointerEvents::None)
         // Said as a group of which one is chosen.
         .role(AccessibilityRole::Radiogroup)
         .label(move || -> SharedString {

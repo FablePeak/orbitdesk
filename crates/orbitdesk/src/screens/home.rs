@@ -205,7 +205,10 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
             .tabular_nums()
             .style_when(long, |s| s.text_size(px(22.0)))
     };
-    let head = |name: &'static str| view().flex_row().items_center().child(labelled_value(name).flex_1());
+    // A name with its buttons beside it. The buttons reach a little past the
+    // line into the empty room above and below, so that the two whole lines
+    // the values now have don't push the status line out of a small window.
+    let head = |name: &'static str| view().flex_row().items_center().my(px(-6.0)).child(labelled_value(name).flex_1());
     // The one-time password a visitor can type: nothing when none is accepted.
     let otp = move || {
         let cfg = store.cfg.get();
@@ -471,9 +474,22 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
         ))
         .child(when(
             move || orbit.get(),
-            move || view().absolute().right(px(20.0)).bottom(px(20.0)).child(chosen_card(state, front(state))),
+            move || {
+                // The card, and above it the word that there are more: one
+                // corner for both, so that neither lies on the other.
+                view()
+                    .absolute()
+                    .right(px(20.0))
+                    .bottom(px(20.0))
+                    .items_end()
+                    .gap_2()
+                    .pointer_events(PointerEvents::BoxNone)
+                    .child(not_on_plate(state))
+                    // In a box of its own: the card keeps to the start of
+                    // whatever holds it, and the words above can be wider.
+                    .child(view().child(chosen_card(state, front(state))))
+            },
         ))
-        .child(when(move || orbit.get(), move || not_on_plate(state)))
 }
 
 /// Says how many computers the plate has no room for, and opens the list,
@@ -484,15 +500,13 @@ fn not_on_plate(state: State) -> impl IntoElement {
     when(
         move || rest.get() > 0,
         move || {
-            view().absolute().left(px(12.0)).bottom(px(20.0)).child(
-                ui::icon_text_button(
-                    Look::Soft,
-                    Icon::List,
-                    move || t!("home.morePlate", count = rest.get()),
-                    move || store.orbit.set(false),
-                )
-                .test_id("more-on-list"),
+            ui::icon_text_button(
+                Look::Soft,
+                Icon::List,
+                move || t!("home.morePlate", count = rest.get()),
+                move || store.orbit.set(false),
             )
+            .test_id("more-on-list")
         },
     )
 }
