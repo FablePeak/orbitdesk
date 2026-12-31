@@ -49,6 +49,8 @@ impl Toasts {
             .bottom(px(24.0))
             .items_center()
             .gap_2()
+            // Spans the window, so what lies beside a toast can still be pressed.
+            .pointer_events(PointerEvents::BoxNone)
             .child(each(
                 move || shown.get(),
                 |(id, _): &(u64, SharedString)| *id,

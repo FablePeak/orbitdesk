@@ -313,6 +313,8 @@ fn unlock(page: Page) -> View {
         if page.store.cfg.get_untracked().pin_ok(&pin.get_untracked()) {
             page.unlocked.set(true);
         } else {
+            // Empty for the next try.
+            pin.set(String::new());
             page.toasts.say(t!("settings.security.wrongPin"));
         }
     };
@@ -1138,13 +1140,15 @@ fn pin(page: Page) -> impl IntoElement {
                     ui::text_box(first)
                         .masked(true)
                         .label(|| t!("settings.security.pin"))
-                        .placeholder(|| t!("settings.security.pin")),
+                        .placeholder(|| t!("settings.security.pin"))
+                        .test_id("new-pin"),
                 )
                 .child(
                     ui::text_box(second)
                         .masked(true)
                         .label(|| t!("settings.security.confirmPin"))
                         .placeholder(|| t!("settings.security.confirmPin"))
+                        .test_id("new-pin-again")
                         .on_submit(move |_: &str| set()),
                 )
                 .child(

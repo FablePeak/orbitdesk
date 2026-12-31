@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use super::testing::{APP_CODE, MAIL_CODE, NOWHERE, core, go, sign_in_server, start};
-use crate::config::{Accept, CodecPref, Verify};
+use crate::config::{Accept, CodecPref, Config, Verify};
+use nsh_testing::Headless;
 
 #[test]
 fn an_email_and_its_codes_sign_in() {
@@ -146,4 +147,70 @@ fn settings_choices_come_from_popups() {
     app.press("text:H.264").unwrap();
     app.settle();
     assert!(matches!(engine.cfg().codec, CodecPref::H264));
+}
+
+#[test]
+fn every_switch_in_settings_turns_its_setting() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    let flip = |app: &mut Headless, label: &str, read: fn(&Config) -> bool| {
+        let before = read(&engine.cfg());
+        app.press(&format!("label:{label}")).unwrap();
+        app.settle();
+        assert_ne!(read(&engine.cfg()), before, "{label}");
+    };
+    flip(&mut app, "Open each session in a new window instead of a tab", |c| c.new_window);
+    flip(&mut app, "Show the other computer's displays in separate windows", |c| c.displays_in_windows);
+    flip(&mut app, "Ask for a note when a session I started ends", |c| c.ask_for_note);
+    go(&mut app, "Security");
+    app.press("text:Custom").unwrap();
+    app.settle();
+    flip(&mut app, "Clipboard", |c| c.own_perms.fields().iter().any(|f| f.0 == "clipboard" && f.2));
+    flip(&mut app, "Numbers only", |c| c.otp_digits);
+    flip(&mut app, "Only allow connections while the Orbitdesk window is open", |c| c.only_window_open);
+    flip(&mut app, "Close a session after the other side is inactive", |c| c.idle_minutes > 0);
+    go(&mut app, "Network");
+    flip(&mut app, "Enable direct IP access", |c| c.direct_access);
+    flip(&mut app, "Let other computers on this network find this one", |c| c.lan_discovery);
+    flip(&mut app, "Enable UDP hole punching", |c| c.punch_on());
+    go(&mut app, "Updates");
+    flip(&mut app, "Check for updates on startup", |c| c.check_updates);
+}
+
+#[test]
+fn a_password_a_pin_and_a_whitelist_are_set_and_taken_away() {
+    let engine = core(NOWHERE, |_| {});
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.type_text("permanent-password", "headless-only").unwrap();
+    app.type_text("permanent-password-again", "headless-only").unwrap();
+    app.press("set-permanent-password").unwrap();
+    app.settle();
+    assert!(engine.cfg().permanent.is_some());
+    app.type_text("whitelist", "10.0.0.5").unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    assert_eq!(engine.cfg().ip_whitelist, ["10.0.0.5"]);
+    app.press("text:Turn off").unwrap();
+    app.settle();
+    assert!(engine.cfg().ip_whitelist.is_empty());
+    app.type_text("new-pin", "2468").unwrap();
+    app.type_text("new-pin-again", "2468").unwrap();
+    app.press_key("Enter").unwrap();
+    app.settle();
+    assert!(engine.cfg().settings_pin.is_some());
+    // Coming back, the page asks for it before it shows anything.
+    go(&mut app, "Home");
+    go(&mut app, "Settings");
+    go(&mut app, "Security");
+    app.wait_for("pin-unlock").unwrap();
+    app.wait_for_gone("permanent-password", GONE).unwrap();
+    app.type_text("pin-unlock", "1111").unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for("text:Wrong PIN").unwrap();
+    app.type_text("pin-unlock", "2468").unwrap();
+    app.press_key("Enter").unwrap();
+    app.wait_for("permanent-password").unwrap();
 }
