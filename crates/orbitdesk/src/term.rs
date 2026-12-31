@@ -48,9 +48,62 @@ impl Closing {
     }
 }
 
+/// Past this much typed and not yet taken by the shell, more is refused.
+const KEYS_WAITING_MOST: usize = 1 << 20;
+
+/// Keys on their way to a shell, written on a thread of their own: a shell that
+/// isn't reading holds up whoever writes to it.
+struct Keys {
+    /// There until the drop takes it.
+    queue: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+    waiting: Arc<AtomicUsize>,
+    /// Hears once the writer is closed.
+    closed: std::sync::mpsc::Receiver<()>,
+}
+
+impl Keys {
+    fn new(mut writer: Box<dyn Write + Send>) -> Keys {
+        let (queue, typed) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (done, closed) = std::sync::mpsc::channel();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let taken = waiting.clone();
+        std::thread::spawn(move || {
+            for bytes in typed {
+                if writer.write_all(&bytes).and_then(|()| writer.flush()).is_err() {
+                    break;
+                }
+                taken.fetch_sub(bytes.len(), Ordering::SeqCst);
+            }
+            drop(writer);
+            let _ = done.send(());
+        });
+        Keys { queue: Some(queue), waiting, closed }
+    }
+
+    fn send(&self, bytes: &[u8]) -> Result<()> {
+        let Some(queue) = &self.queue else { return Ok(()) };
+        if self.waiting.load(Ordering::SeqCst) >= KEYS_WAITING_MOST {
+            bail!("the shell isn't reading what is typed");
+        }
+        self.waiting.fetch_add(bytes.len(), Ordering::SeqCst);
+        if queue.send(bytes.to_vec()).is_err() {
+            bail!("can't write to the terminal");
+        }
+        Ok(())
+    }
+}
+
+/// Waits for the writer to close, but not for a write that may never return.
+impl Drop for Keys {
+    fn drop(&mut self) {
+        self.queue = None;
+        let _ = self.closed.recv_timeout(Duration::from_secs(2));
+    }
+}
+
 /// This side's ends of a pseudo-terminal, closed in this order: the keys first.
 struct Ends {
-    writer: Box<dyn Write + Send>,
+    keys: Keys,
     master: Box<dyn MasterPty + Send>,
 }
 
@@ -133,15 +186,15 @@ impl Shell {
             }
             let _ = tx.blocking_send(Ev::Exit(code));
         });
-        Ok(Shell { ends: Some(Ends { writer, master: pty.master }), killer })
+        Ok(Shell { ends: Some(Ends { keys: Keys::new(writer), master: pty.master }), killer })
     }
 
-    /// Keys typed over there.
+    /// Keys typed over there; never waits for the shell to take them.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        let Some(ends) = &mut self.ends else { return Ok(()) };
-        ends.writer.write_all(bytes)?;
-        ends.writer.flush()?;
-        Ok(())
+        match &self.ends {
+            Some(ends) => ends.keys.send(bytes),
+            None => Ok(()),
+        }
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
@@ -224,6 +277,31 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    /// A shell's end that takes nothing until let go.
+    struct Unread(std::sync::mpsc::Receiver<()>);
+
+    impl Write for Unread {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv();
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_shell_that_is_not_reading_holds_up_nobody() {
+        let (let_go, stuck) = std::sync::mpsc::channel();
+        let keys = Keys::new(Box::new(Unread(stuck)));
+        let started = Instant::now();
+        keys.send(&vec![b'x'; KEYS_WAITING_MOST]).unwrap();
+        assert!(keys.send(b"more").is_err(), "no end to what waits");
+        assert!(started.elapsed() < Duration::from_secs(1), "waited for the shell");
+        drop(let_go);
+    }
+
     #[test]
     fn keys_become_terminal_bytes() {
         assert_eq!(key_bytes("c", true, false, false, false), Some(vec![3]));
@@ -258,7 +336,7 @@ mod tests {
         let (tx, _rx) = mpsc::channel(64);
         let mut shell = Shell::spawn(80, 24, tx).unwrap();
         let (release, held) = std::sync::mpsc::channel();
-        let keys = std::mem::replace(&mut shell.ends.as_mut().unwrap().writer, Box::new(Stuck(held)));
+        let keys = std::mem::replace(&mut shell.ends.as_mut().unwrap().keys, Keys::new(Box::new(Stuck(held))));
         let at = Instant::now();
         drop(shell);
         assert!(at.elapsed() < Duration::from_secs(5), "waited for it to close");

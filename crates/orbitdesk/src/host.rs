@@ -498,7 +498,9 @@ async fn serve(
     let mut clip_xfer = 0xC000_0000u32;
     let (mut tunnels, mut tunnel_rx) = crate::tunnel::Tunnels::new();
     // A Terminal session's shell, started when the controller says its size.
-    let (term_tx, mut term_rx) = mpsc::channel::<crate::term::Ev>(64);
+    // Each shell has a channel of its own, so that what one taken away still
+    // says goes nowhere.
+    let (_, mut term_rx) = mpsc::channel::<crate::term::Ev>(1);
     let mut shell: Option<crate::term::Shell> = None;
     // Show something about this session in the connection window.
     let flag = |f: &dyn Fn(&mut crate::core::Incoming)| {
@@ -561,6 +563,36 @@ async fn serve(
                 }
             } else if !need && audio_cap.is_some() {
                 audio_cap = None;
+            }
+        }};
+    }
+
+    // Stops what the person here has taken back. Done as they do it: a
+    // terminal or a tunnel has nothing coming from the other side to notice it
+    // by.
+    macro_rules! take_back {
+        () => {{
+            let perms = *live.lock().unwrap();
+            if !perms.privacy && privacy_on.take().is_some() {
+                // The person here turned privacy mode off.
+                flag(&|i| i.privacy = false);
+                tx.send(&Msg::PrivacyState { on: false, error: Some("the person at that computer turned privacy mode off".into()) }).await?;
+            }
+            if (!perms.block_input || !perms.input) && blocked.take().is_some() {
+                // The person here took the permission away.
+                flag(&|i| i.blocked = false);
+                tx.send(&Msg::ActionDone { action: RemoteAction::BlockInputOff, error: Some("the person at that computer unblocked their mouse and keyboard".into()) }).await?;
+            }
+            if !perms.terminal && shell.take().is_some() {
+                // The person here turned the terminal off.
+                term_rx = mpsc::channel(1).1;
+                tx.send(&Msg::TermExit { code: None, error: Some("the person at that computer turned the terminal off".into()) }).await?;
+            }
+            if !perms.tunnel && !tunnels.is_empty() {
+                // The person here turned tunnels off.
+                for id in tunnels.close_all() {
+                    tx.send(&Msg::TunnelClose { id }).await?;
+                }
             }
         }};
     }
@@ -666,7 +698,10 @@ async fn serve(
                             flag(&|i| i.call = crate::core::Call::None);
                         }
                     }
-                    tx.send(&m).await?
+                    tx.send(&m).await?;
+                    if let Msg::Perms(_) = m {
+                        take_back!();
+                    }
                 }
                 Some(p) = voice_rx.recv() => if voice.is_some() { tx.send(&Msg::Voice(p)).await? },
                 Some(ev) = term_rx.recv() => match ev {
@@ -771,26 +806,6 @@ async fn serve(
                 m = rx.recv() => {
                     let Some(m) = m? else { break };
                     let perms = *live.lock().unwrap();
-                    if !perms.privacy && privacy_on.take().is_some() {
-                        // The person here turned privacy mode off.
-                        flag(&|i| i.privacy = false);
-                        tx.send(&Msg::PrivacyState { on: false, error: Some("the person at that computer turned privacy mode off".into()) }).await?;
-                    }
-                    if (!perms.block_input || !perms.input) && blocked.take().is_some() {
-                        // The person here took the permission away.
-                        flag(&|i| i.blocked = false);
-                        tx.send(&Msg::ActionDone { action: RemoteAction::BlockInputOff, error: Some("the person at that computer unblocked their mouse and keyboard".into()) }).await?;
-                    }
-                    if !perms.terminal && shell.take().is_some() {
-                        // The person here turned the terminal off.
-                        tx.send(&Msg::TermExit { code: None, error: Some("the person at that computer turned the terminal off".into()) }).await?;
-                    }
-                    if !perms.tunnel && !tunnels.is_empty() {
-                        // The person here turned tunnels off.
-                        for id in tunnels.close_all() {
-                            tx.send(&Msg::TunnelClose { id }).await?;
-                        }
-                    }
                     if !matches!(m, Msg::FrameAck { .. } | Msg::Ping(_) | Msg::Pong(_)) {
                         last_active = tokio::time::Instant::now();
                     }
@@ -1095,7 +1110,8 @@ async fn serve(
                         Msg::TermSize { cols, rows } if kind == SessionKind::Terminal && perms.terminal => match &shell {
                             Some(sh) => sh.resize(cols, rows),
                             None => {
-                                let t = term_tx.clone();
+                                let (t, said) = mpsc::channel(64);
+                                term_rx = said;
                                 match tokio::task::spawn_blocking(move || crate::term::Shell::spawn(cols, rows, t)).await? {
                                     Ok(sh) => {
                                         info!("{who} opened a terminal");

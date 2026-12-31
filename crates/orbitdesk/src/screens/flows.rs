@@ -988,6 +988,36 @@ fn a_terminal_nobody_answers_leaves_the_host_serving() {
     assert_eq!(code, Some(0));
 }
 
+/// Turned off, the terminal ends once, with the reason: what the shell that
+/// was killed has to say afterwards isn't passed on.
+#[test]
+fn a_terminal_turned_off_ends_once() {
+    let host = host_apart();
+    let (address, _done) = serving(&host);
+    let caller = call_for_terminal(&host, &address);
+    heard_from(&caller, |e| matches!(e, Event::Term(_)).then_some(()));
+    let (session, mut perms) = {
+        let state = host.state.lock().unwrap();
+        let there = &state.incoming[0];
+        let perms = *there.perms.lock().unwrap();
+        (there.session.clone(), perms)
+    };
+    perms.terminal = false;
+    host.set_perms(&session, perms);
+    let why = heard_from(&caller, |e| match e {
+        Event::TermExit { error, .. } => Some(error),
+        _ => None,
+    });
+    assert!(why.is_some_and(|why| why.contains("turned the terminal off")));
+    // The killed shell takes a moment to say it ended.
+    let end = Instant::now() + Duration::from_secs(2);
+    while let Ok(event) = caller.events.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        if let Event::TermExit { code, error } = event {
+            panic!("the terminal ended twice: {code:?} {error:?}");
+        }
+    }
+}
+
 /// `orbitdesk connect` to `host`, with its password.
 fn command_line(host: &CoreRef, args: &[&str]) -> anyhow::Result<()> {
     let mut args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -1015,6 +1045,16 @@ fn a_failed_transfer_fails_the_command_line() {
     let ran = command_line(&host, &[&address, "--terminal", "exit", "--get", "nothing", "--into", &into]);
     let why = ran.expect_err("the transfer failed and the command didn't").to_string();
     assert!(why.contains("transfer"), "{why}");
+}
+
+/// So is a folder that isn't listed, here for a session refused files.
+#[test]
+fn a_folder_not_listed_fails_the_command_line() {
+    let host = host_apart();
+    let (address, _done) = serving(&host);
+    let ran = command_line(&host, &[&address, "--terminal", "exit", "--ls", "."]);
+    let why = ran.expect_err("nothing was listed and the command didn't fail").to_string();
+    assert!(why.contains("listed"), "{why}");
 }
 
 /// The app's own terminal, from the Home page to the shell's prompt and back.

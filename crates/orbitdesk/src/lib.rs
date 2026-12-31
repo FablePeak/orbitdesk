@@ -731,8 +731,8 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
     let mut pending = 0usize;
     let mut canvas: Option<image::RgbaImage> = None;
     let mut frames = 0;
-    // A transfer that didn't all happen is an error to whoever scripted it.
-    let mut transfer_failed = false;
+    // What didn't happen is an error to whoever scripted it.
+    let mut failed: Option<&str> = None;
     let mut finish_at: Option<tokio::time::Instant> = None;
     // The other computer types a text letter by letter, and stops when the
     // session ends: it isn't ended before that.
@@ -751,8 +751,8 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
             }
             h.to_host.send(Msg::Bye("done".into()))?;
             tokio::time::sleep(Duration::from_millis(300)).await;
-            if transfer_failed {
-                bail!("a file transfer failed");
+            if let Some(what) = failed {
+                bail!("{what}");
             }
             return Ok(());
         }
@@ -898,6 +898,9 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
             controller::Event::TermExit { code, error } => {
                 pending = pending.saturating_sub(1);
                 finish_at = Some(tokio::time::Instant::now());
+                if error.is_some() {
+                    failed = Some("the terminal failed");
+                }
                 match error {
                     Some(e) => println!("\nterminal: {e}"),
                     None => println!("\nthe shell ended ({})", code.map_or("no exit code".into(), |c| format!("exit code {c}"))),
@@ -914,12 +917,18 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
                             println!("  {}{}  {}", e.name, if e.is_dir { "/" } else { "" }, e.size);
                         }
                     }
+                    Msg::FsError { msg, .. } => {
+                        failed = Some("the folder couldn't be listed");
+                        println!("can't list: {msg}");
+                    }
                     other => println!("{other:?}"),
                 }
             }
             controller::Event::Transfer { xfer, file, bytes, done, error } => {
                 // One file can fail while the rest go through.
-                transfer_failed |= error.is_some();
+                if error.is_some() {
+                    failed = Some("a file transfer failed");
+                }
                 if done {
                     pending = pending.saturating_sub(1);
                     match error {
