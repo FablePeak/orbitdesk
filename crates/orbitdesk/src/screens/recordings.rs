@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nsh_base::theme;
+use nsh_base::{SliderValue, theme};
 use nsh_core::prelude::*;
 use nsh_gpu::GpuViewExt;
 
@@ -456,7 +456,11 @@ fn player(page: Page) -> View {
     let play_words = move || if playing.get() { t!("recordings.pause") } else { t!("recordings.play") }.to_string();
     let picture = move || if playing.get() { Icon::Pause } else { Icon::Play };
     let play = ui::swap_button(Look::Soft, picture, play_words, move || page.toggle()).test_id("play");
-    let times = move || shown.with(|s| format!("{} / {}", recording::clock(s.position), recording::clock(s.total)));
+    // Where the slider is held. The picture is decoded once it is let go:
+    // doing it at every step would freeze the window.
+    let aim = signal(None::<u32>);
+    let at = move || aim.get().unwrap_or_else(|| shown.with(|s| s.position));
+    let times = move || format!("{} / {}", recording::clock(at()), shown.with(|s| recording::clock(s.total)));
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -490,11 +494,15 @@ fn player(page: Page) -> View {
                 .child(
                     ui::slider(
                         || t!("recordings.position").into(),
-                        move || shown.with(|s| s.position as f64),
+                        move || f64::from(at()),
                         move || shown.with(|s| s.total.max(1) as f64),
                         1000.0,
-                        move |ms| page.act(|d| d.seek(ms as u32, Instant::now())),
+                        move |ms| aim.set(Some(ms as u32)),
                     )
+                    .on_change_end(move |v: &SliderValue| {
+                        page.act(|d| d.seek(v.start() as u32, Instant::now()));
+                        aim.set(None);
+                    })
                     .flex_1()
                     .test_id("seek"),
                 ),
