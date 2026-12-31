@@ -3,7 +3,23 @@
 use nsh_base::{Input, input, theme};
 use nsh_core::prelude::*;
 
-use super::{Eased, motion, radius};
+use super::{Eased, Icon, Look, icon_button, motion, radius};
+
+/// A box for a password, with a button beside it that shows what is in it.
+pub fn password_box(field: Input) -> View {
+    let seen = signal(false);
+    let eye = dynamic(move || {
+        let (which, words) =
+            if seen.get() { (Icon::EyeOff, "session.hidePassword") } else { (Icon::Eye, "session.showPassword") };
+        icon_button(Look::Quiet, which, move || t!(words), move || seen.update(|s| *s = !*s))
+    });
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(field.masked(move || !seen.get()).flex_1().min_w(px(0.0)))
+        .child(eye)
+}
 
 /// The box to type in, bound to `value`.
 pub fn text_box(value: Signal<String>) -> Input {

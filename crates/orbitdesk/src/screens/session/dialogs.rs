@@ -311,24 +311,11 @@ fn ask_form(store: Store, session: Session, kind: u8) -> View {
         .placeholder(t!(words))
         .test_id("secret")
         .on_submit(move |_: &str| submit());
-    // A password can be looked at before it is sent.
-    let seen = signal(false);
-    if kind != 2 {
-        field = field.masked(move || !seen.get());
-    }
     if kind != 3 {
         field = field.auto_focus(true);
     }
-    form = if kind == 2 {
-        form.child(field)
-    } else {
-        let eye = dynamic(move || {
-            let (which, words) =
-                if seen.get() { (Icon::EyeOff, "session.hidePassword") } else { (Icon::Eye, "session.showPassword") };
-            ui::icon_button(Look::Quiet, which, move || t!(words), move || seen.update(|s| *s = !*s))
-        });
-        form.child(view().flex_row().items_center().gap_2().child(field.flex_1().min_w(px(0.0))).child(eye))
-    };
+    // A password can be looked at before it is sent; a code is in sight anyway.
+    form = if kind == 2 { form.child(field) } else { form.child(ui::password_box(field)) };
     form = form.child(when(
         move || !error().is_empty(),
         move || text(error).text_size(px(13.0)).text_color(move || theme().destructive),

@@ -21,7 +21,7 @@ mod toast;
 pub use button::{Look, button, icon_button, icon_text_button, lit_button, stage_toggle, swap_button};
 pub use chip::{chip, chosen_color, color_option, tag_color};
 pub use dialog::dialog;
-pub use field::text_box;
+pub use field::{password_box, text_box};
 pub use icon::{Icon, icon};
 pub use motion::Eased;
 pub use popup::{Entry, context, menu, pick};

@@ -663,14 +663,13 @@ fn password_face(flow: Flow) -> View {
                         .auto_focus(true)
                         .on_submit(move |_: &str| flow.by_password()),
                 )
-                .child(
+                .child(ui::password_box(
                     ui::text_box(flow.password)
                         .placeholder(t!("settings.security.password"))
                         .label(t!("settings.security.password"))
-                        .masked(true)
                         .test_id("password")
                         .on_submit(move |_: &str| flow.by_password()),
-                )
+                ))
                 .child(when(
                     move || flow.need_code.get().is_some(),
                     move || {
