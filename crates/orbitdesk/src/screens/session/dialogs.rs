@@ -258,7 +258,9 @@ pub fn connect_card(store: Store, session: Session) -> View {
                 .max_w(relative(1.0))
                 .gap_3()
                 .test_id("connect-card")
-                .child(dynamic(move || match asked.get() {
+                // Keyed by what is asked: a box for something else is a new
+                // one and takes the cursor, not the last one in its place.
+                .child(each(move || vec![asked.get()], |kind| *kind, move |kind, _| match kind.get_untracked() {
                     Some(kind) => ask_form(store, session, kind),
                     None => status(store, session),
                 }))

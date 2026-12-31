@@ -1039,18 +1039,24 @@ mod tests {
         let mut app = desktop(Root::of::<Asked>());
         app.settle();
         // With a click there also awaited, the password box stays until the
-        // code is asked for; without, the card says it is checking.
-        for waiting in [true, false] {
+        // code is asked for; without, the card says it is checking. The
+        // password goes by Enter or by the button.
+        for (waiting, by_button) in [(true, false), (false, false), (true, true), (false, true)] {
             engine_says(Event::NeedPassword { waiting, error: None });
             app.wait_for("label:en-US.settings.security.password").unwrap();
             app.type_text("secret", "pw").unwrap();
-            app.press_key("Enter").unwrap();
+            if by_button {
+                app.press("text:en-US.common.ok").unwrap();
+            } else {
+                app.press_key("Enter").unwrap();
+            }
             app.settle();
             engine_says(Event::NeedCode { error: None });
             app.wait_for("label:en-US.signin.verificationCode").unwrap();
             app.settle();
             app.press_char("7").unwrap();
-            assert_eq!(app.screen().input_text("secret").unwrap(), Some("7"), "waiting: {waiting}");
+            let typed = app.screen().input_text("secret").unwrap();
+            assert_eq!(typed, Some("7"), "waiting: {waiting}, by button: {by_button}");
         }
     }
 
