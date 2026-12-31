@@ -292,3 +292,22 @@ fn saved_passwords_are_taken_away_again() {
     app.settle();
     assert!(engine.cfg().settings_pin.is_none());
 }
+
+#[test]
+fn what_an_organization_sets_is_shown_and_locked() {
+    let engine = core(NOWHERE, |c| {
+        c.managed.allow_incoming = Some(false);
+        c.managed.lock_settings = Some(true);
+    });
+    let mut app = start(engine.clone());
+    app.wait_for("text:Incoming sessions are turned off by your organization").unwrap();
+    go(&mut app, "Settings");
+    app.wait_for("text:Your organization's server sets these, and has locked this computer's settings.").unwrap();
+    app.wait_for("text:Turned off").unwrap();
+    // A locked switch stays as it is.
+    go(&mut app, "Network");
+    let punch = engine.cfg().punch_on();
+    let _ = app.press("label:Enable UDP hole punching");
+    app.settle();
+    assert_eq!(engine.cfg().punch_on(), punch);
+}
