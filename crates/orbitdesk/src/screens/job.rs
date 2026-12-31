@@ -17,6 +17,11 @@ impl Jobs {
         Jobs(Owner::current())
     }
 
+    /// For work that outlives the screen that starts it.
+    pub fn of(owner: Owner) -> Self {
+        Jobs(owner)
+    }
+
     /// Runs `future` on the UI thread.
     pub fn later(&self, future: impl Future<Output = ()> + 'static) {
         self.0.run(move || {

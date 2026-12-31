@@ -4,5 +4,8 @@
   "version": "0.1.2",
   "build": 1,
   "rust": ".",
-  "root": "App"
+  "root": "App",
+  "updater": {
+    "github": "FablePeak/orbitdesk"
+  }
 }

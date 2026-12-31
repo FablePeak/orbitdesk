@@ -259,6 +259,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For `cargo xtask latest-json`; first, since it empties the folder.
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
           # Only the app files; other jobs (like the server image's build
@@ -266,6 +269,13 @@ jobs:
           pattern: "{linux,windows,macos-*}"
           path: dist
           merge-multiple: true
+      # What the app's updater reads. The key is needed only once nsh.json
+      # names a public key.
+      - name: latest.json
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ORBITDESK_UPDATE_KEY: ${{ secrets.ORBITDESK_UPDATE_KEY }}
+        run: cargo xtask latest-json "$VERSION" dist
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish

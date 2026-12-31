@@ -524,7 +524,6 @@ fn recordings(page: Page) -> impl IntoElement {
 fn updates(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
     let allowed = move || crate::update::allowed(&cfg.get());
-    let found = signal(None::<super::updates::Found>);
     group(|| t!("update.title").into())
         .child(hint(|| t!("update.thisVersion", version = crate::update::current())))
         .child(when(allowed, move || {
@@ -553,10 +552,9 @@ fn updates(page: Page) -> impl IntoElement {
                     },
                 ))
                 .child(actions().child(ui::button(Look::Soft, || t!("update.check"), move || {
-                    super::updates::check(page.store, page.jobs, page.toasts, found)
+                    super::updates::check(page.store, true)
                 })))
         }))
-        .child(super::updates::offer(found, page.toasts))
         .child(when(move || !allowed(), || hint(|| t!("update.byOrg"))))
 }
 

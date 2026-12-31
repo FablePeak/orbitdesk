@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use orbitdesk_proto::book::{Book, BookOp};
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Handle, browse::Browse, incoming::Person, session::Sessions};
+use super::{Handle, browse::Browse, incoming::Person, job::Jobs, session::Sessions};
 use crate::{
     books::Which,
     config::Config,
@@ -82,6 +82,9 @@ pub struct Store {
     pub toasts: Toasts,
     /// Let in just now, until the session is listed.
     pub accepting: Signal<Option<Person>>,
+    /// A newer release, once a check finds one, and whether it is installing.
+    pub update: Signal<Option<crate::update::Release>>,
+    pub updating: Signal<bool>,
     /// The root's, for timers that outlive the screen that starts them.
     owner: Owner,
 }
@@ -108,6 +111,8 @@ impl Store {
             exporting: signal(None),
             toasts,
             accepting: signal(None),
+            update: signal(None),
+            updating: signal(false),
             owner: Owner::current(),
         };
         store.refresh();
@@ -157,6 +162,11 @@ impl Store {
             self.accepting.set(None);
         }
         self.changes.update(|n| *n += 1);
+    }
+
+    /// Work whose answer comes back whichever screen is shown by then.
+    pub(super) fn jobs(&self) -> Jobs {
+        Jobs::of(self.owner)
     }
 
     /// `person` is being let in: their card stays until the session is

@@ -129,5 +129,19 @@ pub fn shell(places: impl Fn(Place) -> AnyElement + 'static) -> impl IntoElement
         .style_when(narrow, |s| s.flex_col_reverse())
         .style_when(move || !narrow(), |s| s.flex_row())
         .child(rail())
-        .child(view().flex_1().relative().overflow_hidden().child(dynamic(move || places(store.place.get()))))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .min_h(px(0.0))
+                .child(super::updates::banner(store))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .relative()
+                        .overflow_hidden()
+                        .child(dynamic(move || places(store.place.get()))),
+                ),
+        )
 }

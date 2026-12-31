@@ -1,64 +1,90 @@
-//! Checking for a newer release, as RustDesk does: the app asks GitHub for the
-//! latest release on start. An installed Windows app can update itself (the
-//! installer runs silently, then opens the app again); elsewhere the app
-//! offers the download page.
+//! Checking for a newer release, with nsh's updater: each release carries a
+//! `latest.json` (written by `cargo xtask latest-json`) naming the file for
+//! every system with its SHA-256 and size. An installed Windows app can update
+//! itself: it runs that release's installer silently, which opens the app
+//! again. Elsewhere the app offers the release's page.
 //!
-//! Downloads are checked against the release's `SHA256SUMS.txt` before they
-//! run. Requests go through the proxy set in Settings, like the server
-//! connection.
+//! nsh can also swap an app's files itself, but on Windows that would take the
+//! uninstaller and a custom client's settings with it and leave the service on
+//! the old program, so the installer does the installing.
+//!
+//! Requests go through the proxy set in Settings, like the server connection.
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Where releases are published.
+/// Where releases are published; `nsh.json`'s `"updater"` says the same.
 pub const REPO: &str = "FablePeak/orbitdesk";
 
-/// A published release.
+/// The app's `nsh.json`: its id and where its updates are.
+const NSH_JSON: &str = include_str!("../nsh.json");
+
+/// A newer release, or this one when there is nothing newer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
-    /// e.g. `0.2.0` (the tag without its `v`).
+    /// e.g. `0.2.0`.
     pub version: String,
     /// The release's page, for people to download by hand.
     pub page: String,
-    /// File names and their download addresses.
-    pub assets: Vec<(String, String)>,
+    /// The file for this system, when this repository publishes one.
+    pub file: Option<Asset>,
+}
+
+/// A file of a release, and what it must hash to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asset {
+    pub url: String,
+    pub sha256: String,
+    pub size: Option<u64>,
+}
+
+/// nsh's updater settings for a copy of the app at `version`.
+fn settings(version: &str) -> Result<nsh_updater::Config> {
+    let app: serde_json::Value = serde_json::from_str(NSH_JSON)?;
+    let mut updater = app["updater"].clone();
+    updater["id"] = app["id"].clone();
+    updater["version"] = version.into();
+    Ok(nsh_updater::Config::parse(&serde_json::to_vec(&updater)?)?)
 }
 
 /// The latest release that isn't a draft or a prerelease.
 pub async fn latest() -> Result<Release> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    match get(&url, 1 << 20).await {
-        Ok(body) => parse_release(&body),
-        Err(e) if e.to_string().ends_with("HTTP 404") => bail!("no release has been published yet"),
-        Err(e) => Err(e),
-    }
+    let config = settings(current())?;
+    let manifest = match get(&config.manifest_url(), 1 << 20).await {
+        // No release carries one yet, so there is nothing newer.
+        Err(e) if e.to_string().ends_with("HTTP 404") => return Ok(nothing_newer(&config)),
+        r => r?,
+    };
+    // With a public key in nsh.json, an unsigned manifest is refused.
+    let signature = match config.signature_url() {
+        Some(url) => Some(get(&url, 1 << 12).await?),
+        None => None,
+    };
+    read(&config, &manifest, signature.as_deref(), &nsh_updater::platform())
+}
+
+fn nothing_newer(config: &nsh_updater::Config) -> Release {
+    Release { version: config.version.clone(), page: format!("https://github.com/{REPO}/releases"), file: None }
+}
+
+/// What `manifest` offers a copy on `platform`.
+fn read(config: &nsh_updater::Config, manifest: &[u8], signature: Option<&[u8]>, platform: &str) -> Result<Release> {
+    let releases = format!("https://github.com/{REPO}/releases");
+    let Some(found) = config.check(manifest, signature, platform)? else {
+        return Ok(nothing_newer(config));
+    };
+    // Only files this repository publishes are ever run.
+    let ours = format!("{releases}/download/");
+    let file = found.sha256.filter(|_| found.url.starts_with(&ours)).map(|sha256| Asset { url: found.url.clone(), sha256, size: found.size });
+    Ok(Release { page: format!("{releases}/tag/v{}", found.version), version: found.version, file })
 }
 
 /// Whether this app takes updates from the public releases: not a custom
 /// client, whose settings and branding come from its own server.
 pub fn allowed(cfg: &crate::config::Config) -> bool {
     option_env!("ORBITDESK_BUILTIN_CONFIG").is_none() && cfg.provision_key.is_none() && cfg.provision == Default::default()
-}
-
-fn parse_release(body: &[u8]) -> Result<Release> {
-    let v: serde_json::Value = serde_json::from_slice(body).context("unexpected answer from GitHub")?;
-    let tag = v["tag_name"].as_str().context("the release has no tag")?;
-    let page = v["html_url"].as_str().unwrap_or_default();
-    if !page.starts_with(&format!("https://github.com/{REPO}/releases/")) {
-        bail!("unexpected release page");
-    }
-    let assets = v["assets"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| Some((x["name"].as_str()?.to_string(), x["browser_download_url"].as_str()?.to_string())))
-                .filter(|(_, url)| url.starts_with(&format!("https://github.com/{REPO}/releases/download/")))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(Release { version: tag.trim_start_matches('v').to_string(), page: page.to_string(), assets })
 }
 
 /// Whether `latest` is a higher version than `current` (`x.y.z`, numbers
@@ -79,14 +105,13 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// The installer of `release` for this computer, when the app can install it
-/// by itself: only an installed Windows app.
-pub fn installer(release: &Release) -> Option<&(String, String)> {
+/// The installer of `release`, when the app can install it by itself: only an
+/// installed Windows app.
+pub fn installer(release: &Release) -> Option<&Asset> {
     if !cfg!(windows) || !installed() {
         return None;
     }
-    let name = format!("orbitdesk-{}-windows-x86_64-setup.exe", release.version);
-    release.assets.iter().find(|(n, _)| *n == name)
+    release.file.as_ref().filter(|f| f.url.ends_with("-windows-x86_64-setup.exe"))
 }
 
 /// Whether this copy was put here by the Windows installer (its uninstaller
@@ -105,31 +130,24 @@ fn installed_for_everyone() -> bool {
         .any(|pf| exe.starts_with(std::path::Path::new(&pf)))
 }
 
-/// Download the installer, check it against the release's checksums, and run
-/// it silently. The installer opens the app again when it's done, so the
-/// caller quits right after.
+/// Whether `data` is the file the manifest named.
+fn verify(file: &Asset, data: &[u8]) -> Result<()> {
+    let mut check = nsh_updater::Download::new(&file.sha256, file.size);
+    check.update(data)?;
+    check.finish()?;
+    Ok(())
+}
+
+/// Download the installer, check it against the manifest, and run it
+/// silently. The installer opens the app again when it's done, so the caller
+/// quits right after.
 pub async fn install(release: &Release) -> Result<()> {
-    let (name, url) = installer(release).context("this copy can't update itself; download the new version instead")?;
-    let sums_url = release.assets.iter().find(|(n, _)| n == "SHA256SUMS.txt").map(|(_, u)| u.clone()).context("the release has no checksums")?;
-    let sums = String::from_utf8(get(&sums_url, 1 << 16).await?).context("bad checksums file")?;
-    let want = sums
-        .lines()
-        .find_map(|l| {
-            let (h, n) = l.split_once(char::is_whitespace)?;
-            (n.trim().trim_start_matches('*') == name).then(|| h.to_ascii_lowercase())
-        })
-        .context("the checksums don't list the installer")?;
-    let data = get(url, 512 << 20).await?;
-    let have = {
-        use sha2::Digest;
-        hex::encode(sha2::Sha256::digest(&data))
-    };
-    if have != want {
-        bail!("the download doesn't match the release's checksum");
-    }
+    let file = installer(release).context("this copy can't update itself; download the new version instead")?;
+    let data = get(&file.url, 512 << 20).await?;
+    verify(file, &data)?;
     let dir = std::env::temp_dir().join(format!("orbitdesk-update-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(name);
+    let path = dir.join(format!("orbitdesk-{}-setup.exe", release.version));
     std::fs::write(&path, &data)?;
     let mut args = vec!["/S".to_string()];
     if installed_for_everyone() {
@@ -323,21 +341,39 @@ mod tests {
         assert!(!newer("0.0.9", "0.1.0"));
     }
 
+    fn manifest(version: &str, id: &str) -> Vec<u8> {
+        let sha256 = nsh_updater::sha256(b"abc");
+        let ours = format!("https://github.com/{REPO}/releases/download/v{version}");
+        serde_json::json!({"id": id, "version": version, "platforms": {
+            "windows-x86_64": {"url": format!("{ours}/orbitdesk-{version}-windows-x86_64-setup.exe"), "sha256": sha256, "size": 3},
+            "linux-x86_64": {"url": "https://example.com/orbitdesk.tar.gz", "sha256": sha256, "size": 3},
+        }})
+        .to_string()
+        .into_bytes()
+    }
+
     #[test]
     fn releases() {
-        let body = serde_json::json!({
-            "tag_name": "v0.2.0",
-            "html_url": "https://github.com/FablePeak/orbitdesk/releases/tag/v0.2.0",
-            "assets": [
-                {"name": "orbitdesk-0.2.0-windows-x86_64-setup.exe", "browser_download_url": "https://github.com/FablePeak/orbitdesk/releases/download/v0.2.0/orbitdesk-0.2.0-windows-x86_64-setup.exe"},
-                {"name": "evil.exe", "browser_download_url": "https://example.com/evil.exe"}
-            ]
-        });
-        let r = parse_release(body.to_string().as_bytes()).unwrap();
-        assert_eq!(r.version, "0.2.0");
-        assert_eq!(r.assets.len(), 1, "files hosted elsewhere are ignored");
-        let bad = serde_json::json!({"tag_name": "v9", "html_url": "https://example.com/x", "assets": []});
-        assert!(parse_release(bad.to_string().as_bytes()).is_err());
+        let config = settings("0.1.0").unwrap();
+        assert_eq!(config.manifest_url(), format!("https://github.com/{REPO}/releases/latest/download/latest.json"));
+        let id = "io.github.fablepeak.orbitdesk";
+
+        let new = read(&config, &manifest("9.0.0", id), None, "windows-x86_64").unwrap();
+        assert_eq!(new.version, "9.0.0");
+        assert_eq!(new.page, format!("https://github.com/{REPO}/releases/tag/v9.0.0"));
+        let file = new.file.unwrap();
+        assert!(verify(&file, b"abc").is_ok());
+        assert!(verify(&file, b"abd").is_err(), "another file");
+        assert!(verify(&file, b"abcd").is_err(), "another size");
+
+        let elsewhere = read(&config, &manifest("9.0.0", id), None, "linux-x86_64").unwrap();
+        assert!(elsewhere.file.is_none(), "files hosted elsewhere are never run");
+
+        let old = read(&config, &manifest("0.0.9", id), None, "windows-x86_64").unwrap();
+        assert!(!newer(&old.version, "0.1.0") && old.file.is_none());
+
+        assert!(read(&config, &manifest("9.0.0", "com.example.other"), None, "windows-x86_64").is_err());
+        assert!(read(&config, b"not a manifest", None, "windows-x86_64").is_err());
     }
 
     #[test]

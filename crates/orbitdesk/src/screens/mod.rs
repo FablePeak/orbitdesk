@@ -122,6 +122,10 @@ pub fn App(props: AppProps) -> impl IntoElement {
     provide_context(store);
     provide_context(toasts);
     store.watch();
+    // Only the running app asks GitHub: a test has no window of its own.
+    if store.core().ui.load(std::sync::atomic::Ordering::Relaxed) {
+        updates::check(store, false);
+    }
     app_window()
         .id("main")
         .title("Orbitdesk")

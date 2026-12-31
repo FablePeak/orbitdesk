@@ -92,6 +92,10 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Gaps
 
+The update banner was looked at with a made-up newer version. No release
+carries `latest.json` yet, so checking, downloading and installing are covered
+by unit tests only, and that box stays open.
+
 Checked in the running app on Windows: the ticked boxes, the 3D scene, and
 that Settings lays out in light and dark, English and Vietnamese. The rest of
 Settings is written but not tried yet, so it stays unticked.
@@ -139,8 +143,12 @@ end, seeking with the mouse and the keyboard, and the export. The progress of
 an export was not seen, the recording being too short; opening the folder was
 not tried.
 
-- Updates open the release page to download, until nsh's updater replaces
-  `update.rs`.
+- Only a copy installed on Windows updates itself, with the silent setup
+  program; the others open the release page. nsh's own file swap would remove
+  the uninstaller and the files beside the program.
+- Releases are not signed yet (`nsh.json` has no `updater.publicKey`), so a
+  download is checked against the size and SHA-256 in `latest.json`, fetched
+  over HTTPS.
 - A session can't move to a window of its own yet: with "separate windows"
   for displays, each display opens in a tab.
 - A terminal can't paste, as before.

@@ -17,6 +17,9 @@
 //! - `cargo xtask msi VERSION EXE OUT`: the Windows Installer package for
 //!   deploying to many computers, built by WiX (`wix` on the PATH). It
 //!   installs for everyone and adds the service unless `SERVICE=0`.
+//! - `cargo xtask latest-json VERSION DIST`: `latest.json`, what the app's
+//!   updater reads, from the release files in `DIST`. Signed with
+//!   `ORBITDESK_UPDATE_KEY` once nsh.json names a public key.
 //!
 //! Set `CARGO_LOCKED=--locked` to build with the exact Cargo.lock.
 
@@ -38,7 +41,8 @@ fn main() {
         ["appimage", version, bin, out] => appimage(version, Path::new(bin), Path::new(out)),
         ["windows-installer", version, exe, out] => windows_installer(version, Path::new(exe), Path::new(out)),
         ["msi", version, exe, out] => msi(version, Path::new(exe), Path::new(out)),
-        _ => Err("usage: cargo xtask web [OUT] | deb|rpm|appimage VERSION BIN OUT | windows-installer|msi VERSION EXE OUT".into()),
+        ["latest-json", version, dist] => latest_json(version, Path::new(dist)),
+        _ => Err("usage: cargo xtask web [OUT] | deb|rpm|appimage VERSION BIN OUT | windows-installer|msi VERSION EXE OUT | latest-json VERSION DIST".into()),
     };
     if let Err(e) = done {
         eprintln!("xtask: {e}");
@@ -425,8 +429,75 @@ fn windows_installer(version: &str, exe: &Path, out: &Path) -> Result {
     Ok(())
 }
 
+/// The systems the app's updater knows, and the release file of each.
+const RELEASE_FILES: [(&str, &str); 4] = [
+    ("windows-x86_64", "windows-x86_64-setup.exe"),
+    ("macos-aarch64", "macos-aarch64.zip"),
+    ("macos-x86_64", "macos-x86_64.zip"),
+    ("linux-x86_64", "linux-x86_64.tar.gz"),
+];
+
+/// The app's `nsh.json`.
+fn nsh_json() -> Result<serde_json::Value> {
+    let path = root().join("crates/orbitdesk/nsh.json");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Writes `latest.json` beside the release files in `dist`: the address in the
+/// release, SHA-256 and size of each system's file.
+fn latest_json(version: &str, dist: &Path) -> Result {
+    let app = nsh_json()?;
+    let id = app["id"].as_str().ok_or("nsh.json has no id")?;
+    let repo = app["updater"]["github"].as_str().ok_or("nsh.json has no updater.github")?;
+    let mut platforms = serde_json::Map::new();
+    for (platform, end) in RELEASE_FILES {
+        let name = format!("orbitdesk-{version}-{end}");
+        let data = fs::read(dist.join(&name)).map_err(|e| format!("{}: {e}", dist.join(&name).display()))?;
+        let url = format!("https://github.com/{repo}/releases/download/v{version}/{name}");
+        platforms.insert(platform.into(), serde_json::json!({"url": url, "sha256": nsh_updater::sha256(&data), "size": data.len()}));
+    }
+    let manifest = serde_json::to_vec_pretty(&serde_json::json!({"id": id, "version": version, "platforms": platforms})).map_err(|e| e.to_string())?;
+    let write = |name: &str, bytes: &[u8]| fs::write(dist.join(name), bytes).map_err(|e| format!("{name}: {e}"));
+    write("latest.json", &manifest)?;
+    // An app that knows a public key refuses a manifest without its signature.
+    if let Some(public) = app["updater"]["publicKey"].as_str() {
+        let secret = env::var("ORBITDESK_UPDATE_KEY").ok().filter(|k| !k.trim().is_empty());
+        let secret = secret.ok_or("nsh.json names a publicKey: set ORBITDESK_UPDATE_KEY to its secret key")?;
+        let signature = nsh_updater::sign(secret.trim(), &manifest).map_err(|e| e.to_string())?;
+        nsh_updater::verify(public, &manifest, signature.as_bytes()).map_err(|e| format!("ORBITDESK_UPDATE_KEY doesn't match the publicKey: {e}"))?;
+        write("latest.json.sig", signature.as_bytes())?;
+    }
+    println!("{}", dist.join("latest.json").display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn latest_json_is_what_the_app_reads() {
+        let dist = super::scratch("latest-json-test").unwrap();
+        for (_, end) in super::RELEASE_FILES {
+            std::fs::write(dist.join(format!("orbitdesk-9.9.9-{end}")), end).unwrap();
+        }
+        super::latest_json("9.9.9", &dist).unwrap();
+        let manifest = std::fs::read(dist.join("latest.json")).unwrap();
+        let app = super::nsh_json().unwrap();
+        let mut updater = app["updater"].clone();
+        updater["id"] = app["id"].clone();
+        updater["version"] = "0.1.0".into();
+        let config = nsh_updater::Config::parse(&serde_json::to_vec(&updater).unwrap()).unwrap();
+        // Signed only once nsh.json names a key.
+        let signature = std::fs::read(dist.join("latest.json.sig")).ok();
+        for (platform, end) in super::RELEASE_FILES {
+            let found = config.check(&manifest, signature.as_deref(), platform).unwrap().unwrap();
+            assert!(found.url.ends_with(&format!("/v9.9.9/orbitdesk-9.9.9-{end}")));
+            assert_eq!(found.sha256.as_deref(), Some(nsh_updater::sha256(end.as_bytes()).as_str()));
+            assert_eq!(found.size, Some(end.len() as u64));
+        }
+        let _ = std::fs::remove_dir_all(&dist);
+    }
+
     #[test]
     fn msi_source() {
         let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\orbitdesk.exe"), std::path::Path::new("LICENSE"));
