@@ -420,12 +420,15 @@ mod tests {
         let to = sink.local_addr().unwrap();
         let peers = vec![to; 8];
         assert_eq!(punch_through(&a, &peers, &punch::punch_tag("x"), false).await, None);
+        // Only its own: another test's punches can find this port, which the
+        // system may have just taken back from a socket that test dropped.
+        let from_us = a.local_addr().unwrap();
         let mut n = 0;
         let mut buf = [0u8; 64];
-        while let Ok(Ok(_)) = tokio::time::timeout(Duration::from_millis(50), sink.recv_from(&mut buf)).await {
-            n += 1;
+        while let Ok(Ok((_, from))) = tokio::time::timeout(Duration::from_millis(50), sink.recv_from(&mut buf)).await {
+            n += usize::from(from == from_us);
         }
-        assert!(n <= MAX_PUNCHES, "{n} punch packets");
+        assert!(n > 0 && n <= MAX_PUNCHES, "{n} punch packets");
     }
 
     #[tokio::test]
