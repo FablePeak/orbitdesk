@@ -214,19 +214,81 @@ pub enum Effect {
     Split(Vec<u8>),
 }
 
-/// The engine speaks English; this says its messages in the app's language.
+/// What the engine, the other computer and the server say, and the key that
+/// says it in the app's language.
+const SAID: &[(&str, &str)] = &[
+    ("Connecting…", "session.connecting"),
+    ("Connecting directly…", "status.direct"),
+    ("Asking the server…", "status.asking"),
+    ("Waiting for the other person to accept…", "status.waiting"),
+    ("Starting the desktop on the other computer…", "session.startingDesktop"),
+    ("Wrong password", "error.wrongPassword"),
+    ("wrong password", "error.wrongPassword"),
+    ("Wrong code", "settings.twoStep.wrongCode"),
+    ("disconnected", "session.disconnected"),
+    ("This app only takes incoming sessions", "error.connect.incomingOnlyApp"),
+    ("this app only takes incoming sessions", "error.connect.incomingOnlyApp"),
+    ("that doesn't look like an ID or an IP address", "error.connect.notAnId"),
+    ("that computer is offline", "error.connect.offline"),
+    ("no computer has that ID", "error.connect.unknownId"),
+    ("access denied", "error.connect.denied"),
+    ("the other side hung up", "error.connect.hungUp"),
+    ("that computer only lets people in when someone there clicks Accept, and nobody is there", "error.connect.nobodyToAccept"),
+    ("the other computer did not answer", "error.connect.noAnswer"),
+    ("lost the server connection", "error.connect.serverLost"),
+    ("not connected to the server", "error.connect.noServer"),
+    ("the server did not answer", "error.connect.serverSilent"),
+    ("the other side closed the session", "error.connect.closedThere"),
+    ("Too many attempts from this address; wait a few minutes", "error.server.tooManyAttempts"),
+    ("that is this device", "error.server.thisDevice"),
+    ("that computer's user is disabled on the server", "error.server.ownerDisabled"),
+    ("that computer doesn't take incoming sessions", "error.server.noIncoming"),
+    ("that device is disabled", "error.server.deviceDisabled"),
+    ("that device doesn't accept incoming sessions (set by the server's admin)", "error.server.adminNoIncoming"),
+    ("that device only lets in people logged in to this server; log in under Settings › Account", "error.server.loginRequired"),
+    ("your account is disabled", "error.server.accountDisabled"),
+    ("your account has no access to that device (ask an admin for an access rule)", "error.server.noAccess"),
+    ("that computer has too many session requests waiting; try again in a moment", "error.server.queueFull"),
+    ("the device did not answer", "error.server.deviceSilent"),
+    ("your control role doesn't allow seeing the screen", "error.role.screen"),
+    ("your control role doesn't allow file transfer", "error.role.files"),
+    ("your control role doesn't allow TCP tunnels", "error.role.tunnel"),
+    ("your control role doesn't allow the terminal", "error.role.terminal"),
+    ("your control role doesn't allow the camera", "error.role.camera"),
+    ("this computer doesn't accept incoming sessions (managed by its organization)", "error.host.managedNoIncoming"),
+    ("your IP address isn't on this computer's whitelist", "error.host.ip"),
+    ("this computer only lets in people logged in to its server", "error.host.loginRequired"),
+    ("this computer only lets people in while its Orbitdesk window is open", "error.host.windowClosed"),
+    ("seeing the screen isn't allowed on this computer", "error.host.screen"),
+    ("file transfer isn't allowed on this computer", "error.host.files"),
+    ("TCP tunnels aren't allowed on this computer", "error.host.tunnel"),
+    ("the terminal isn't allowed on this computer", "error.host.terminal"),
+    ("the camera isn't allowed on this computer", "error.host.camera"),
+    ("the other person didn't accept", "error.host.notAccepted"),
+    ("the other person didn't answer", "error.host.notAnswered"),
+    ("took too long", "error.host.tookTooLong"),
+    ("nobody is at that computer to accept", "error.host.nobodyThere"),
+    ("too many wrong passwords", "error.host.tooManyWrong"),
+    ("too many wrong passwords, try again in a minute", "error.host.tooManyWrongWait"),
+    ("a password is needed", "error.host.passwordNeeded"),
+    ("no Linux account was given", "error.host.noLinuxAccount"),
+    ("couldn't sign in to that Linux account", "error.host.linuxSignInFailed"),
+    ("this computer has no camera", "error.host.noCamera"),
+];
+
+/// The engine, the other computer and the server speak English; this says
+/// what they say in the app's language. Anything it doesn't know stays as it
+/// is, starting in upper case.
 pub fn engine_words(english: &str) -> String {
-    let key = match english {
-        "Connecting…" => "session.connecting",
-        "Connecting directly…" => "status.direct",
-        "Asking the server…" => "status.asking",
-        "Waiting for the other person to accept…" => "status.waiting",
-        "Starting the desktop on the other computer…" => "session.startingDesktop",
-        "Wrong password" => "error.wrongPassword",
-        "Wrong code" => "settings.twoStep.wrongCode",
-        crate::controller::KEY_CHANGED => "session.keyChanged",
-        _ => return english.to_owned(),
-    };
+    if let Some(address) = english.strip_suffix(" didn't answer. Direct access may be off on that computer") {
+        return words!("error.connect.directNoAnswer", address = address).to_string();
+    }
+    if let Some((address, error)) = english.strip_prefix("can't reach ").and_then(|rest| rest.split_once(": ")) {
+        return words!("error.connect.unreachable", address = address, error = error).to_string();
+    }
+    let said = || SAID.iter().find(|(words, _)| *words == english).map(|(_, key)| *key);
+    let key = if english == crate::controller::KEY_CHANGED { Some("session.keyChanged") } else { said() };
+    let Some(key) = key else { return capitalize(english) };
     words!(key).to_string()
 }
 
@@ -250,9 +312,9 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
                 s.status = engine_words(&status);
             }
         }
-        Event::NeedPassword { waiting, error } => s.ask = Some(Ask { kind: AskKind::Password { waiting }, error }),
-        Event::NeedCode { error } => s.ask = Some(Ask { kind: AskKind::Code, error }),
-        Event::NeedLinuxLogin { error } => s.ask = Some(Ask { kind: AskKind::Linux, error }),
+        Event::NeedPassword { waiting, error } => s.ask = Some(Ask { kind: AskKind::Password { waiting }, error: error.map(|e| engine_words(&e)) }),
+        Event::NeedCode { error } => s.ask = Some(Ask { kind: AskKind::Code, error: error.map(|e| engine_words(&e)) }),
+        Event::NeedLinuxLogin { error } => s.ask = Some(Ask { kind: AskKind::Linux, error: error.map(|e| engine_words(&e)) }),
         Event::Perms(perms) => s.perms = perms,
         Event::Connected { displays, perms, info, key_changed, session, .. } => {
             let back = s.restarting.take().is_some();
@@ -418,7 +480,7 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
                     s.closed = Some(words!("session.notBack").to_string());
                 }
             } else {
-                s.closed = Some(reason);
+                s.closed = Some(engine_words(&reason));
                 if was {
                     s.ask_note(setup.ask_for_note, false);
                 }
@@ -433,6 +495,26 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reasons_are_said_in_the_app_language() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        // Without the app's words `t!` answers with the key.
+        for (said, key) in [
+            ("that computer is offline", "error.connect.offline"),
+            ("10.0.0.9:21801 didn't answer. Direct access may be off on that computer", "error.connect.directNoAnswer"),
+            ("can't reach 10.0.0.9:21801: refused", "error.connect.unreachable"),
+        ] {
+            assert!(engine_words(said).ends_with(key), "{said}");
+        }
+        assert_eq!(engine_words("something new"), "Something new");
+        let english: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../locales/en.json")).unwrap();
+        for (_, key) in SAID {
+            assert!(english.contains_key(*key), "{key}");
+        }
+    }
 
     fn state() -> State {
         State::new(SessionKind::Control, Quality::default(), CodecPref::default(), ViewOpts::default())
@@ -509,7 +591,7 @@ mod tests {
         apply(&mut s, &setup, Instant::now(), connected(vec![display(0, true)]));
         apply(&mut s, &setup, Instant::now(), Event::Closed("closed there".into()));
         assert_eq!(s.dialog, Some(Dialog::Note { then_close: false }));
-        assert_eq!(s.closed.as_deref(), Some("closed there"));
+        assert_eq!(s.closed.as_deref(), Some("Closed there"));
         assert!(!s.ask_note(true, true));
     }
 
