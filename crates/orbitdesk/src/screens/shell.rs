@@ -72,6 +72,7 @@ fn item(place: Place, which: Icon, key: &'static str) -> impl IntoElement {
     tab()
         .selected(chosen)
         .on_press(move |_: &()| store.place.set(place))
+        .cursor_pointer()
         .relative()
         .flex_col()
         .items_center()

@@ -599,6 +599,7 @@ fn entry_row(
     let cell = |words: Box<dyn Fn() -> String>| text(words).text_size(px(12.0)).text_color(move || theme().muted_foreground);
     view()
         .on_press(press)
+        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(move || entry().map(|e| e.name).unwrap_or_default())
         .accessibility_state(move || AccessibilityState { selected: chosen(), ..Default::default() })

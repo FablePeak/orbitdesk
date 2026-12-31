@@ -17,6 +17,7 @@ pub fn switch(
         .on_change(move |next: &bool| on_change(*next))
         .accessibility_label(move || Some(label()))
         .flex_none()
+        .cursor_pointer()
         .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring).outline_offset(px(2.0)))
         .track_style(|s| {
             s.w(px(46.0))

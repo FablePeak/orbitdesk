@@ -153,6 +153,7 @@ fn people_tabs(
             tab()
                 .selected(selected.clone())
                 .on_press(move |_: &()| chosen.set(Some(session.clone())))
+                .cursor_pointer()
                 .flex_row()
                 .items_center()
                 .gap_2()
@@ -299,6 +300,7 @@ fn connected(store: Store, found: Memo<Option<Person>>, id: Stored<String>) -> V
             move |(key, field)| {
                 let on = move || found.with(|p| p.as_ref().is_some_and(|p| has(p.perms, field)));
                 checkbox()
+                    .cursor_pointer()
                     .checked(on)
                     .on_change(move |next: &bool| {
                         let Some(mut perms) = found.with_untracked(|p| p.as_ref().map(|p| p.perms)) else { return };

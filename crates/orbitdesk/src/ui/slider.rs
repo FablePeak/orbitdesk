@@ -18,6 +18,7 @@ pub fn slider(
         .step(step)
         .accessibility_label(move || Some(label()))
         .on_change(move |v: &SliderValue| on_change(v.start()))
+        .cursor_pointer()
         .track_style(|s| s.h(px(24.0)).justify_center())
         .indicator_style(|s| s.h(px(4.0)).rounded_full().bg(move || theme().border))
         .range_style(|s| s.rounded_full().bg(move || theme().primary))

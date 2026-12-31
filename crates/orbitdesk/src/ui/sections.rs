@@ -34,6 +34,7 @@ pub fn sections<T: Copy + PartialEq + 'static>(
             tab()
                 .selected(chosen)
                 .on_press(move |_: &()| on_select(value))
+                .cursor_pointer()
                 .flex_row()
                 .flex_none()
                 .items_center()

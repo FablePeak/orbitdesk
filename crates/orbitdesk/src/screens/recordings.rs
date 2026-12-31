@@ -384,6 +384,7 @@ fn row(page: Page, holder: ElementRef, at: Position) -> impl IntoElement {
                 page.select(row.path);
             }
         })
+        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(move || item().map(|r| r.name).unwrap_or_default())
         .accessibility_state(move || AccessibilityState { selected: chosen(), ..Default::default() })

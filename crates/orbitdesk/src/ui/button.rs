@@ -26,6 +26,9 @@ const EDGE: f32 = 3.0;
 fn base(look: Look, on_press: impl Fn() + 'static) -> ButtonElement {
     let button = base_button()
         .on_press(on_press)
+        // The pointing hand over everything that can be pressed, as
+        // DESIGN.md has it.
+        .cursor_pointer()
         .flex_row()
         .flex_none()
         .items_center()
@@ -35,7 +38,7 @@ fn base(look: Look, on_press: impl Fn() + 'static) -> ButtonElement {
         .text_size(px(15.0))
         .whitespace_nowrap()
         .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring).outline_offset(px(2.0)))
-        .disabled_style(|s| s.opacity(0.5))
+        .disabled_style(|s| s.opacity(0.5).cursor(Cursor::Default))
         .transition_colors()
         .eased(motion::INSTANT);
     match look {

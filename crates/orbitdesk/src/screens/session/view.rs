@@ -146,6 +146,7 @@ fn session_tab(store: Store, session: Session, front: Memo<Option<Session>>) -> 
                 all.deck.set(false);
             }
         })
+        .cursor_pointer()
         .flex_row()
         .flex_none()
         .items_center()

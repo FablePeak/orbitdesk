@@ -159,6 +159,7 @@ fn card(
         }
     });
     let button = view()
+        .cursor_pointer()
         .on_press(move |_: &PressEvent| {
             if chosen.get_untracked() {
                 all.deck.set(false);

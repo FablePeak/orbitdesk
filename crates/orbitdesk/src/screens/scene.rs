@@ -501,6 +501,7 @@ fn mine(shown: Signal<Frame>) -> impl IntoElement {
 fn computer(tag: ReadSignal<Tag>, on_pick: impl Fn(String) + 'static) -> impl IntoElement {
     button()
         .on_press(move || on_pick(tag.with_untracked(|t| t.id.clone())))
+        .cursor_pointer()
         .accessibility_label(move || {
             let t = tag.get();
             let state = if t.online { t!("home.online") } else { t!("home.offline") };
