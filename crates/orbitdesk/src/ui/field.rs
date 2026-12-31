@@ -10,6 +10,13 @@ pub fn text_box(value: Signal<String>) -> Input {
     input()
         .value(move || value.get())
         .on_change(move |typed: &str| value.set(typed.to_owned()))
+        // The cursor stays after Return: to type the next line, or to mend
+        // what was just refused.
+        .submit_behavior(SubmitBehavior::Submit)
+        // These hold names, IDs, addresses, notes and searches: nothing to
+        // underline, and nothing to correct behind the person's back.
+        .spell_check(false)
+        .auto_correct(false)
         .placeholder_color(|| color(theme().muted_foreground))
         .caret_color(|| color(theme().primary))
         .h(px(48.0))
