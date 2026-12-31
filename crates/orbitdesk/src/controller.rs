@@ -288,7 +288,16 @@ async fn run(
     let (mut perms, displays, host_info) = loop {
         tokio::select! {
             _ = tokio::time::sleep_until(deadline) => bail!("the other computer did not answer"),
-            Some((p, remember)) = pw_rx.recv(), if pw_ok || want_login => {
+            typed = pw_rx.recv() => {
+                // Nobody holds the other end any more: the person here gave
+                // up, and is to be taken off the list of who asks over there.
+                let Some((p, remember)) = typed else {
+                    let _ = e.tx.send(&Msg::Bye("closed".into())).await;
+                    return Ok("disconnected".into());
+                };
+                if !(pw_ok || want_login) {
+                    continue;
+                }
                 if want_login {
                     let (user, password) = p.split_once('\n').unwrap_or((p.as_str(), ""));
                     e.tx.send(&Msg::LinuxLogin { user: user.trim().to_string(), password: password.to_string() }).await?;

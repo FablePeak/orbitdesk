@@ -81,7 +81,12 @@ pub async fn run(
         Ok(false) => {}
         Err(e) => warn!("incoming session from {who}: {e:#}"),
     }
-    core.state.lock().unwrap().incoming.retain(|i| i.session != session);
+    {
+        let mut state = core.state.lock().unwrap();
+        state.incoming.retain(|i| i.session != session);
+        // Nor is anyone left to answer, however the session ended.
+        state.asks.retain(|a| a.session != session);
+    }
     core.changed();
 }
 
@@ -1173,7 +1178,12 @@ pub async fn run_direct(core: CoreRef, to_server: mpsc::UnboundedSender<ToServer
         Ok(false) => {}
         Err(e) => warn!("direct session from {peer}: {e:#}"),
     }
-    core.state.lock().unwrap().incoming.retain(|i| i.session != session);
+    {
+        let mut state = core.state.lock().unwrap();
+        state.incoming.retain(|i| i.session != session);
+        // Nor is anyone left to answer, however the session ended.
+        state.asks.retain(|a| a.session != session);
+    }
     core.changed();
 }
 
