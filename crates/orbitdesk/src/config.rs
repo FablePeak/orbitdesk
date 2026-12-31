@@ -12,7 +12,7 @@ use orbitdesk_proto::{
     rendezvous::Strategy,
 };
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
     /// Base URL of the server, e.g. `ws://192.168.1.10:21800` or `wss://remote.example.com`.
     pub server: String,
@@ -329,7 +329,7 @@ pub enum ThemePref {
 }
 
 /// A computer shown on the home screen.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Peer {
     #[serde(default)]
     pub alias: String,

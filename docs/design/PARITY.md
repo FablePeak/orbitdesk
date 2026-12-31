@@ -1,0 +1,95 @@
+# Parity with the first interface
+
+Every setting and action of the GPUI interface (`crates/orbitdesk/src/gpui_ui/`),
+listed by where it was, to tick off as the nsh interface gets it. A box is
+ticked only when it works in the nsh app. Gaps that stay are named at the end.
+
+## Home (`home.rs`)
+
+- [ ] Your ID, Copy ID, Change ID (6 to 16 letters, digits, - or _)
+- [ ] One-time password, copy it, make a new one
+- [ ] Status of this desktop: permanent password set (by you or the organization), another process shares it, incoming turned off, not logged in
+- [ ] "Run with administrator rights"
+- [ ] Status line: ready, connecting, not ready and why
+- [ ] Connect by ID or IP: Connect, Transfer file, View only, TCP tunneling, Terminal, View camera (hidden ones follow the organization's flags)
+- [ ] Peer tabs: Recent sessions, Favorites, Discovered, Address book (hidden ones follow the flags)
+- [ ] Search by ID, name or user
+- [ ] View: big tiles or list; sort: last used, remote ID, remote host, username
+- [ ] Online dots
+- [ ] Peer menu: Connect, Transfer file, View only, TCP tunneling, Terminal, RDP, View camera, Rename, add to or remove from Favorites, Remove, Add to address book, Edit tags, Remove from address book, Forget password, Wake up
+- [ ] Address books: choose the book (own, shared with read, write or full control), read-only notice, add a computer (ID, name, password)
+- [ ] Tags: add, rename, delete, color (12 colors and the default), filter by tags, by intersection, untagged, unselect all
+- [ ] Discovered: scan the local network, empty text
+- [ ] Update banner: version available, Update or Download, progress
+
+## Settings (`home.rs`)
+
+- [ ] Managed by organization: notices, locked rows, Settings hidden, lock while someone controls this computer
+- [ ] Organization summary (server, signed by, what it sets)
+- [ ] PIN unlock of the security and network settings
+- [ ] General: theme (light, dark, system), language, start with the system (service: install, remove, state), open sessions in new windows, show displays in separate windows, ask for a session note
+- [ ] General, recordings: record incoming sessions, open folder, show recordings
+- [ ] General, updates: version, check on startup, install automatically, check now
+- [ ] Security: accept incoming; accept by password, click or both; permanent password (set, remove); one-time password (off, length, numbers only, new now, lifetime in minutes)
+- [ ] Security: only allow while the window is open, Linux headless sign-in, close inactive sessions, PIN set or remove, IP whitelist, default connection password
+- [ ] Security: two-step verification (QR code, key, code, turn off), trusted devices (list, days left, remove, remove all)
+- [ ] Security: permissions for incoming sessions (keyboard and mouse, clipboard, sound, file transfer, TCP tunnel, recording, privacy mode, block input, remote printer, remote restart)
+- [ ] Network: server, export, import from the clipboard, apply; direct IP access and port; discoverable on the local network; UDP hole punching; SOCKS5 or HTTP proxy
+- [ ] Display: default image quality (and custom), codec, the host's limits
+- [ ] Account: logged in as, log out, log in
+- [ ] About: version, license, server, key fingerprint, credits
+- [ ] Language menu: "Default (system)" and 16 languages
+
+## Sign in (login dialog in `home.rs`)
+
+- [ ] By email: address, code, send again after a while, another address, authenticator code next
+- [ ] By user name and password, with the two-step or emailed code
+- [ ] By single sign-on: provider buttons, "continue in your browser" with the code, open again, copy link, cancel
+- [ ] What the server offers decides what shows
+
+## Session window (`remote.rs`)
+
+- [ ] Tabs of sessions; move a session to a new window
+- [ ] Connect states: connecting, waiting for the other person, password, remember it, two-step code, trust this device, sign in to a Linux computer, disconnected, error, reconnect, key changed warning
+- [ ] The remote screen: scale (original, shrink, stretch, custom %), scroll by mouse or scroll bars, pan
+- [ ] Keyboard: map mode, translate mode, Mac Command and Control, IME text
+- [ ] Mouse: left, right, middle, back, forward, wheel, swap buttons, reverse wheel, view only
+- [ ] Remote cursor: show, zoom, follow; follow the remote window focus
+- [ ] Displays: choose, one window each, resolution (and custom)
+- [ ] Codec, image quality, frames per second, quality monitor, refresh
+- [ ] Keep on top, full screen
+- [ ] Clipboard off, send clipboard keystrokes, OS password, lock when the session ends
+- [ ] Ctrl + Alt + Del, Lock, request elevation, block or unblock their input, privacy mode
+- [ ] Screenshot, record, voice call, chat, note, switch sides, restart remote device (waits and reconnects)
+- [ ] File transfer and TCP tunneling from the toolbar
+- [ ] Messages from the session (printed document, sound problems, recording saved, ...)
+
+## Files (`files.rs`)
+
+- [ ] Local and remote panes: path, back, parent, refresh, show name, modified, size
+- [ ] New folder, delete (asks first), select, send, receive
+- [ ] Transfers list with progress and result
+
+## Terminal, tunnels, recordings
+
+- [ ] Terminal window (`terminal.rs`)
+- [ ] Tunnels: local port, remote host, remote port, add, remove, open connections, RDP launch (`tunnels.rs`)
+- [ ] Recordings: list, play, export to AVI with progress (`recordings.rs`)
+
+## Incoming (`cm.rs`)
+
+- [ ] Its own small window at the bottom right, opened when someone asks or is connected
+- [ ] Who asks and for what, Accept or Dismiss
+- [ ] Connected sessions: time, permissions that can be changed, chat and reply, voice call (answer, decline, hang up), disconnect, the privacy, blocked input and recording notices
+
+## App (`mod.rs`, `tray.rs`, `brand.rs`, `ontop.rs`)
+
+- [ ] Tray: open, quit, tooltip with the ID, double click (left click on Linux); off with `ORBITDESK_NO_TRAY` or the `hide-tray` flag
+- [ ] Closing the window keeps the app in the tray while it can take sessions
+- [ ] Organization's branding: app name, accent color, logo
+- [ ] "Switch sides" opens the session back
+- [ ] Theme follows the setting at once
+
+## Gaps
+
+(Filled in as they are found.)

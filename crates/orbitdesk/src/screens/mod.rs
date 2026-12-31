@@ -1,0 +1,129 @@
+//! The app's screens, in nsh. `ui` holds the controls they are made of; the
+//! engine stays in the rest of the crate.
+
+mod home;
+mod job;
+mod peers;
+mod sessions;
+mod shell;
+mod sign_in;
+mod store;
+
+use std::sync::{Arc, Mutex};
+
+use nsh_core::desktop::WindowAttributes;
+use nsh_core::element::desktop::window as app_window;
+use nsh_core::i18n::{Translations, set_locale};
+use nsh_core::platform::Locale;
+use nsh_core::prelude::*;
+
+#[cfg(target_os = "linux")]
+use nsh_platform_linux as platform;
+#[cfg(target_os = "macos")]
+use nsh_platform_macos as platform;
+#[cfg(windows)]
+use nsh_platform_windows as platform;
+
+use self::store::{Place, Store};
+use crate::{core::CoreRef, i18n, ui};
+
+/// Every language, merged from `locales/` by the build script.
+const TRANSLATIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/translations.json"));
+const APP_ID: &str = "io.github.fablepeak.orbitdesk";
+const SIZE: (i32, i32) = (1120, 720);
+const MIN_SIZE: (f32, f32) = (880.0, 560.0);
+
+/// The running engine.
+#[derive(Clone)]
+struct Handle(CoreRef);
+
+impl PartialEq for Handle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Engines given to [`root`]. A component's props are plain values, so the
+/// root component is told which engine by its place here.
+static ENGINES: Mutex<Vec<CoreRef>> = Mutex::new(Vec::new());
+
+/// The app's root, over the running engine.
+pub fn root(core: CoreRef) -> platform::Root {
+    let engine = {
+        let mut engines = ENGINES.lock().unwrap();
+        engines.push(core);
+        engines.len() as u32 - 1
+    };
+    let root = platform::Root::new::<App>(move || AppProps { engine: engine.into() })
+        .app_id(APP_ID)
+        .translations(Translations::from_json(TRANSLATIONS).expect("the build checked the locale files"));
+    ui::theme::install(root)
+}
+
+/// Opens the window and runs the interface until the app quits.
+pub fn run(core: CoreRef) -> anyhow::Result<()> {
+    core.ui.store(true, std::sync::atomic::Ordering::Relaxed);
+    let options = platform::AppOptions {
+        title: "Orbitdesk".into(),
+        app_id: APP_ID.into(),
+        size: SIZE,
+        ..Default::default()
+    };
+    // On Windows the run doesn't return: the process exits with the app.
+    let _ = platform::run_app(platform::AppSource::Rust(root(core)), options);
+    Ok(())
+}
+
+fn attributes() -> WindowAttributes {
+    let mut window = WindowAttributes::default();
+    window.min_size = Some(Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))));
+    window
+}
+
+/// Shows the app in the saved language; empty follows the system.
+fn speak(code: &str) {
+    i18n::set(code);
+    set_locale(Locale::parse(i18n::current()));
+}
+
+#[derive(Clone, PartialEq, Props)]
+pub struct AppProps {
+    pub engine: Prop<u32>,
+}
+
+#[component]
+pub fn App(props: AppProps) -> impl IntoElement {
+    let core = ENGINES.lock().unwrap()[props.engine.get_untracked() as usize].clone();
+    let store = Store::new(core);
+    speak(&store.cfg.get_untracked().language);
+    let toasts = ui::Toasts::new();
+    provide_context(store);
+    provide_context(toasts);
+    store.watch();
+    app_window()
+        .id("main")
+        .title("Orbitdesk")
+        .attributes(attributes())
+        .content(move || {
+            view()
+                .flex_1()
+                .font_family("Be Vietnam Pro")
+                .child(shell::shell(|place| match place {
+                    Place::Home => home::home().into_element(),
+                    Place::Sessions => sessions::sessions().into_element(),
+                    Place::Files | Place::Incoming | Place::Settings => soon(place).into_element(),
+                    Place::SignIn => sign_in::sign_in().into_element(),
+                }))
+                .child(toasts.layer())
+        })
+}
+
+/// A place not built yet.
+fn soon(place: Place) -> View {
+    let title = match place {
+        Place::Files => "rail.files",
+        Place::Incoming => "rail.incoming",
+        _ => "rail.settings",
+    };
+    view().flex_1().items_center().justify_center().child(ui::panel().child(ui::title(move || t!(title))))
+}

@@ -1,0 +1,466 @@
+//! Home: connect to a computer, this computer's ID and password, and the
+//! computers known here.
+
+use nsh_base::theme;
+use nsh_core::element::set_clipboard_text;
+use nsh_core::prelude::*;
+use orbitdesk_proto::msg::{RemoteAction, SessionKind};
+
+use super::peers::{Computer, Tab, known, matching};
+use super::store::{Place, Store, store};
+use crate::ui::Toasts;
+use crate::core::Link;
+use crate::ui::{self, Entry, Icon, Look, radius, toasts};
+
+/// The width of the two panels, narrower in a small window.
+fn dock_width() -> Points {
+    if nsh_core::element::window().width < px(1000.0) { px(300.0) } else { px(330.0) }
+}
+
+/// The state Home keeps while it is shown.
+#[derive(Clone, Copy)]
+struct State {
+    target: Signal<String>,
+    tab: Signal<Tab>,
+    query: Signal<String>,
+    chosen: Signal<Option<String>>,
+}
+
+pub fn home() -> View {
+    let state = State {
+        target: signal(String::new()),
+        tab: signal(Tab::Recent),
+        query: signal(String::new()),
+        chosen: signal(None),
+    };
+    store().core().query_online();
+    view()
+        .flex_1()
+        .style_when(super::shell::narrow, |s| s.flex_col())
+        .style_when(|| !super::shell::narrow(), |s| s.flex_row())
+        .child(dock(state))
+        .child(computers(state))
+}
+
+fn copy(toasts: Toasts, words: SharedString, said: &'static str) {
+    let _ = set_clipboard_text(words.to_string());
+    toasts.say(t!(said));
+}
+
+/// Opens a session with `id`, or says what is wrong with it.
+fn connect(toasts: Toasts, id: &str, kind: SessionKind) {
+    let id = id.trim();
+    if orbitdesk_proto::id::normalize(id).is_none() && crate::controller::parse_direct(id).is_none() {
+        toasts.say(t!("id.enterIdOrIp"));
+        return;
+    }
+    super::sessions::open(id.to_string(), String::new(), kind);
+}
+
+/// The kinds of session besides control, unless the organization hid them.
+fn other_kinds(store: Store) -> Vec<(Icon, &'static str, SessionKind)> {
+    let cfg = store.cfg.get_untracked();
+    [
+        (Icon::Files, "peer.transferFile", SessionKind::FileTransfer, ""),
+        (Icon::Eye, "peer.viewOnly", SessionKind::View, ""),
+        (Icon::Tunnel, "peer.tunneling", SessionKind::Tunnel, "hide-toolbar-tcp-tunneling"),
+        (Icon::Term, "peer.terminal", SessionKind::Terminal, "hide-toolbar-terminal"),
+        (Icon::Cam, "peer.camera", SessionKind::Camera, "hide-toolbar-view-camera"),
+    ]
+    .into_iter()
+    .filter(|(_, _, _, flag)| flag.is_empty() || !cfg.flag(flag))
+    .map(|(i, key, kind, _)| (i, key, kind))
+    .collect()
+}
+
+fn dock(state: State) -> impl IntoElement {
+    scroll()
+        .flex_none()
+        .style_when(|| !super::shell::narrow(), |s| s.w(dock_width()))
+        .child(
+            view()
+                .p_5()
+                .pr_2()
+                .gap_3()
+                .child(control_panel(state))
+                .child(desk_panel())
+                .child(status_line()),
+        )
+}
+
+fn control_panel(state: State) -> impl IntoElement {
+    let store = store();
+    let toasts = toasts();
+    let target = state.target;
+    let go = move || connect(toasts, &target.get_untracked(), SessionKind::Control);
+    let more = ui::menu(
+        ui::icon_button(Look::Soft, Icon::Down, || t!("home.moreWays"), || {}),
+        move || {
+            other_kinds(store)
+                .into_iter()
+                .map(|(i, key, kind)| Entry::new(i, t!(key), move || connect(toasts, &target.get_untracked(), kind)))
+                .collect()
+        },
+    );
+    ui::panel()
+        .child(ui::title(|| t!("home.control")))
+        .child(
+            ui::text_box(target)
+                .placeholder(t!("home.enterRemoteId"))
+                .label(t!("home.enterRemoteId"))
+                .test_id("remote-id")
+                .tabular_nums()
+                .on_submit(move |_: &str| go()),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap(px(6.0))
+                .child(ui::button(Look::Primary, || t!("peer.connect"), go).flex_1().test_id("connect"))
+                .child(more),
+        )
+}
+
+fn labelled_value(label: &'static str) -> Text {
+    ui::note(move || t!(label))
+}
+
+fn desk_panel() -> impl IntoElement {
+    let store = store();
+    let toasts = toasts();
+    let pretty = move || {
+        let id = store.id.get();
+        if id.is_empty() { "…".into() } else { SharedString::from(orbitdesk_proto::id::pretty(&id)) }
+    };
+    let big = |value: Box<dyn Fn() -> SharedString>| {
+        text(value)
+            .flex_1()
+            .text_size(px(25.0))
+            .font_weight(FontWeight::BOLD)
+            .tabular_nums()
+            .whitespace_nowrap()
+    };
+    let menu = ui::menu(
+        ui::icon_button(Look::Quiet, Icon::More, || t!("home.id"), || {}),
+        move || {
+            let cfg = store.cfg.get_untracked();
+            let mut list = Vec::new();
+            if !cfg.flag("disable-change-id") {
+                list.push(Entry::new(Icon::Pencil, t!("home.changeId"), move || store.place.set(Place::Settings)));
+            }
+            if !cfg.settings_hidden() {
+                list.push(Entry::new(Icon::Gear, t!("home.settings"), move || store.place.set(Place::Settings)));
+            }
+            if cfg!(windows) {
+                list.push(Entry::new(Icon::Shield, t!("home.runAsAdmin"), move || {
+                    if let Err(e) = crate::actions::run(RemoteAction::Elevate) {
+                        toasts.say(format!("{e:#}"));
+                    }
+                }));
+            }
+            list
+        },
+    );
+    ui::panel()
+        .gap_2()
+        .child(ui::subtitle(|| t!("home.yourDesktop")))
+        .child(
+            view()
+                .child(labelled_value("home.id"))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .child(big(Box::new(pretty)).test_id("my-id"))
+                        .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyId"), move || {
+                            copy(toasts, store.id.get_untracked(), "home.idCopied")
+                        }))
+                        .child(menu),
+                ),
+        )
+        .child(
+            view()
+                .child(labelled_value("home.otp"))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .child(big(Box::new(move || store.otp.get())).test_id("otp"))
+                        .child(ui::icon_button(Look::Quiet, Icon::Spin, || t!("settings.security.makeOtpNow"), move || {
+                            store.core().new_otp();
+                            store.refresh();
+                            toasts.say(t!("settings.security.otpMade"));
+                        }))
+                        .child(ui::icon_button(Look::Quiet, Icon::Copy, || t!("home.copyPassword"), move || {
+                            copy(toasts, store.otp.get_untracked(), "home.otpCopied")
+                        })),
+                ),
+        )
+        .child(ui::note(|| t!("home.yourDesktopHint")))
+        .child(when(
+            move || store.cfg.get().permanent.is_some(),
+            move || {
+                ui::note(move || {
+                    if store.cfg.get().permanent_managed { t!("home.permanentByOrg") } else { t!("home.permanentSet") }
+                })
+            },
+        ))
+        .child(when(
+            move || !store.core().host_mode,
+            move || ui::note(|| t!("home.sharedElsewhere", app = app_name())),
+        ))
+        .child(when(
+            move || !store.cfg.get().incoming_allowed(),
+            move || ui::note(|| t!("home.incomingOffByOrg")).text_color(move || theme().destructive),
+        ))
+}
+
+fn app_name() -> String {
+    "Orbitdesk".to_string()
+}
+
+fn status_line() -> impl IntoElement {
+    let store = store();
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_1()
+        .child(ui::dot(move || store.link.get() == Link::Online))
+        .child(
+            text(move || match store.link.get() {
+                Link::Online => t!("home.ready"),
+                Link::Connecting => t!("home.connecting"),
+                Link::Offline(why) => t!("home.notReady", reason = offline_reason(&why)),
+            })
+            .flex_1()
+            .text_size(px(13.0))
+            .test_id("status"),
+        )
+}
+
+/// The engine's error as words for the person.
+fn offline_reason(e: &str) -> String {
+    let e = e.to_lowercase();
+    let key = if e.contains("connection refused") || e.contains("os error 111") || e.contains("os error 10061") {
+        "error.offline.noAnswer"
+    } else if e.contains("timed out") || e.contains("timeout") {
+        "error.offline.timeout"
+    } else if e.contains("dns") || e.contains("resolve") || e.contains("lookup") {
+        "error.offline.name"
+    } else if e.contains("certificate") {
+        "error.offline.certificate"
+    } else if e.contains("unreachable") {
+        "error.offline.noNetwork"
+    } else {
+        return e;
+    };
+    t!(key)
+}
+
+fn tab_label(tab: Tab) -> fn() -> SharedString {
+    match tab {
+        Tab::Recent => || t!("home.tabs.recent").into(),
+        Tab::Favorites => || t!("home.tabs.favorites").into(),
+        Tab::Discovered => || t!("home.tabs.discovered").into(),
+        Tab::AddressBook => || t!("books.title").into(),
+    }
+}
+
+/// The computers of the chosen tab that the search matches.
+fn listed(state: State, store: Store) -> Vec<Computer> {
+    let cfg = store.cfg.get();
+    let tab = state.tab.get();
+    let online = store.online.get();
+    matching(known(&cfg, tab), &state.query.get())
+        .into_iter()
+        .map(|(id, peer)| Computer { online: online.contains(&id), id, peer })
+        .collect()
+}
+
+fn computers(state: State) -> impl IntoElement {
+    let store = store();
+    let tabs: Vec<(Tab, fn() -> SharedString)> = Tab::ALL
+        .into_iter()
+        .filter(|t| !t.hidden(&store.cfg.get_untracked()))
+        .map(|t| (t, tab_label(t)))
+        .collect();
+    let bar = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(ui::segmented(tabs, move || state.tab.get(), move |t| state.tab.set(t)))
+        .child(
+            ui::text_box(state.query)
+                .placeholder(t!("home.list.search"))
+                .label(t!("home.list.search"))
+                .test_id("search")
+                .h(px(46.0))
+                .flex_1()
+                .min_w(px(160.0))
+                .max_w(px(260.0)),
+        );
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .p_5()
+        .pl_3()
+        .gap_3()
+        .child(bar)
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex_row()
+                .gap_3()
+                .child(peer_list(state))
+                .child(chosen_card(state)),
+        )
+}
+
+fn peer_list(state: State) -> impl IntoElement {
+    let store = store();
+    let computers = computed(move || listed(state, store));
+    ui::panel().flex_1().min_w(px(0.0)).p_2().gap_0().child(
+        scroll().flex_1().child(
+            view()
+                .child(each(
+                    move || computers.get(),
+                    |c: &Computer| c.id.clone(),
+                    move |item: ReadSignal<Computer>, _| row(state, item),
+                ))
+                .child(when(
+                    move || computers.with(|c| c.is_empty()),
+                    move || {
+                        ui::note(move || match state.tab.get() {
+                            Tab::Favorites => t!("home.list.favoritesEmpty"),
+                            Tab::Discovered => t!("home.list.noneAnswered", app = app_name()),
+                            Tab::AddressBook => t!("books.empty"),
+                            Tab::Recent => t!("home.list.recentEmpty"),
+                        })
+                        .p_4()
+                    },
+                )),
+        ),
+    )
+}
+
+/// A small screen in a color the ID picks.
+fn chip(id: &str, online: bool) -> View {
+    let hue = id.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 360;
+    let fill = if online { hsla(hue as f32 / 360.0, 0.62, 0.62, 1.0) } else { hsla(hue as f32 / 360.0, 0.08, 0.55, 1.0) };
+    view().w(px(34.0)).h(px(24.0)).flex_none().rounded(px(5.0)).bg(AdaptiveColor::from(fill))
+}
+
+fn row(state: State, item: ReadSignal<Computer>) -> impl IntoElement {
+    let id = item.with_untracked(|c| c.id.clone());
+    let chosen = {
+        let id = id.clone();
+        move || state.chosen.get().as_deref() == Some(id.as_str())
+    };
+    let pick = {
+        let id = id.clone();
+        move || state.chosen.set(Some(id.clone()))
+    };
+    nsh_base::button()
+        .on_press(pick)
+        .accessibility_label(move || Some(item.with(|c| c.name()).into()))
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .min_h(px(58.0))
+        .px_3()
+        .rounded(px(radius::INNER))
+        .hover(|s| s.bg(move || theme().accent))
+        .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
+        .style_when(chosen, |s| s.bg(move || theme().secondary))
+        .child(dynamic(move || item.with(|c| chip(&c.id, c.online))))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(text(move || item.with(|c| c.name())).font_weight(FontWeight::SEMIBOLD).truncate())
+                .child(ui::note(move || item.with(|c| {
+                    let os = if c.peer.os.is_empty() { String::new() } else { format!(" · {}", c.peer.os) };
+                    format!("{}{os}", orbitdesk_proto::id::pretty(&c.id))
+                }))
+                .tabular_nums()
+                .truncate()),
+        )
+        .child(ui::dot(move || item.with(|c| c.online)))
+}
+
+/// The card of the computer picked from the list.
+fn chosen_card(state: State) -> impl IntoElement {
+    let store = store();
+    let toasts = toasts();
+    let card = computed(move || {
+        let id = state.chosen.get()?;
+        listed(state, store).into_iter().find(|c| c.id == id)
+    });
+    when(
+        move || card.with(|c| c.is_some()),
+        move || {
+            let name = move || card.with(|c| c.as_ref().map(|c| c.name()).unwrap_or_default());
+            let id = move || card.with(|c| c.as_ref().map(|c| c.id.clone()).unwrap_or_default());
+            let favorite = move || card.with(|c| c.as_ref().is_some_and(|c| c.peer.favorite));
+            let online = move || card.with(|c| c.as_ref().is_some_and(|c| c.online));
+            let open = move |kind| {
+                if let Some(id) = state.chosen.get_untracked() {
+                    connect(toasts, &id, kind);
+                }
+            };
+            ui::panel()
+                .w(px(280.0))
+                .flex_none()
+                .self_start()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(ui::subtitle(name))
+                                .child(ui::note(move || orbitdesk_proto::id::pretty(&id())).tabular_nums()),
+                        )
+                        .child(
+                            ui::icon_button(
+                                Look::Quiet,
+                                Icon::Star,
+                                move || if favorite() { t!("peer.unfavorite") } else { t!("peer.favorite") },
+                                move || {
+                                    let Some(id) = state.chosen.get_untracked() else { return };
+                                    store.change(|c| {
+                                        let p = c.peers.entry(id).or_default();
+                                        p.favorite = !p.favorite;
+                                    });
+                                },
+                            )
+                            .style_when(favorite, |s| s.text_color(move || theme().primary)),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(ui::dot(online))
+                        .child(ui::note(move || if online() { t!("home.online") } else { t!("home.offline") })),
+                )
+                .child(ui::button(Look::Primary, || t!("peer.connect"), move || open(SessionKind::Control)).test_id("card-connect"))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(other_kinds(store).into_iter().map(|(i, key, kind)| {
+                            ui::icon_text_button(Look::Soft, i, move || t!(key), move || open(kind)).flex_1()
+                        })),
+                )
+        },
+    )
+}

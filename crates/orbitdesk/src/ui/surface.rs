@@ -1,0 +1,59 @@
+//! The panels content sits on, and the small things on them.
+
+use nsh_base::theme;
+use nsh_core::Color;
+use nsh_core::prelude::*;
+
+use super::{radius, theme as tokens};
+
+/// The shadow under a panel or popup.
+pub fn drop_shadow() -> [BoxShadow; 2] {
+    let layer = |offset: f32, blur: f32, alpha: u8| BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(offset),
+        blur: px(blur),
+        spread: px(0.0),
+        color: Color::rgba(0, 20, 26, alpha),
+        inset: false,
+    };
+    [layer(18.0, 40.0, 87), layer(3.0, 8.0, 56)]
+}
+
+/// A panel: what everything read or typed is on.
+pub fn panel() -> View {
+    view()
+        .flex_col()
+        .p_5()
+        .gap_3()
+        .rounded(px(radius::PANEL))
+        .bg(move || theme().card)
+        .text_color(move || theme().card_foreground)
+        .shadow(drop_shadow())
+}
+
+/// A panel's heading.
+pub fn title(words: impl IntoReactive<SharedString>) -> Text {
+    text(words).text_size(px(22.0)).font_weight(FontWeight::BOLD)
+}
+
+/// A heading inside a panel.
+pub fn subtitle(words: impl IntoReactive<SharedString>) -> Text {
+    text(words).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A hint or a caption.
+pub fn note(words: impl IntoReactive<SharedString>) -> Text {
+    text(words).text_size(px(13.0)).text_color(move || theme().muted_foreground)
+}
+
+/// A dot that says online (filled with `success`) or not.
+pub fn dot(online: impl Fn() -> bool + 'static) -> View {
+    view().size(px(9.0)).flex_none().rounded_full().bg(move || {
+        if online() { tokens::success() } else { theme().muted_foreground.opacity(0.6) }
+    })
+}
+
+/// A hairline between groups.
+pub fn separator() -> View {
+    view().h(px(1.0)).flex_none().bg(move || theme().border)
+}

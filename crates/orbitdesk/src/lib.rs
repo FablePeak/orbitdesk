@@ -83,7 +83,19 @@ mod update;
 mod wayland;
 #[cfg(target_os = "linux")]
 mod x11grab;
+#[cfg(not(feature = "nsh"))]
 mod gpui_ui;
+#[cfg(feature = "nsh")]
+mod screens;
+#[cfg(feature = "nsh")]
+mod ui;
+#[cfg(feature = "nsh")]
+pub use screens::{root, App, AppProps};
+#[cfg(feature = "nsh")]
+#[nsh_core::prelude::native_module("orbitdesk/native")]
+fn native(registry: &mut nsh_core::prelude::Registry) {
+    registry.register::<App>();
+}
 
 use anyhow::{bail, Context, Result};
 use std::time::Duration;
@@ -110,7 +122,10 @@ pub fn run() -> Result<()> {
                 tracing::info!("another Orbitdesk process shares this computer; this window only connects to others");
             }
             let core = core::Core::start_as(config::Config::load()?, rt.handle().clone(), lock.is_some());
+            #[cfg(not(feature = "nsh"))]
             let r = gpui_ui::run(core);
+            #[cfg(feature = "nsh")]
+            let r = screens::run(core);
             drop(lock);
             r
         }

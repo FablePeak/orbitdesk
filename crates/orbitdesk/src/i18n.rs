@@ -296,6 +296,67 @@ mod tests {
         }
     }
 
+    /// The nsh interface's `locales/`: every language has every key, with
+    /// the placeholders the English has.
+    #[test]
+    fn every_locale_file_is_whole() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+        let read = |code: &str| -> std::collections::BTreeMap<String, String> {
+            let path = dir.join(format!("{code}.json"));
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{code}: {e}"))
+        };
+        let names = |s: &str| {
+            let mut v: Vec<String> = s.split("%{").skip(1).filter_map(|r| r.split_once('}')).map(|(n, _)| n.to_string()).collect();
+            v.sort();
+            v
+        };
+        let english = read("en");
+        assert!(english.len() > 500, "found only {} keys", english.len());
+        for l in LANGS {
+            let other = read(l.code);
+            let missing: Vec<_> = english.keys().filter(|k| !other.contains_key(*k)).collect();
+            assert!(missing.is_empty(), "{} is missing {missing:?}", l.code);
+            let stale: Vec<_> = other.keys().filter(|k| !english.contains_key(*k)).collect();
+            assert!(stale.is_empty(), "{} has keys English doesn't: {stale:?}", l.code);
+            for (key, text) in &other {
+                assert!(!text.is_empty(), "{}: {key} is empty", l.code);
+                assert_eq!(names(text), names(&english[key]), "{}: {key}", l.code);
+            }
+        }
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(files, LANGS.len(), "a locale file has no language in LANGS");
+    }
+
+    /// Every key the nsh screens name exists in English.
+    #[test]
+    fn every_key_the_screens_use_exists() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(root.join("locales/en.json")).unwrap();
+        let english: std::collections::BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
+        let spaces: std::collections::BTreeSet<&str> =
+            english.keys().filter_map(|k| k.split('.').next()).collect();
+        let mut missing = Vec::new();
+        for dir in ["src/screens", "src/ui"] {
+            for file in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = file.unwrap().path();
+                if !path.extension().is_some_and(|x| x == "rs") {
+                    continue;
+                }
+                // String literals are every other piece between quotes.
+                for literal in std::fs::read_to_string(&path).unwrap().split('"').skip(1).step_by(2) {
+                    let dotted = literal.split_once('.').is_some_and(|(space, rest)| {
+                        spaces.contains(space) && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+                    });
+                    if dotted && !english.contains_key(literal) {
+                        missing.push(format!("{}: {literal}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "keys with no words: {missing:#?}");
+    }
+
     #[test]
     fn codes_are_unique() {
         let codes: BTreeSet<_> = LANGS.iter().map(|l| l.code).collect();

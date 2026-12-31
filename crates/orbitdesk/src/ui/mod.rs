@@ -1,0 +1,32 @@
+//! The app's styled controls over nsh's base ones. Screens are made of these
+//! and of layout elements only; colors, radii and motion live here.
+
+mod button;
+mod field;
+pub mod icon;
+pub mod motion;
+mod popup;
+mod segmented;
+mod surface;
+mod switch;
+pub mod theme;
+mod toast;
+
+pub use button::{HEIGHT, Look, button, icon_button, icon_text_button};
+pub use field::{labelled, text_box};
+pub use icon::{Icon, icon};
+pub use motion::Eased;
+pub use popup::{Entry, menu, pick};
+pub use segmented::segmented;
+pub use surface::{dot, drop_shadow, note, panel, separator, subtitle, title};
+pub use switch::switch;
+pub use toast::{Toasts, toasts};
+
+/// Corner radii.
+pub mod radius {
+    pub const PANEL: f32 = 20.0;
+    pub const POPUP: f32 = 16.0;
+    pub const CONTROL: f32 = 12.0;
+    /// Inside a segmented control or a popup.
+    pub const INNER: f32 = 10.0;
+}

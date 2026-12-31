@@ -15,7 +15,15 @@ build = "build.rs"
 name = "orbitdesk"
 path = "src/main.rs"
 
+[features]
+# The interface being ported to nsh (https://nsh.dev). Without it the app
+# still builds its first, GPUI, interface.
+nsh = ["dep:nsh-core", "dep:nsh-base", "dep:nsh-gpu", "dep:nsh-platform-linux", "dep:nsh-platform-macos", "dep:nsh-platform-windows"]
+
 [dependencies]
+nsh-core = { version = "0.12.0", optional = true }
+nsh-base = { version = "0.12.0", default-features = false, features = ["term"], optional = true }
+nsh-gpu = { version = "0.12.0", optional = true }
 orbitdesk-proto.workspace = true
 anyhow.workspace = true
 serde.workspace = true
@@ -74,6 +82,7 @@ tray-icon = { version = "0.28", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "0.12.0", default-features = false, features = ["svg", "net", "shader", "term", "updater"], optional = true }
 libc = "0.2"
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 cpal = { version = "0.18", features = ["pulseaudio"] }
@@ -85,6 +94,7 @@ pipewire = "0.10"
 enigo = { version = "0.6", features = ["wayland"] }
 
 [target.'cfg(windows)'.dependencies]
+nsh-platform-windows = { version = "0.12.0", default-features = false, features = ["svg", "net", "shader", "term", "updater"], optional = true }
 windows-service = "0.8"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
@@ -102,6 +112,7 @@ windows = { version = "0.61", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "0.12.0", default-features = false, features = ["svg", "shader", "term", "updater"], optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
 
 [build-dependencies]
@@ -110,6 +121,9 @@ winresource = "0.1"
 gpui-material-symbols = { version = "0.6", default-features = false, features = ["rounded"] }
 
 [dev-dependencies]
+# The nsh interface run headless in its tests.
+nsh-engine = { version = "0.12.0", default-features = false }
+nsh-testing = { version = "0.12.0", default-features = false }
 # Tests check the built-in SVGs against the font.
 gpui-material-symbols = { version = "0.6", default-features = false, features = ["gpui-kit", "rounded"] }
 ed25519-dalek = { version = "3", default-features = false }

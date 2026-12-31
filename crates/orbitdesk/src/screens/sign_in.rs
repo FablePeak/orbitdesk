@@ -1,0 +1,604 @@
+//! Signing in to the server's account: a code by email on the two sides of
+//! one card, a password, or a browser; and the account once signed in.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::Duration;
+
+use nsh_base::{ButtonElement, otp_input, theme};
+use nsh_core::animation::{KeyframeTiming, MotionChannel, MotionSpec};
+use nsh_core::element::set_clipboard_text;
+use nsh_core::prelude::*;
+use orbitdesk_proto::rendezvous::{EmailOffer, LoginResult, SsoBegin, SsoButton};
+
+use super::job::Jobs;
+use super::store::{Store, store};
+use crate::ui::{self, Icon, Look, motion as tokens, radius, toasts};
+
+/// How long before a new code can be asked for.
+const RESEND_AFTER: u32 = 30;
+const CODE_LENGTH: u32 = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// The address.
+    Email,
+    /// The code from the email.
+    Code,
+    /// The code from the authenticator app.
+    App,
+    /// User name and password.
+    Password,
+    /// Waiting for the browser.
+    Browser,
+}
+
+#[derive(Clone, Copy)]
+struct Flow {
+    store: Store,
+    jobs: Jobs,
+    toasts: ui::Toasts,
+    step: Signal<Step>,
+    email: Signal<String>,
+    code: Signal<String>,
+    /// The emailed code, kept while the authenticator's is asked for.
+    mail_code: Stored<String>,
+    sent_to: Signal<String>,
+    user: Signal<String>,
+    password: Signal<String>,
+    /// The password login also needs a code.
+    need_code: Signal<bool>,
+    offer: Signal<Option<EmailOffer>>,
+    providers: Signal<Vec<SsoButton>>,
+    browser: Signal<Option<SsoBegin>>,
+    cancel: Stored<Arc<AtomicBool>>,
+    busy: Signal<bool>,
+    error: Signal<SharedString>,
+    wait: Signal<u32>,
+}
+
+pub fn sign_in() -> View {
+    let flow = Flow {
+        store: store(),
+        jobs: Jobs::new(),
+        toasts: toasts(),
+        step: signal(Step::Email),
+        email: signal(String::new()),
+        code: signal(String::new()),
+        mail_code: stored(String::new()),
+        sent_to: signal(String::new()),
+        user: signal(String::new()),
+        password: signal(String::new()),
+        need_code: signal(false),
+        offer: signal(None),
+        providers: signal(Vec::new()),
+        browser: signal(None),
+        cancel: stored(Arc::new(AtomicBool::new(false))),
+        busy: signal(false),
+        error: signal(SharedString::default()),
+        wait: signal(0),
+    };
+    // Asked again on every new connection: what is offered is the server's say.
+    effect(move || {
+        flow.store.link.get();
+        untracked(|| flow.ask_the_server());
+    });
+    let wait = flow.wait;
+    set_interval(Duration::from_secs(1), move || {
+        if wait.get_untracked() > 0 {
+            wait.update(|w| *w -= 1);
+        }
+    });
+    view().flex_1().child(
+        scroll().flex_1().child(
+            view()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .child(when(move || flow.store.account.get().is_some(), move || account(flow)))
+                .child(when(move || flow.store.account.get().is_none(), move || card(flow))),
+        ),
+    )
+}
+
+impl Flow {
+    fn ask_the_server(self) {
+        let core = self.store.core();
+        let engine = core.clone();
+        self.jobs.run(&core, async move { (engine.sso_providers().await, engine.email_offer().await) }, move |r| {
+            let Some((providers, offer)) = r else { return };
+            if let Ok(list) = providers {
+                self.providers.set(list);
+            }
+            let offer = offer.ok().flatten();
+            self.offer.set(offer);
+            match self.step.get_untracked() {
+                Step::Email if offer.is_none() => self.step.set(Step::Password),
+                // Back to the address, unless a password is being typed.
+                Step::Password if offer.is_some() && self.user.with_untracked(|u| u.is_empty()) => {
+                    self.step.set(Step::Email)
+                }
+                _ => {}
+            }
+        });
+    }
+
+    fn fail(self, why: impl Into<SharedString>) {
+        self.error.set(why.into());
+    }
+
+    fn signed_in(self, account: &str) {
+        self.code.set(String::new());
+        self.password.set(String::new());
+        self.mail_code.replace(String::new());
+        self.step.set(if self.offer.get_untracked().is_some() { Step::Email } else { Step::Password });
+        self.store.refresh();
+        self.toasts.say(t!("signin.loggedInAs", user = account));
+    }
+
+    /// Asks for a code (`resend`, or the address was just typed), or sends
+    /// the one typed, then the authenticator's when it is needed.
+    fn by_email(self, resend: bool) {
+        let step = self.step.get_untracked();
+        if self.busy.get_untracked() || (resend && self.wait.get_untracked() > 0) {
+            return;
+        }
+        let email = self.email.get_untracked().trim().to_string();
+        let typed = self.code.get_untracked().trim().to_string();
+        let ask = resend || step == Step::Email;
+        if email.is_empty() {
+            return self.fail(t!("signin.enterEmail"));
+        }
+        if !ask && typed.is_empty() {
+            return self.fail(t!("signin.enterCode"));
+        }
+        let (code, totp) = match (ask, step) {
+            (true, _) => (None, None),
+            (_, Step::App) => (Some(self.mail_code.get()), Some(typed.clone())),
+            _ => (Some(typed.clone()), None),
+        };
+        let core = self.store.core();
+        self.busy.set(true);
+        self.error.set(SharedString::default());
+        let engine = core.clone();
+        self.jobs.run(
+            &core,
+            async move { engine.email_sign_in(&email, code.as_deref(), totp.as_deref()).await },
+            move |r| {
+                self.busy.set(false);
+                match r {
+                    Some(Ok(LoginResult::Ok { account, .. })) => self.signed_in(&account),
+                    Some(Ok(LoginResult::NeedEmailCode { to })) => {
+                        self.code.set(String::new());
+                        self.sent_to.set(to);
+                        self.wait.set(RESEND_AFTER);
+                        self.step.set(Step::Code);
+                    }
+                    Some(Ok(LoginResult::NeedCode)) => {
+                        self.mail_code.replace(typed);
+                        self.code.set(String::new());
+                        self.step.set(Step::App);
+                    }
+                    Some(Ok(LoginResult::Failed(e))) => {
+                        self.code.set(String::new());
+                        self.fail(e);
+                    }
+                    Some(Err(e)) => self.fail(format!("{e:#}")),
+                    None => self.fail(t!("signin.failed")),
+                }
+            },
+        );
+    }
+
+    fn by_password(self) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let user = self.user.get_untracked().trim().to_string();
+        let password = self.password.get_untracked();
+        let code = self.code.get_untracked().trim().to_string();
+        if user.is_empty() || password.is_empty() {
+            return self.fail(t!("signin.missingCredentials"));
+        }
+        let core = self.store.core();
+        self.busy.set(true);
+        self.error.set(SharedString::default());
+        let engine = core.clone();
+        self.jobs.run(&core, async move { engine.login(&user, &password, Some(&code)).await }, move |r| {
+            self.busy.set(false);
+            match r {
+                Some(Ok(LoginResult::Ok { account, .. })) => self.signed_in(&account),
+                Some(Ok(LoginResult::NeedCode | LoginResult::NeedEmailCode { .. })) => {
+                    self.need_code.set(true);
+                }
+                Some(Ok(LoginResult::Failed(e))) => self.fail(e),
+                Some(Err(e)) => self.fail(format!("{e:#}")),
+                None => self.fail(t!("signin.failed")),
+            }
+        });
+    }
+
+    /// "Sign in with …": the server starts a browser sign-in for this
+    /// computer; open it and wait.
+    fn by_browser(self, provider: String) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let core = self.store.core();
+        self.busy.set(true);
+        self.error.set(SharedString::default());
+        let engine = core.clone();
+        let waiting = core.clone();
+        self.jobs.run(&core, async move { engine.sso_start(&provider).await }, move |r| {
+            self.busy.set(false);
+            let begin = match r {
+                Some(Ok(begin)) => begin,
+                Some(Err(e)) => return self.fail(format!("{e:#}")),
+                None => return self.fail(t!("signin.failed")),
+            };
+            if let Err(e) = crate::sso::open_browser(&begin.url) {
+                self.toasts.say(t!("signin.openYourself", error = format!("{e:#}")));
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.cancel.replace(cancel.clone());
+            self.browser.set(Some(begin.clone()));
+            self.step.set(Step::Browser);
+            let engine = waiting.clone();
+            self.jobs.run(
+                &waiting,
+                async move { engine.sso_wait(&begin, move || cancel.load(Ordering::Relaxed)).await },
+                move |r| {
+                    // Cancelled from here: the screen already moved on.
+                    if self.step.get_untracked() != Step::Browser {
+                        return;
+                    }
+                    self.browser.set(None);
+                    self.step.set(self.first_step());
+                    match r {
+                        Some(Ok(LoginResult::Ok { account, .. })) => self.signed_in(&account),
+                        Some(Ok(LoginResult::Failed(e))) => self.fail(e),
+                        Some(Ok(_)) => self.fail(t!("signin.unexpected")),
+                        Some(Err(e)) => self.fail(format!("{e:#}")),
+                        None => self.fail(t!("signin.failed")),
+                    }
+                },
+            );
+        });
+    }
+
+    fn first_step(self) -> Step {
+        if self.offer.get_untracked().is_some() { Step::Email } else { Step::Password }
+    }
+
+    fn go(self, step: Step) {
+        self.error.set(SharedString::default());
+        self.code.set(String::new());
+        self.need_code.set(false);
+        self.step.set(step);
+    }
+
+    fn stop_waiting(self) {
+        self.cancel.with(|c| c.store(true, Ordering::Relaxed));
+        self.browser.set(None);
+        self.go(self.first_step());
+    }
+}
+
+/// Which side of the card `step` is on: the card turns over between them.
+fn side(step: Step) -> u8 {
+    match step {
+        Step::Email | Step::Password => 0,
+        Step::Code | Step::App => 1,
+        Step::Browser => 2,
+    }
+}
+
+fn turn(from: f32, to: f32) -> MotionSpec {
+    MotionSpec::new(KeyframeTiming::new(tokens::FLIP as f32 / 2.0).easing(tokens::CURVE))
+        .values(MotionChannel::RotateY, [from, to])
+}
+
+/// The card, turning over when the step moves to its other side.
+fn card(flow: Flow) -> impl IntoElement {
+    let shown = signal(flow.step.get_untracked());
+    let spin = nsh_core::element::motion();
+    let jobs = Jobs::new();
+    effect(move || {
+        let next = flow.step.get();
+        let now = untracked(|| shown.get());
+        if next == now {
+            return;
+        }
+        if side(next) == side(now) || reduce_motion() {
+            shown.set(next);
+            return;
+        }
+        let half = spin.play(turn(0.0, 90.0));
+        jobs.later(async move {
+            half.await;
+            shown.set(next);
+            spin.play(turn(-90.0, 0.0));
+        });
+    });
+    ui::panel()
+        .w(px(400.0))
+        .max_w(relative(1.0))
+        .perspective(px(1100.0))
+        .bind_motion(&spin)
+        .child(dynamic(move || face(flow, shown.get())))
+}
+
+fn error_line(flow: Flow) -> impl IntoElement {
+    when(
+        move || !flow.error.get().is_empty(),
+        move || {
+            text(move || flow.error.get())
+                .text_size(px(13.0))
+                .text_color(move || theme().destructive)
+                .test_id("sign-in-error")
+        },
+    )
+}
+
+fn face(flow: Flow, step: Step) -> View {
+    match step {
+        Step::Email => email_face(flow),
+        Step::Code => code_face(flow, false),
+        Step::App => code_face(flow, true),
+        Step::Password => password_face(flow),
+        Step::Browser => browser_face(flow),
+    }
+}
+
+fn link(words: fn() -> SharedString, on_press: impl Fn() + 'static) -> ButtonElement {
+    ui::button(Look::Quiet, words, on_press)
+}
+
+fn email_face(flow: Flow) -> View {
+    view()
+        .gap_3()
+        .child(ui::title(|| t!("signin.byEmail")))
+        .child(ui::note(move || {
+            if flow.offer.get().is_some_and(|o| !o.create) { t!("signin.intro") } else { t!("signin.introCreates") }
+        }))
+        .child(
+            ui::text_box(flow.email)
+                .placeholder(t!("signin.emailAddress"))
+                .label(t!("signin.emailAddress"))
+                .test_id("email")
+                .auto_focus(true)
+                .on_submit(move |_: &str| flow.by_email(false)),
+        )
+        .child(error_line(flow))
+        .child(
+            ui::button(Look::Primary, || t!("signin.sendCode"), move || flow.by_email(false))
+                .disabled(move || flow.busy.get())
+                .test_id("send-code"),
+        )
+        .child(other_ways(flow))
+}
+
+/// The password and the browser buttons under the email field.
+fn other_ways(flow: Flow) -> impl IntoElement {
+    let password_allowed = move || !flow.store.cfg.get().flag("hide-account-password-login");
+    view()
+        .gap_2()
+        .child(when(password_allowed, move || link(|| t!("signin.usePassword").into(), move || flow.go(Step::Password))))
+        .child(providers(flow))
+}
+
+fn providers(flow: Flow) -> impl IntoElement {
+    view().gap_2().child(each(
+        move || flow.providers.get(),
+        |p: &SsoButton| p.id.clone(),
+        move |item: ReadSignal<SsoButton>, _| {
+            let name = move || SharedString::from(item.get().label);
+            ui::button(Look::Soft, name, move || flow.by_browser(item.with_untracked(|p| p.id.clone())))
+                .disabled(move || flow.busy.get())
+        },
+    ))
+}
+
+fn code_face(flow: Flow, app: bool) -> View {
+    let to = move || flow.sent_to.get();
+    view()
+        .gap_3()
+        .child(ui::title(move || if app { t!("signin.appCodeTitle") } else { t!("signin.checkEmail") }))
+        .child(ui::note(move || {
+            if app {
+                t!("signin.twoStepHint")
+            } else if flow.offer.get().is_some_and(|o| o.open) {
+                t!("signin.codeSent", email = to())
+            } else {
+                t!("signin.codeMaybeSent", email = to())
+            }
+        }))
+        .child(if app {
+            // A recovery code is longer than six digits and has letters.
+            ui::text_box(flow.code)
+                .label(t!("signin.verificationCode"))
+                .placeholder(t!("signin.verificationCode"))
+                .auto_focus(true)
+                .on_submit(move |_: &str| flow.by_email(false))
+                .into_element()
+        } else {
+            code_boxes(flow).into_element()
+        })
+        .child(error_line(flow))
+        .child(
+            ui::button(Look::Primary, || t!("signin.signIn"), move || flow.by_email(false))
+                .disabled(move || flow.busy.get())
+                .test_id("sign-in"),
+        )
+        .child(when(
+            move || !app,
+            move || {
+                link(
+                    || t!("signin.sendAgain").into(),
+                    move || flow.by_email(true),
+                )
+                .disabled(move || flow.busy.get() || flow.wait.get() > 0)
+            },
+        ))
+        .child(when(
+            move || !app && flow.wait.get() > 0,
+            move || ui::note(move || t!("signin.sendAgainIn", seconds = flow.wait.get())),
+        ))
+        .child(link(|| t!("signin.otherAddress").into(), move || flow.go(Step::Email)))
+}
+
+fn code_boxes(flow: Flow) -> impl IntoElement {
+    otp_input()
+        .length(CODE_LENGTH)
+        .value(move || Some(SharedString::from(flow.code.get())))
+        .accessibility_label(t!("signin.verificationCode"))
+        .test_id("code")
+        .flex_row()
+        .justify_center()
+        .gap_2()
+        .cell_style(|s| {
+            s.w(px(44.0))
+                .h(px(54.0))
+                .items_center()
+                .justify_center()
+                .rounded(px(radius::CONTROL))
+                .border_1()
+                .border_color(move || theme().input)
+                .bg(move || theme().background)
+                .text_size(px(22.0))
+                .font_weight(FontWeight::BOLD)
+        })
+        .cell_class("focus:border-ring focus:border-2")
+        .on_change(move |v: &SharedString| {
+            flow.code.set(v.to_string());
+            if v.len() as u32 == CODE_LENGTH {
+                flow.by_email(false);
+            }
+        })
+}
+
+fn password_face(flow: Flow) -> View {
+    let allowed = move || !flow.store.cfg.get().flag("hide-account-password-login");
+    view()
+        .gap_3()
+        .child(ui::title(|| t!("settings.account.title")))
+        .child(when(allowed, move || {
+            view()
+                .gap_3()
+                .child(ui::note(|| t!("settings.account.hint", app = "Orbitdesk")))
+                .child(
+                    ui::text_box(flow.user)
+                        .placeholder(t!("signin.userName"))
+                        .label(t!("signin.userName"))
+                        .test_id("user")
+                        .auto_focus(true)
+                        .on_submit(move |_: &str| flow.by_password()),
+                )
+                .child(
+                    ui::text_box(flow.password)
+                        .placeholder(t!("settings.security.password"))
+                        .label(t!("settings.security.password"))
+                        .masked(true)
+                        .test_id("password")
+                        .on_submit(move |_: &str| flow.by_password()),
+                )
+                .child(when(
+                    move || flow.need_code.get(),
+                    move || {
+                        view()
+                            .gap_2()
+                            .child(ui::note(|| t!("signin.codeOptional")))
+                            .child(
+                                ui::text_box(flow.code)
+                                    .placeholder(t!("signin.verificationCode"))
+                                    .label(t!("signin.verificationCode"))
+                                    .on_submit(move |_: &str| flow.by_password()),
+                            )
+                    },
+                ))
+                .child(
+                    ui::button(Look::Primary, || t!("signin.logIn"), move || flow.by_password())
+                        .disabled(move || flow.busy.get())
+                        .test_id("log-in"),
+                )
+        }))
+        .child(when(
+            move || !allowed() && flow.providers.get().is_empty(),
+            move || ui::note(|| t!("signin.ssoOnly")),
+        ))
+        .child(error_line(flow))
+        .child(providers(flow))
+        .child(when(
+            move || flow.offer.get().is_some(),
+            move || link(|| t!("signin.byEmail").into(), move || flow.go(Step::Email)),
+        ))
+}
+
+fn browser_face(flow: Flow) -> View {
+    let code = move || flow.browser.get().map(|b| b.code).unwrap_or_default();
+    let url = move || flow.browser.get_untracked().map(|b| b.url).unwrap_or_default();
+    view()
+        .gap_3()
+        .child(ui::title(|| t!("signin.browserTitle")))
+        .child(ui::note(|| t!("signin.browserCheck")))
+        .child(
+            text(code)
+                .self_center()
+                .text_size(px(30.0))
+                .font_weight(FontWeight::BOLD)
+                .tabular_nums(),
+        )
+        .child(ui::note(|| t!("signin.browserNoPage")))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(ui::icon_text_button(Look::Soft, Icon::Up, || t!("signin.openAgain"), move || {
+                    if let Err(e) = crate::sso::open_browser(&url()) {
+                        flow.fail(format!("{e:#}"));
+                    }
+                }))
+                .child(ui::icon_text_button(Look::Soft, Icon::Copy, || t!("signin.copyLink"), move || {
+                    let _ = set_clipboard_text(url());
+                    flow.toasts.say(t!("signin.linkCopied"));
+                })),
+        )
+        .child(error_line(flow))
+        .child(link(|| t!("common.cancel").into(), move || flow.stop_waiting()))
+}
+
+/// Who is signed in, and signing out.
+fn account(flow: Flow) -> impl IntoElement {
+    let store = flow.store;
+    let managed = move || store.cfg.get().is_managed();
+    ui::panel()
+        .w(px(400.0))
+        .max_w(relative(1.0))
+        .child(ui::title(|| t!("settings.account.title")))
+        .child(ui::note(|| t!("settings.account.loggedInAs")))
+        .child(
+            text(move || store.account.get().unwrap_or_default())
+                .text_size(px(20.0))
+                .font_weight(FontWeight::BOLD)
+                .test_id("account-name"),
+        )
+        .child(when(managed, move || ui::note(|| t!("settings.account.managed"))))
+        .child(
+            ui::button(Look::Soft, || t!("settings.account.logOut"), move || {
+                let core = store.core();
+                let engine = core.clone();
+                flow.jobs.run(&core, async move { engine.logout().await }, move |r| {
+                    store.refresh();
+                    match r {
+                        Some(Err(e)) => flow.toasts.say(format!("{e:#}")),
+                        _ => flow.toasts.say(t!("signin.loggedOut")),
+                    }
+                });
+                store.refresh();
+            })
+            .test_id("log-out"),
+        )
+}

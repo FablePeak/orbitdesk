@@ -1,0 +1,96 @@
+//! The app's button: a coral primary that sinks onto its lower edge, and the
+//! soft, quiet and danger ones.
+
+use nsh_base::{ButtonElement, button as base_button, theme};
+use nsh_core::prelude::*;
+
+use super::{Eased, Icon, icon, motion, radius, theme as tokens};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// The screen's main action.
+    Primary,
+    /// A secondary action.
+    Soft,
+    /// One among many; no background until hovered.
+    Quiet,
+    /// Ends or removes something.
+    Danger,
+}
+
+/// The height of a button and of anything that lines up with one.
+pub const HEIGHT: f32 = 44.0;
+/// The primary button's lower edge.
+const EDGE: f32 = 3.0;
+
+fn base(look: Look, on_press: impl Fn() + 'static) -> ButtonElement {
+    let button = base_button()
+        .on_press(on_press)
+        .flex_row()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .rounded(px(radius::CONTROL))
+        .text_size(px(15.0))
+        .whitespace_nowrap()
+        .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring).outline_offset(px(2.0)))
+        .disabled_style(|s| s.opacity(0.5))
+        .transition_colors()
+        .eased(motion::INSTANT);
+    match look {
+        Look::Primary => button
+            .h(px(HEIGHT + EDGE))
+            .bg(move || theme().primary)
+            .border_b(px(EDGE))
+            .border_color(tokens::primary_edge)
+            .text_color(move || theme().primary_foreground)
+            .font_weight(FontWeight::SEMIBOLD)
+            .hover(|s| s.bg(move || theme().primary.opacity(0.92)))
+            .active(|s| s.h(px(HEIGHT)).mt(px(EDGE)).border_b(px(0.0))),
+        Look::Soft => button
+            .h(px(HEIGHT))
+            .bg(move || theme().secondary)
+            .text_color(move || theme().secondary_foreground)
+            .font_weight(FontWeight::MEDIUM)
+            .hover(|s| s.bg(move || theme().secondary.opacity(0.75)))
+            .active(|s| s.bg(move || theme().secondary.opacity(0.6))),
+        Look::Quiet => button
+            .h(px(HEIGHT))
+            .text_color(move || theme().muted_foreground)
+            .hover(|s| s.bg(move || theme().accent).text_color(move || theme().foreground))
+            .active(|s| s.bg(move || theme().accent.opacity(0.7))),
+        Look::Danger => button
+            .h(px(HEIGHT))
+            .bg(move || theme().secondary)
+            .text_color(move || theme().destructive)
+            .font_weight(FontWeight::SEMIBOLD)
+            .hover(|s| s.bg(move || theme().destructive.opacity(0.14)))
+            .active(|s| s.bg(move || theme().destructive.opacity(0.22))),
+    }
+}
+
+/// A button that says what it does.
+pub fn button(look: Look, label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'static) -> ButtonElement {
+    base(look, on_press).px_4().child(text(label))
+}
+
+/// The same, with an icon before the words.
+pub fn icon_text_button(
+    look: Look,
+    which: Icon,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    base(look, on_press).px_3().child(icon(which)).child(text(label))
+}
+
+/// A square button with only an icon; `label` is what screen readers say.
+pub fn icon_button<S: Into<SharedString>>(
+    look: Look,
+    which: Icon,
+    label: impl Fn() -> S + 'static,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    base(look, on_press).w(px(HEIGHT)).accessibility_label(move || Some(label().into())).child(icon(which))
+}
