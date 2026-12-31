@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "解除封鎖使用者輸入",
   "toolbar.unpin": "自動隱藏工具列",
   "toolbar.zoomCursor": "放大游標",
+  "tunnels.add": "轉送連接埠",
   "tunnels.connections": "%{count} 個開啟的連線",
   "tunnels.empty": "尚無轉送的連接埠",
   "tunnels.enterRemotePort": "請輸入遠端連接埠。",

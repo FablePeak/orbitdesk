@@ -7,7 +7,7 @@ use nsh_base::{tab, tabs, theme};
 use nsh_core::prelude::*;
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Call, Session, dialogs, files, screen, term, toolbar};
+use super::{Call, Session, dialogs, files, screen, term, toolbar, tunnels};
 use crate::screens::store::{Place, Store, store};
 use crate::ui::{self, Eased, Icon, Look, motion, radius, theme as tokens};
 
@@ -155,7 +155,8 @@ fn in_front(store: Store, session: Session, on_top: Signal<bool>) -> View {
         _ if has_screen(kind) => screen::screen(session, on_move),
         SessionKind::FileTransfer => files::files_view(store, session),
         SessionKind::Terminal => term::terminal_view(session),
-        _ => view().flex_1(),
+        // What is left: port forwarding.
+        _ => tunnels::tunnels_view(session),
     };
     view()
         .flex_1()

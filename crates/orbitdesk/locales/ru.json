@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Разблокировать ввод пользователя",
   "toolbar.unpin": "Скрывать панель автоматически",
   "toolbar.zoomCursor": "Увеличить курсор",
+  "tunnels.add": "Перенаправить порт",
   "tunnels.connections": "Открытых подключений: %{count}",
   "tunnels.empty": "Проброшенных портов пока нет",
   "tunnels.enterRemotePort": "Введите удалённый порт.",

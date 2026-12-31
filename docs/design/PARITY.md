@@ -73,7 +73,7 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 ## Terminal, tunnels, recordings
 
 - [x] Terminal window (`terminal.rs`)
-- [ ] Tunnels: local port, remote host, remote port, add, remove, open connections, RDP launch (`tunnels.rs`)
+- [x] Tunnels: local port, remote host, remote port, add, remove, open connections, RDP launch (`tunnels.rs`)
 - [ ] Recordings: list, play, export to AVI with progress (`recordings.rs`)
 
 ## Incoming (`cm.rs`)
@@ -99,19 +99,24 @@ Settings and Incoming is written but not tried yet, so it stays unticked.
 The session window was tried on Windows between two copies on one computer,
 over a direct connection: password, the picture, the toolbar, the display and
 actions menus, the custom quality dialog, a chat message out, the quality
-monitor, disconnecting and moving the mouse; in a file session: listing both
-sides, opening folders, a new folder and its deletion on the other side, a
-file each way, and the keyboard in a list; in a terminal: the shell of a
-Windows host, typing Vietnamese, colors, the cursor, history, scrolling back
-and the shell's end. Buttons, keys and the wheel are
-covered by tests of what is sent, not tried live (on one computer they would
-have driven the desktop itself). Everything else there is untried.
+monitor, disconnecting and moving the mouse. Buttons, keys and the wheel on
+the picture are covered by tests of what is sent, not tried live (on one
+computer they would have driven the desktop itself).
+
+The other sessions, the same way. Files: listing both sides, opening folders,
+a new folder and its deletion on the other side, a file each way, and the
+keyboard in a list. Terminal: the shell of a Windows host, typing Vietnamese,
+colors, the cursor, history, scrolling back and the shell's end. Tunnels: a
+forward that carries bytes both ways, the count of open connections, a port
+forwarded twice and removing. Remote Desktop was not tried: it would open a
+client onto this same computer. Everything else there is untried.
 
 - Updates open the release page to download, until nsh's updater replaces
   `update.rs`.
 - A session can't move to a window of its own yet: with "separate windows"
   for displays, each display opens in a tab.
-- Tunnel sessions connect but show nothing yet.
 - A terminal can't paste, as before.
+- The 3D scene appears about three seconds after Home first opens, once its
+  shader has compiled; later visits show it at once.
 - The middle, back and forward buttons click but can't be held
   (longbridge/nsh#9365, FablePeak/orbitdesk#1).

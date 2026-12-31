@@ -68,14 +68,21 @@ fn copy(toasts: Toasts, words: SharedString, said: &'static str) {
     toasts.say(t!(said));
 }
 
-/// Opens a session with `id`, or says what is wrong with it.
-fn connect(store: Store, id: &str, kind: SessionKind) {
+/// `id` as it can be dialed; says so when it can't.
+fn dialable(store: Store, id: &str) -> Option<String> {
     let id = id.trim();
     if orbitdesk_proto::id::normalize(id).is_none() && crate::controller::parse_direct(id).is_none() {
         store.toasts.say(t!("id.enterIdOrIp"));
-        return;
+        return None;
     }
-    super::session::open(store, id.to_string(), String::new(), kind);
+    Some(id.to_string())
+}
+
+/// Opens a session with `id`, or says what is wrong with it.
+fn connect(store: Store, id: &str, kind: SessionKind) {
+    if let Some(id) = dialable(store, id) {
+        super::session::open(store, id, String::new(), kind);
+    }
 }
 
 /// The kinds of session besides control, unless the organization hid them.
@@ -116,10 +123,19 @@ fn control_panel(state: State) -> impl IntoElement {
     let more = ui::menu(
         ui::icon_button(Look::Soft, Icon::Down, || t!("home.moreWays"), || {}),
         move || {
-            other_kinds(store)
+            let mut entries: Vec<Entry> = other_kinds(store)
                 .into_iter()
                 .map(|(i, key, kind)| Entry::new(i, t!(key), move || connect(store, &target.get_untracked(), kind)))
-                .collect()
+                .collect();
+            // Remote Desktop goes over a tunnel, so it is hidden with them.
+            if !store.cfg.with_untracked(|c| c.flag("hide-toolbar-tcp-tunneling")) {
+                entries.push(Entry::new(Icon::Screens, t!("peer.rdp"), move || {
+                    if let Some(id) = dialable(store, &target.get_untracked()) {
+                        super::session::open_remote_desktop(store, id);
+                    }
+                }));
+            }
+            entries
         },
     );
     ui::panel()

@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "ユーザー入力のブロックを解除",
   "toolbar.unpin": "ツールバーを自動的に隠す",
   "toolbar.zoomCursor": "カーソルを拡大",
+  "tunnels.add": "ポートを転送",
   "tunnels.connections": "%{count} 件の接続が開いています",
   "tunnels.empty": "まだ転送中のポートはありません",
   "tunnels.enterRemotePort": "リモートポートを入力してください。",

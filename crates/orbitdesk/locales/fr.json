@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Débloquer la saisie de l'utilisateur",
   "toolbar.unpin": "Masquer automatiquement la barre d'outils",
   "toolbar.zoomCursor": "Agrandir le curseur",
+  "tunnels.add": "Rediriger le port",
   "tunnels.connections": "%{count} connexions ouvertes",
   "tunnels.empty": "Aucun port redirigé pour l'instant",
   "tunnels.enterRemotePort": "Saisissez le port distant.",

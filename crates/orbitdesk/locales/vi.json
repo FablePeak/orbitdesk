@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Bỏ chặn thao tác của người dùng",
   "toolbar.unpin": "Tự ẩn thanh công cụ",
   "toolbar.zoomCursor": "Phóng to con trỏ",
+  "tunnels.add": "Chuyển tiếp cổng",
   "tunnels.connections": "%{count} kết nối đang mở",
   "tunnels.empty": "Chưa có cổng nào được chuyển tiếp",
   "tunnels.enterRemotePort": "Nhập cổng từ xa.",

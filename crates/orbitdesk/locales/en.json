@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Unblock user input",
   "toolbar.unpin": "Hide the toolbar on its own",
   "toolbar.zoomCursor": "Zoom cursor",
+  "tunnels.add": "Forward port",
   "tunnels.connections": "%{count} open connections",
   "tunnels.empty": "No ports forwarded yet",
   "tunnels.enterRemotePort": "Enter the remote port.",

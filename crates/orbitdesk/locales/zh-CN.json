@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "解除阻止用户输入",
   "toolbar.unpin": "自动隐藏工具栏",
   "toolbar.zoomCursor": "放大光标",
+  "tunnels.add": "转发端口",
   "tunnels.connections": "%{count} 个打开的连接",
   "tunnels.empty": "暂无转发的端口",
   "tunnels.enterRemotePort": "请输入远程端口。",

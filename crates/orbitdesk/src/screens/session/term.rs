@@ -108,6 +108,11 @@ impl Terminal {
         self.live = false;
     }
 
+    /// Another shell is coming: the old screen goes, the measures stay.
+    pub fn reset(&mut self) {
+        *self = Terminal { area: self.area, cell: self.cell, ..Terminal::default() };
+    }
+
     pub fn resized(&mut self, width: f32, height: f32) -> Option<Msg> {
         self.area = (width, height);
         self.fit()

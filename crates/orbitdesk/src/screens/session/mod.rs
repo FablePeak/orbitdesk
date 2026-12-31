@@ -10,6 +10,7 @@ mod picture;
 mod screen;
 mod term;
 mod toolbar;
+mod tunnels;
 mod view;
 
 use std::sync::Arc;
@@ -27,10 +28,12 @@ pub use self::model::{AskKind, Call, ChatLine, Dialog, State};
 use self::model::{Effect, Setup, apply};
 use self::picture::Picture;
 use self::term::Terminal;
+use self::tunnels::Tunnels;
 pub use self::view::sessions;
 use super::store::{Place, Store};
 use crate::config::ViewOpts;
-use crate::controller::{self, Event, FileCmd};
+use crate::tunnel::Forward;
+use crate::controller::{self, Event, FileCmd, TunnelCmd};
 
 /// What a session holds that no screen reads as it is.
 struct Live {
@@ -57,6 +60,8 @@ pub struct Session {
     /// A terminal session's screen, and a count of the changes to it.
     terminal: Stored<Terminal>,
     term_version: Signal<u64>,
+    /// The forwards of a tunnel session.
+    tunnels: Signal<Tunnels>,
     live: Stored<Live>,
 }
 
@@ -92,7 +97,14 @@ pub fn open(store: Store, target: String, password: String, kind: SessionKind) {
     open_on(store, target, password, kind, None);
 }
 
-fn open_on(store: Store, target: String, password: String, kind: SessionKind, display: Option<u8>) {
+/// A tunnel session that forwards the other computer's Remote Desktop and
+/// starts the client here on it.
+pub fn open_remote_desktop(store: Store, target: String) {
+    let session = open_on(store, target, String::new(), SessionKind::Tunnel, None);
+    session.tunnels.update(|t| t.remote_desktop = true);
+}
+
+fn open_on(store: Store, target: String, password: String, kind: SessionKind, display: Option<u8>) -> Session {
     let cfg = store.core().cfg();
     let sessions = store.sessions;
     let id = sessions.next.with(|n| {
@@ -103,7 +115,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     let setup = Setup { split_displays: cfg.displays_in_windows, want_display: display, ask_for_note: cfg.ask_for_note() };
     let ring = Arc::new(Notify::new());
     let rung = ring.clone();
-    let (owner, (state, files, terminal, term_version, live)) = create_root(move || {
+    let (owner, (state, files, terminal, term_version, tunnels, live)) = create_root(move || {
         let live = Live {
             target,
             password,
@@ -116,9 +128,9 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
         };
         let files = if kind == SessionKind::FileTransfer { Files::new() } else { Files::default() };
         let state = signal(State::new(kind, cfg.quality, cfg.codec, opts));
-        (state, signal(files), stored(Terminal::default()), signal(0_u64), stored(live))
+        (state, signal(files), stored(Terminal::default()), signal(0_u64), signal(Tunnels::default()), stored(live))
     });
-    let session = Session { id, owner, state, files, terminal, term_version, live };
+    let session = Session { id, owner, state, files, terminal, term_version, tunnels, live };
     session.connect(store);
     owner.run(move || {
         spawn(async move {
@@ -132,6 +144,7 @@ fn open_on(store: Store, target: String, password: String, kind: SessionKind, di
     sessions.front.set(id);
     sessions.deck.set(false);
     store.place.set(Place::Sessions);
+    session
 }
 
 impl Session {
@@ -169,6 +182,7 @@ impl Session {
 
     fn hang_up(&self) {
         self.send(Msg::Bye("closed".into()));
+        self.tunnels.update(Tunnels::closed);
         self.live.with(|l| {
             l.handle = None;
             l.picture.clear();
@@ -222,6 +236,8 @@ impl Session {
                 Event::Transfer { xfer, file, bytes, done, error } => {
                     self.browse(|f| f.progress(xfer, file, bytes, done, error))
                 }
+                Event::Forward { fwd, bound, error } => self.forwarded(fwd, bound, error),
+                Event::Tunnels(open) => self.tunnels.update(|t| t.connections = open),
                 other => {
                     match &other {
                         Event::Connected { info, .. } if state.kind == SessionKind::FileTransfer => {
@@ -231,10 +247,18 @@ impl Session {
                         Event::Connected { .. } if state.kind == SessionKind::Terminal => {
                             self.terminal(Terminal::connected)
                         }
-                        Event::Closed(_) => self.terminal(|t| {
-                            t.disconnected();
-                            None
-                        }),
+                        Event::Connected { perms, .. } if state.kind == SessionKind::Tunnel && perms.tunnel => {
+                            if let Some(fwd) = self.tunnels.with_untracked(Tunnels::wanted) {
+                                self.forward(fwd);
+                            }
+                        }
+                        Event::Closed(_) => {
+                            self.tunnels.update(Tunnels::closed);
+                            self.terminal(|t| {
+                                t.disconnected();
+                                None
+                            });
+                        }
                         _ => {}
                     }
                     effects.extend(apply(&mut state, &setup, now, other))
@@ -295,6 +319,37 @@ impl Session {
         self.terminal.with(|t| t.ended.clone())
     }
 
+    /// Asks to listen for a forward.
+    fn forward(&self, fwd: Forward) {
+        self.tunnel_command(TunnelCmd::Add(fwd));
+    }
+
+    fn stop_forward(&self, bound: u16) {
+        self.tunnel_command(TunnelCmd::Remove(bound));
+        self.tunnels.update(|t| t.remove(bound));
+    }
+
+    fn tunnel_command(&self, cmd: TunnelCmd) {
+        self.live.with(|l| {
+            if let Some(handle) = &l.handle {
+                let _ = handle.tunnels.send(cmd);
+            }
+        });
+    }
+
+    /// A forward was made or refused; Remote Desktop's starts the client.
+    fn forwarded(&self, fwd: Forward, bound: Option<u16>, error: Option<String>) {
+        let mut next = self.tunnels.get_untracked();
+        let error = error.unwrap_or_else(|| t!("tunnels.failed").to_string());
+        if let Some(port) = next.answered(fwd, bound, error) {
+            let address = format!("127.0.0.1:{port}");
+            if !tunnels::start_client(&address) {
+                next.error = Some(t!("tunnels.noRdp", address = address).to_string());
+            }
+        }
+        self.tunnels.set(next);
+    }
+
     /// Sends what is selected on one side to the other.
     fn transfer(&self, from: Side) {
         let mut files = self.files.get_untracked();
@@ -333,6 +388,10 @@ impl Session {
     /// Starts over, as the Reconnect button asks.
     pub fn reconnect(&self, store: Store) {
         self.hang_up();
+        self.terminal(|t| {
+            t.reset();
+            None
+        });
         let cfg = store.core().cfg();
         let old = self.state.get_untracked();
         self.state.set(State::new(old.kind, cfg.quality, cfg.codec, old.opts));

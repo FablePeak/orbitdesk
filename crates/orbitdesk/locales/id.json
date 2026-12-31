@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Buka blokir input pengguna",
   "toolbar.unpin": "Sembunyikan bilah alat otomatis",
   "toolbar.zoomCursor": "Perbesar kursor",
+  "tunnels.add": "Teruskan port",
   "tunnels.connections": "%{count} koneksi terbuka",
   "tunnels.empty": "Belum ada port yang diteruskan",
   "tunnels.enterRemotePort": "Masukkan port jarak jauh.",

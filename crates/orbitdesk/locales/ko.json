@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "사용자 입력 차단 해제",
   "toolbar.unpin": "도구 모음 자동 숨기기",
   "toolbar.zoomCursor": "커서 확대",
+  "tunnels.add": "포트 전달",
   "tunnels.connections": "열린 연결 %{count}개",
   "tunnels.empty": "아직 포워딩된 포트가 없습니다",
   "tunnels.enterRemotePort": "원격 포트를 입력하세요.",

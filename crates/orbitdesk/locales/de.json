@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Benutzereingabe freigeben",
   "toolbar.unpin": "Symbolleiste automatisch ausblenden",
   "toolbar.zoomCursor": "Mauszeiger vergrößern",
+  "tunnels.add": "Port weiterleiten",
   "tunnels.connections": "%{count} offene Verbindungen",
   "tunnels.empty": "Noch keine Ports weitergeleitet",
   "tunnels.enterRemotePort": "Geben Sie den Remote-Port ein.",

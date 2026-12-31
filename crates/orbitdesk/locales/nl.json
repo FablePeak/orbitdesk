@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Gebruikersinvoer deblokkeren",
   "toolbar.unpin": "Werkbalk automatisch verbergen",
   "toolbar.zoomCursor": "Cursor vergroten",
+  "tunnels.add": "Poort doorsturen",
   "tunnels.connections": "%{count} open verbindingen",
   "tunnels.empty": "Nog geen doorgeschakelde poorten",
   "tunnels.enterRemotePort": "Voer de externe poort in.",

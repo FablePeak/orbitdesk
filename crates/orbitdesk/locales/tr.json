@@ -569,6 +569,7 @@
   "toolbar.unblockInput": "Kullanıcı girişinin engelini kaldır",
   "toolbar.unpin": "Araç çubuğunu otomatik gizle",
   "toolbar.zoomCursor": "İmleci büyüt",
+  "tunnels.add": "Bağlantı noktasını yönlendir",
   "tunnels.connections": "%{count} açık bağlantı",
   "tunnels.empty": "Henüz yönlendirilen port yok",
   "tunnels.enterRemotePort": "Uzak portu girin.",
