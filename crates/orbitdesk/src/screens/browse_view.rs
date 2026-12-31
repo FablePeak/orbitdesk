@@ -125,7 +125,8 @@ pub fn book_bar(store: Store) -> impl IntoElement {
         ))
         .child(when(
             move || tags.with(|t| t.is_empty()),
-            move || ui::note(|| t!("tags.none")).text_color(tokens::stage_muted),
+            // Onto two lines where the bar is narrow, rather than cut off.
+            move || ui::note(|| t!("tags.none")).text_color(tokens::stage_muted).flex_shrink(1.0).min_w(px(0.0)),
         ));
     view()
         .relative()
