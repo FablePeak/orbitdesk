@@ -67,6 +67,7 @@ mod hostlock;
 mod i18n;
 mod input;
 mod lan;
+mod leftovers;
 mod punch;
 mod video;
 mod printer;
@@ -101,6 +102,11 @@ pub fn run() -> Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,pulseaudio::client::reactor=off".into()))
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Not for people: what a session changed starts it, to undo that should
+    // this program be killed.
+    if args.first().map(String::as_str) == Some("undo-watch") {
+        return leftovers::watch(args.get(1).context("usage: orbitdesk undo-watch <pid>")?.parse()?);
+    }
     if args.first().map(String::as_str) == Some("host") {
         guess_display();
     }
@@ -114,6 +120,8 @@ pub fn run() -> Result<()> {
             let lock = hostlock::take_over(Duration::from_secs(6));
             if lock.is_none() {
                 tracing::info!("another Orbitdesk process shares this computer; this window only connects to others");
+            } else {
+                leftovers::undo_left();
             }
             let core = core::Core::start_as(config::Config::load()?, rt.handle().clone(), lock.is_some());
             let r = screens::run(core);
@@ -124,6 +132,7 @@ pub fn run() -> Result<()> {
             let service = args.iter().any(|a| a == "--service");
             actions::AS_SERVICE.store(service, std::sync::atomic::Ordering::Relaxed);
             let lock = hostlock::acquire_blocking(|| eprintln!("waiting: the Orbitdesk app (or another host) is sharing this computer"));
+            leftovers::undo_left();
             let core = core::Core::start(config::Config::load()?, rt.handle().clone());
             let r = rt.block_on(headless_host(core, service));
             drop(lock);

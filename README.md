@@ -826,7 +826,24 @@ It needs the Privacy mode permission, which the host can switch off in the
 connection window and the server can forbid with a strategy
 (`allow_privacy`). It works on Linux with X11 (Composite extension), Windows
 10 2004 or later, and macOS up to 14; Wayland isn't supported. It hides the
-screen, but on Linux it doesn't block the local keyboard and mouse.
+screen, but on Linux it doesn't block the local keyboard and mouse. The black
+stays over the whole screen when a display is added or moved and when its
+resolution changes.
+
+### What comes back after a session
+
+When a session ends, privacy mode and blocked input end with it, and screen
+sizes it changed go back. That holds when Orbitdesk is killed too: on Linux
+and Windows a second process (`orbitdesk undo-watch`) waits for that and puts
+back what is still as the session left it; failing that, the next Orbitdesk to
+share the computer does.
+
+### Received files
+
+A file that is sent has its name only once it is whole: until then it is
+`name.orbitdesk-part` beside it, which is what stays should either program be
+killed or the power go. No file that was there is written over; the new one
+gets a number, as in `name (1)`.
 
 ### Power actions
 

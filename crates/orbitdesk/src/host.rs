@@ -761,7 +761,7 @@ async fn serve(
     let follow = (kind == SessionKind::Control && perms.view).then(|| crate::follow::Follow::spawn(follow_tx));
     let mut rx = e.rx;
     // Displays whose size the person connected changed: their size before.
-    let mut resized: std::collections::HashMap<u8, (u32, u32)> = std::collections::HashMap::new();
+    let mut resized: std::collections::HashMap<u8, (String, (u32, u32))> = std::collections::HashMap::new();
     let result: Result<()> = async {
         update_audio!();
         if kind == SessionKind::Control && perms.input {
@@ -996,15 +996,18 @@ async fn serve(
                         Msg::SetResolution { display, width, height } if kind == SessionKind::Control && perms.input => {
                             let i = display as usize;
                             let r = tokio::task::spawn_blocking(move || {
-                                let before = crate::resolution::modes(i).map(|m| m.current);
-                                crate::resolution::set(i, width, height).map(|_| (before, crate::resolution::modes(i)))
+                                // Written down before it is done, so that it
+                                // comes back though this program is killed.
+                                let name = crate::resolution::name(i)?;
+                                let before = crate::leftovers::here().resize(&crate::leftovers::Here, &name, (width, height))?;
+                                anyhow::Ok((name, before, crate::resolution::modes(i)))
                             })
                             .await?;
                             match r {
-                                Ok((before, now)) => {
+                                Ok((name, before, now)) => {
                                     info!("{who} set display {} to {width}x{height}", i + 1);
-                                    if let Some(b) = before {
-                                        resized.entry(display).or_insert(b);
+                                    if before != (width, height) {
+                                        resized.entry(display).or_insert((name, before));
                                     }
                                     ctl.relist.store(true, Ordering::Release);
                                     ctl.force_full.store(true, Ordering::Release);
@@ -1340,8 +1343,11 @@ async fn serve(
     if !resized.is_empty() {
         // Put back the sizes the session changed.
         let _ = tokio::task::spawn_blocking(move || {
-            for (d, (w, h)) in resized {
-                match crate::resolution::set(d as usize, w, h) {
+            for (d, (name, (w, h))) in resized {
+                // By name, as the displays' order may have changed; but macOS
+                // gives two alike displays one name.
+                let r = if cfg!(target_os = "macos") { crate::resolution::set(d as usize, w, h) } else { crate::resolution::set_named(&name, w, h) };
+                match r.map(|_| crate::leftovers::here().resized(&name, (w, h))) {
                     Ok(()) => info!("display {} back to {w}x{h}", d + 1),
                     Err(e) => warn!("putting display {} back to {w}x{h}: {e:#}", d + 1),
                 }
@@ -1550,7 +1556,8 @@ mod tests {
         assert!(going.cancel.load(Ordering::Relaxed), "still being read");
         assert_eq!(downloads.keys().collect::<Vec<_>>(), [&2]);
         assert_eq!(uploads.expected(), [1]);
-        assert!(dir.join("by hand").exists() && !dir.join("copied").exists());
+        let part = |name: &str| dir.join(format!("{name}.orbitdesk-part"));
+        assert!(part("by hand").exists() && !part("copied").exists() && !dir.join("copied").exists());
         drop(uploads);
         let _ = std::fs::remove_dir_all(&dir);
     }
