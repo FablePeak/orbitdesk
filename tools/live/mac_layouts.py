@@ -186,5 +186,18 @@ def what_waits():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def plus_sign():
+    """Which of a Mac's own keys a program's Command and "+" answers to: the row's (24), with Shift as a person presses it, and the keypad's (69)."""
+    for name, row in (("US", "24"), ("French", "44"), ("German", "30"), ("Spanish-ISO", "30"), ("US", "24")):
+        i = "com.apple.keylayout." + name
+        sh([str(L), i], quiet=True)
+        check(sh([str(L)], quiet=True)[1].strip() == i, f"{name}: the layout is chosen")
+        note(f"{name}: the keys it has for these", sh([str(P), "table", "+=/"], quiet=True)[1].strip().replace("\n", " | "))
+        for k in (row, "69", "70", "75", "44"):
+            note(f"{name}: key {k} with Command, and with Command and Shift", (got(k + "+cmd"), got(k + "+cmd+shift")))
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

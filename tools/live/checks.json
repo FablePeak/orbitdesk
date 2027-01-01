@@ -59,6 +59,11 @@
    "name": "probe-waits-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py begin what_waits"
+  },
+  {
+   "name": "probe-plus-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin plus_sign"
   }
  ],
  "linux": [
