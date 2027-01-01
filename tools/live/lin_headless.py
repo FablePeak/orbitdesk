@@ -127,7 +127,7 @@ def in_the_window():
     check(ok, "the right one: the desktop is there", text_of(w.shot("look"))[:300])
     sh("sudo rm -f /tmp/live-who", quiet=True)
     x, y, ww, h = w.geo()
-    w.at(x + 72 + (ww - 72) / 2, y + h / 2)
+    w.at(x + 72 + (ww - 72) * 0.25, y + 90 + (h - 90) * 0.35)
     w.type("id > /tmp/live-who")
     w.key("Return")
     got = until(lambda: WHO in sh("sudo cat /tmp/live-who", quiet=True)[1], 10)
@@ -139,7 +139,7 @@ def in_the_window():
 
 @part
 def switched_off():
-    sh("sudo pkill -x orbitdesk", quiet=True)
+    sh("sudo pkill -KILL -x orbitdesk", quiet=True)
     H["p"].done(10)
     if H.get("w"):
         H["w"].p.stop()

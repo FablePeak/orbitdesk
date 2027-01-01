@@ -651,7 +651,7 @@ jobs:
           mkdir -p out
           nohup ${{ matrix.check.run }} > out/said.txt 2>&1 &
           for i in $(seq 1 240); do grep -q READY out/said.txt && break; sleep 1; done
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -659,7 +659,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -667,7 +667,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -675,7 +675,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -683,7 +683,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -691,7 +691,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -699,7 +699,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -707,7 +707,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -715,7 +715,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -723,7 +723,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -731,7 +731,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -739,7 +739,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -747,7 +747,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -755,7 +755,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -763,7 +763,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -771,7 +771,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -779,7 +779,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -787,7 +787,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -795,7 +795,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -803,7 +803,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -811,7 +811,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -819,7 +819,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -827,7 +827,7 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -835,11 +835,155 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 2; date -u >> out/still-here.txt
+      - run: sleep 1; date -u >> out/still-here.txt
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: out-${{ matrix.check.name }}-24
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-25
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-26
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-27
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-28
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-29
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-30
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-31
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-32
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-33
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-34
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-35
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-36
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-37
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-38
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-39
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-40
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-41
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - run: sleep 1; date -u >> out/still-here.txt
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-42
           path: out
           retention-days: 1
           if-no-files-found: ignore

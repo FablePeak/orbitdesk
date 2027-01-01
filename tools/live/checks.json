@@ -182,10 +182,6 @@
    "run": "python3 tools/live/mac_lock.py +rdp"
   },
   {
-   "name": "mac-restart",
-   "run": "python3 tools/live/mac_restart.py"
-  },
-  {
    "name": "mac-start",
    "run": "ls -lR prog"
   },
@@ -362,8 +358,24 @@
  ],
  "watchedmac": [
   {
-   "name": "mac-restart-watched",
-   "run": "python3 tools/live/mac_restart.py +alone"
+   "name": "mac-restart-window",
+   "run": "python3 tools/live/mac_restart.py +window"
+  },
+  {
+   "name": "mac-restart-away",
+   "run": "python3 tools/live/mac_restart.py +away"
+  },
+  {
+   "name": "mac-restart-agent",
+   "run": "python3 tools/live/mac_restart.py +agent"
+  },
+  {
+   "name": "mac-restart-host",
+   "run": "python3 tools/live/mac_restart.py +host"
+  },
+  {
+   "name": "mac-restart-control",
+   "run": "python3 tools/live/mac_restart.py +control"
   }
  ]
 }

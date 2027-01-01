@@ -1,2 +1,6 @@
-lin-seen
-mac-restart-watched
+mac-restart-window
+mac-restart-away
+mac-restart-agent
+mac-restart-host
+mac-restart-control
+lin-headless

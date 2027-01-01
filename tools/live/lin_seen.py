@@ -173,7 +173,7 @@ def refresh():
     sh("pkill -x pacat", quiet=True)
     # A still screen that is heavy to send: a page of letters without an order.
     i = L.shown(v)
-    x, y, w, h = L.rects(L.LAYOUT)[i]
+    x, y, w, h = L.rects(L.H["layout"])[i]
     Proc(["xterm", "-geometry", f"110x40+{x + 40}+{y + 40}", "-T", "page", "-e", "head -c 9000 /dev/urandom | base64 -w 108; sleep 9999"], "page", dict(os.environ, DISPLAY=H["d"]))
     time.sleep(6)
     a = rx()
