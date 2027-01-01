@@ -135,7 +135,7 @@ def by_hand():
             time.sleep(10)
             during = dict(there=sorted(x.name for x in d.glob("*")), command=waiting())
             if r:
-                u.PostMessageW(W.HWND(r[0]), 0x111, 1, 0)  # OK
+                u.PostMessageW(W.HWND(r[0]), 0x111, 2, 0)  # OK: the only button of such a box has Cancel's number
             t0 = time.time()
             until(lambda: p.poll() is not None, 10, 0.1)
             gone = until(lambda: not (ours() - before) and not waiting(), 15, 0.5)

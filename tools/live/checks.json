@@ -329,6 +329,10 @@
   {
    "name": "win-held",
    "run": "python tools/live/held.py"
+  },
+  {
+   "name": "win-terminal",
+   "run": "python tools/live/win_terminal.py"
   }
  ],
  "macos": [
@@ -531,6 +535,15 @@
   {
    "name": "mac-pointer-textedit",
    "run": "python3 tools/live/mac_pointer.py +buttons begin in_a_real_program"
+  },
+  {
+   "name": "mac-safari-look",
+   "run": "python3 tools/live/safari_look.py"
+  },
+  {
+   "name": "mac-safari-look-15",
+   "run": "python3 tools/live/safari_look.py",
+   "os": "macos-15"
   }
  ],
  "bench": [

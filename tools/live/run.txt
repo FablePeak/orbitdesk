@@ -1,5 +1,3 @@
-lin-held
-win-held
-mac-held
-mac-pointer-above
-mac-pointer-textedit
+win-terminal
+mac-safari-look
+mac-safari-look-15
