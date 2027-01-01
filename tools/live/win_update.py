@@ -144,12 +144,12 @@ def settings(**kv):
     f.write_text(json.dumps(c), encoding="utf-8")
 
 
-def setup(exe, *args):
+def setup(exe, *args, result=True):
     # Without /RESULT an installer that fails waits behind a box, also a silent one.
     f = WORK / "setup-result.txt"
     f.unlink(missing_ok=True)
     try:
-        r = subprocess.run([str(exe), "/S", *args, f"/RESULT={f}"], env=env(), timeout=240)
+        r = subprocess.run([str(exe), "/S", *args, *([f"/RESULT={f}"] if result else [])], env=env(), timeout=240)
     except subprocess.TimeoutExpired:
         say("the installer doesn't end:", [w[3] for w in windows() if w[3]])
         return None
@@ -317,7 +317,8 @@ def installed_without_a_window():
                 until(lambda: not MINE.exists(), 20, 0.5)
             old = Proc([MINE], "upd-silent", env()).p.pid if over else None
             time.sleep(3 if over else 0)
-            c = setup(f, "/CURRENTUSER", *(["/NORUN"] if norun else []))
+            # Who asks for the result opens the program themselves.
+            c = setup(f, "/CURRENTUSER", *(["/NORUN"] if norun else []), result=False)
             time.sleep(5)
             r = [x for x in running() if int(x[0]) != old and "undo-watch" not in x[2]]
             what = f"/S{' /NORUN' if norun else ''}{' over one that runs' if over else ', new'}"

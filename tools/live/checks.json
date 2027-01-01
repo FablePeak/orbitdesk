@@ -202,6 +202,38 @@
    "run": "python tools/live/win_everyone.py msi +msi_and_settings"
   },
   {
+   "name": "win-msi-repair-00",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:00"
+  },
+  {
+   "name": "win-msi-repair-01",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:01"
+  },
+  {
+   "name": "win-msi-repair-02",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:02"
+  },
+  {
+   "name": "win-msi-repair-03",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:03"
+  },
+  {
+   "name": "win-msi-repair-10",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:10"
+  },
+  {
+   "name": "win-msi-repair-11",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:11"
+  },
+  {
+   "name": "win-msi-repair-12",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:12"
+  },
+  {
+   "name": "win-msi-repair-13",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:13"
+  },
+  {
    "name": "win-msi-repair-user",
    "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account"
   },

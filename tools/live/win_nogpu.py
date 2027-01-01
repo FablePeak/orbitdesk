@@ -106,9 +106,14 @@ def find_mark(f, box):
 
 
 def moving_spot(box):
+    """What changes comes round again after some seconds: looked at after different times."""
+    return next((s for s in (changed_after(box, t) for t in (2.5, 1.7, 0.9)) if s), None)
+
+
+def changed_after(box, t):
     """The middle of what changes in the window."""
     a = image(shot("look")).crop(box).convert("L")
-    time.sleep(2.5)
+    time.sleep(t)
     b = image(shot("look")).crop(box).convert("L")
     pa, pb = a.load(), b.load()
     pts = [(x, y) for y in range(0, a.height, 4) for x in range(0, a.width, 4) if abs(pa[x, y] - pb[x, y]) > 12]

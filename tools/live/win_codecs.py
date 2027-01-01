@@ -40,13 +40,22 @@ def sessions():
     for c in ("h264", "jpeg", "auto"):
         n = f"vis-{c}"
         quiet_config(n, codec=c)
+        # A recording holds JPEG pictures, so a session that is recorded isn't sent as H.264: first one that isn't.
+        f = OUT / f"codec-{c}-not-recorded.png"
+        v = visitor(n, H["id"], "--snapshot", f, "--wait", "6", log=f"{n}-not-recorded")
+        r = v.done(90)
+        d = like(H["truth"], f) if f.exists() else None
+        frames = re.findall(r"^frame \d+: .* full=(true|false)", v.text(), re.M)
+        # From H.264 each picture comes out whole, JPEG sends what has changed.
+        whole = frames.count("true") / max(1, len(frames))
+        check(r == 0 and d is not None and d < 12 and (whole < 0.5 if c == "jpeg" else whole == 1), f"{c}, not recorded: the visitor sees what is on the screen, sent that way", (r, d, len(frames), whole))
         f = OUT / f"codec-{c}.png"
         rec = WORK / f"rec-{c}"
         rec.mkdir()
         v = visitor(n, H["id"], "--record", "--snapshot", f, "--wait", "8", ORBITDESK_RECORDINGS_DIR=str(rec))
         r = v.done(90)
         d = like(H["truth"], f) if f.exists() else None
-        check(r == 0 and d is not None and d < 12, f"{c}: the visitor sees what is on the screen", (r, d, v.text()[-300:]))
+        check(r == 0 and d is not None and d < 12, f"{c}, recorded: the visitor sees what is on the screen", (r, d, v.text()[-300:]))
         note(f"{c}: pictures in all", len(re.findall(r"^frame", v.text(), re.M)))
         files = list(rec.glob("*.orbitdesk-rec"))
         if not check(files and files[0].stat().st_size > 20000, f"{c}: a recording", [(x.name, x.stat().st_size) for x in rec.glob("*")]):

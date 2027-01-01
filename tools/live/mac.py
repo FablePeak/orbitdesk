@@ -139,8 +139,15 @@ def type_text(t, wait=0.3):
     time.sleep(wait)
 
 
-def key(k, wait=0.4):
-    sh(["cliclick", f"kp:{k}"], 20, quiet=True)
+CODES = {"return": 36, "delete": 51, "esc": 53, "tab": 48, "space": 49, "arrow-left": 123, "arrow-right": 124, "arrow-down": 125, "arrow-up": 126}
+
+
+def key(k, wait=0.4, by_cliclick=False):
+    """By System Events: of cliclick's keys macOS' own text box doesn't get each one either."""
+    if k in CODES and not by_cliclick:
+        sh(["osascript", "-e", f'tell application "System Events" to key code {CODES[k]}'], 20, quiet=True)
+    else:
+        sh(["cliclick", f"kp:{k}"], 20, quiet=True)
     time.sleep(wait)
 
 

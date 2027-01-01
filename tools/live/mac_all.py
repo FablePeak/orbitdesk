@@ -80,7 +80,7 @@ def session_from_this_mac():
 @part
 def return_key():
     """Return in the box for the ID: several times, sent in two ways, beside a text box of macOS' own."""
-    ways = {"cliclick": lambda: key("return", 0.2), "System Events": lambda: sh(["osascript", "-e", 'tell application "System Events" to key code 36'], 20)}
+    ways = {"cliclick": lambda: key("return", 0.2, True), "System Events": lambda: sh(["osascript", "-e", 'tell application "System Events" to key code 36'], 20)}
     got = WORK / "return.txt"
     sh(["clang", "-fobjc-arc", "-framework", "Cocoa", ROOT / "tools/live/typed.m", "-o", WORK / "typed-return"], 60)
     t = Proc([WORK / "typed-return", got], "typed-return")

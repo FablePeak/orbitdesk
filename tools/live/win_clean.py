@@ -112,7 +112,10 @@ def without_it():
             keys("esc")
         for n, v in (("old", "0.1.2"), ("new", "this version")):
             c, out = run([H[n], "/S", "/CURRENTUSER", "/NORUN"], f"{n}-setup", 40)
-            check(c == 0 and MINE.exists(), f"without the C runtime: {v} is installed", (code(c), out))
+            if n == "old":
+                check(not MINE.exists(), "without the C runtime 0.1.2 can't be installed (the check itself works)", (code(c), out))
+            else:
+                check(c == 0 and MINE.exists(), f"without the C runtime: {v} is installed", (code(c), out))
             if MINE.exists():
                 c, out = run([MINE, "help"], f"{n}-help", 20)
                 check(c == 0, f"without the C runtime: {v} runs", (code(c), out[:200]))

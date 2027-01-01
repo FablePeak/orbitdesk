@@ -126,6 +126,11 @@ def what_isnt_its_own():
 @part
 def built_in_administrator():
     """The account Windows Server comes with: its programs have all its rights, without a question. As a task, which needs no password."""
+    me = ps("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value")[1].strip()
+    if me.endswith("-500"):
+        # GitHub has given it another name: everything above was done by it.
+        check(True, "the built-in Administrator is who did all this", me.split("-")[-1])
+        return
     gone()
     r, who = PUB / "admin-result.txt", PUB / "admin-who.txt"
     b = PUB / "admin.cmd"

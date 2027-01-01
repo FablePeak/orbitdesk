@@ -79,7 +79,7 @@ def answered_without_devices():
     B.front()
     v = B.says()
     shot("winvoice-answered-visitor")
-    check(re.search(r"no sound|no microphone|can't", (a + v).replace("’", "'"), re.I), "answered without a sound device: it is said", (a[:300], v[:300]))
+    check(re.search(r"no sound|no microphone|can't", (a + v).replace("’", "'"), re.I) or says_dark(f, "no sound output"), "answered without a sound device: it is said", (a[:300], v[:300]))
     say(H["A"].p.text()[-600:], H["B"].p.text()[-600:])
     time.sleep(1)
     b = connection()

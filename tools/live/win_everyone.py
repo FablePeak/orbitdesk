@@ -6,7 +6,9 @@ from win_update_012 import *
 from win_update import NOW, S
 
 KIND = next((a for a in sys.argv[1:] if a in ("exe", "msi")), "exe")
-sys.argv = [a for a in sys.argv if a not in ("exe", "msi")]
+# "try:01": of the repairs only this one, without a service there (0) or with one (1).
+TRY = next((a[4:] for a in sys.argv[1:] if a.startswith("try:")), "")
+sys.argv = [a for a in sys.argv if a not in ("exe", "msi") and not a.startswith("try:")]
 NEW = D["prog-windows-next"] / "dist"
 PF = ALL.parent
 PLAIN = "liveplain"
@@ -834,11 +836,15 @@ if KIND == "msi":
         shutil.copy(app(), prog / "orbitdesk.exe")
         as_person(f'set ORBITDESK_CONFIG_DIR={mine}\r\n"{prog}\\orbitdesk.exe" set-password {PW}', 30)
         for with_service in (False, True):
+            if TRY and TRY[0] != "01"[with_service]:
+                continue
             new_msi("SERVICE=1" if with_service else "SERVICE=0")
             before, code = service(), product()
             check(bool(before) == with_service and code.startswith("{"), "the service before the repairs", (before, code))
             tries = {"SERVICEWAS": f'SERVICE=1 SERVICEWAS="x --config-dir {mine}"', "SERVICEWAS, SERVICE=0": f'SERVICE=0 SERVICEWAS="x --config-dir {mine}"', "INSTALLFOLDER": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\"', "CONFIG": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\" SERVICEWAS="x --config-dir {mine}"'}
-            for n, more in tries.items():
+            for k, (n, more) in enumerate(tries.items()):
+                if TRY and TRY[1] != str(k):
+                    continue
                 what = f"repaired by an ordinary account, {n}, " + ("a service there" if with_service else "no service there")
                 c, out = said(f'start /wait msiexec /fa {code} /qn /norestart {more} /l*v "%USERPROFILE%\\repair.log"', 120)
                 time.sleep(8)
