@@ -11,6 +11,7 @@
 //! Requests go through the proxy set in Settings, like the server connection.
 
 use anyhow::{anyhow, bail, Context, Result};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -120,14 +121,39 @@ pub fn installed() -> bool {
     std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("uninstall.exe").exists())).unwrap_or(false)
 }
 
-/// Whether this copy was installed for everyone (in Program Files), so the
-/// installer needs administrator rights.
+/// Whether this copy was installed for everyone, so its installer needs
+/// administrator rights: as the installer wrote it down, and where nothing did
+/// (the .msi, the .zip), by whether it is in Program Files.
 pub(crate) fn installed_for_everyone() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
-    ["ProgramFiles", "ProgramW6432"]
-        .iter()
-        .filter_map(|k| std::env::var_os(k))
-        .any(|pf| exe.starts_with(std::path::Path::new(&pf)))
+    let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect();
+    for_everyone(&exe, &written_for_everyone(), &program_files)
+}
+
+fn for_everyone(exe: &Path, written: &[PathBuf], program_files: &[PathBuf]) -> bool {
+    // One spelling for each: with "\\?\" or without, and in any case.
+    let full = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let exe = full(exe);
+    exe.parent().is_some_and(|dir| written.iter().any(|found| full(found) == dir)) || program_files.iter().any(|folder| exe.starts_with(full(folder)))
+}
+
+/// The folders the installer wrote down for installs for everyone: its own and
+/// a custom client's.
+#[cfg(windows)]
+fn written_for_everyone() -> Vec<PathBuf> {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let Ok(all) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Uninstall") else { return Vec::new() };
+    all.enum_keys()
+        .flatten()
+        .filter(|name| name == "Orbitdesk" || name.starts_with("Orbitdesk-"))
+        .filter_map(|name| all.open_subkey(name).ok()?.get_value::<String, _>("InstallLocation").ok())
+        .map(PathBuf::from)
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn written_for_everyone() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// Whether `data` is the file the manifest named.
@@ -345,6 +371,31 @@ mod tests {
         assert_eq!(installer_args(false, false), ["/S"]);
         assert_eq!(installer_args(true, false), ["/S", "/ALLUSERS"]);
         assert_eq!(installer_args(true, true), ["/S", "/ALLUSERS", "/TRAY"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn for_everyone_is_what_the_installer_wrote_down() {
+        let root = std::env::temp_dir().join(format!("orbitdesk-everyone-{}", std::process::id()));
+        let (here, other) = (root.join("Apps").join("Orbitdesk"), root.join("Other"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let exe = here.join("orbitdesk.exe");
+        std::fs::write(&exe, b"not a program").unwrap();
+        let nowhere = [root.join("Program Files")];
+        let plain = here.display().to_string();
+        for written in [plain.clone(), format!(r"\\?\{plain}"), plain.to_uppercase(), format!(r"{plain}\"), plain.replace('\\', "/")] {
+            let written = [PathBuf::from(&written)];
+            assert!(for_everyone(&exe, &written, &nowhere), "{written:?}");
+            assert!(for_everyone(&std::fs::canonicalize(&exe).unwrap(), &written, &nowhere), "{written:?}");
+        }
+        for another in [other, root.join("Apps"), root.join("gone"), PathBuf::new()] {
+            assert!(!for_everyone(&exe, std::slice::from_ref(&another), &nowhere), "{another:?}");
+        }
+        // With nothing written down, Program Files says.
+        assert!(!for_everyone(&exe, &[], &nowhere));
+        assert!(for_everyone(&exe, &[], &[root.join("Apps")]));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

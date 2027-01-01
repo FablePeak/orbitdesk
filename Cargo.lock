@@ -4459,6 +4459,7 @@ dependencies = [
  "whoami",
  "windows 0.61.3",
  "windows-service",
+ "winreg 0.56.0",
  "winresource",
  "x11rb",
  "xcap",
