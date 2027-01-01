@@ -335,7 +335,7 @@ const SHEET: &[Item] = &[
         ".cards",
         &[
             ("display", "grid"),
-            ("grid-template-columns", "repeat(auto-fill, minmax(340px, 1fr))"),
+            ("grid-template-columns", "repeat(auto-fill, minmax(min(340px, 100%), 1fr))"),
             ("gap", "16px"),
             ("align-items", "start"),
         ],
@@ -393,6 +393,10 @@ const SHEET: &[Item] = &[
     Rule("tbody tr:hover", &[("background", "var(--state-hover)")]),
     Rule("td.wrap", &[("white-space", "normal"), ("word-break", "break-word"), ("min-width", "200px")]),
     Rule("td.actions", &[("text-align", "right")]),
+    // A table with no `.table-wrap` around it scrolls inside its own box; the
+    // setting keys, two columns of text, wrap first.
+    Rule(".card.table, .top-files, details.field", &[("overflow-x", "auto")]),
+    Rule("table.keys td", &[("white-space", "normal")]),
     Rule(
         "td .sub",
         &[
@@ -878,11 +882,39 @@ const SHEET: &[Item] = &[
                 ("height", "auto"),
                 ("flex-direction", "row"),
                 ("padding", "8px"),
+                // The places are more than fit: the row scrolls by itself,
+                // and the page stays as wide as the window.
+                ("overflow-x", "auto"),
+                ("scrollbar-width", "thin"),
+                // Room for the current place beside one scrolled to.
+                ("scroll-padding", "0 92px"),
             ],
         ),
         Rule(".rail .logo", &[("display", "none")]),
-        Rule(".rail nav", &[("flex-direction", "row")]),
+        Rule(".rail nav", &[("flex-direction", "row"), ("flex", "none")]),
+        Rule(".rail .dest", &[("flex", "none")]),
+        // Where you are stays in sight, at the end of the row it would leave by.
+        Rule(
+            ".rail .dest.on",
+            &[
+                ("position", "sticky"),
+                ("left", "0"),
+                ("right", "0"),
+                ("z-index", "1"),
+                ("background", "var(--surface-container)"),
+            ],
+        ),
+        // The keyboard's place is drawn over it: a browser doesn't scroll to
+        // what is already inside the row, covered or not.
+        Rule(".rail .dest:focus-visible, .rail form:focus-within", &[("z-index", "2"), ("background", "var(--surface-container)")]),
         Rule(".main", &[("padding", "16px")]),
+        Rule(".top", &[("flex-wrap", "wrap")]),
+        Rule(".top .who", &[("margin-left", "auto")]),
+    ]),
+    // A mouse's wheel doesn't turn a row sideways: with one, the places wrap.
+    Media("@media (max-width: 720px) and (pointer: fine)", &[
+        Rule(".rail nav", &[("flex", "1"), ("flex-wrap", "wrap"), ("min-width", "0")]),
+        Rule(".rail .spacer", &[("display", "none")]),
     ]),
     Rule(".row.actions", &[("margin", "4px 0 16px")]),
     Rule(
@@ -955,7 +987,7 @@ const SHEET: &[Item] = &[
     Rule(".downloads a.btn", &[("height", "32px"), ("padding", "0 12px"), ("font-size", "13px")]),
     Rule(".cards.wide-first", &[("grid-template-columns", "minmax(0, 2fr) minmax(300px, 1fr)")]),
     Media("@media (max-width: 900px)", &[
-        Rule(".cards.wide-first", &[("grid-template-columns", "1fr")]),
+        Rule(".cards.wide-first", &[("grid-template-columns", "minmax(0, 1fr)")]),
     ]),
     // Web client (/web/)
     Rule("[hidden]", &[("display", "none !important")]),

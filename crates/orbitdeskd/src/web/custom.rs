@@ -246,7 +246,7 @@ fn list_body(st: &Shared, c: &Console, headers: &HeaderMap) -> Markup {
                     code { "-macos-aarch64.zip" } ", " code { "-macos-x86_64.zip" } ", " code { "-linux-x86_64.tar.gz" } ") from the releases page in this folder "
                     "(set " code { "ORBITDESK_CLIENT_DIR" } " to use another). The server never downloads them itself."
                 }
-                p.muted { "Windows downloads include an installer that installs the app under its name and with these settings. On macOS the settings file goes inside the app, so a signed app must be signed again." }
+                p.muted { "Windows downloads include an installer that installs the app under its name and with these settings. On macOS the settings file goes inside the app, which isn't signed anew: the download's README.txt has the line to run once in Terminal before opening it." }
             }
         }
     }
