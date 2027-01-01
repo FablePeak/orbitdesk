@@ -1,3 +1,1 @@
 win-terminal
-mac-safari-look
-mac-safari-look-15

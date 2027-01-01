@@ -2,7 +2,9 @@
 import hashlib, urllib.request
 import live
 from mac import *
-from mac_gate import brought, tried, unmarked, says, stop, shown, answered, runs
+import shutil, zipfile
+from admin import *
+from mac_gate import brought, tried, unmarked, settings_offer, right_click, saved, into_applications, says, stop, shown, answered, runs
 live.PARTS.clear()
 
 H = {}
@@ -95,9 +97,61 @@ def as_downloaded():
         check(v == H["version"], f"{what}: its version", v)
         up, w = tried(f"{what}, as downloaded", f"release-{e}", a)
         check(not up and "damaged" not in w and "Not Opened" in w, f"{what}: macOS doesn't call it damaged, but asks to check it", w[:500])
+        offered = settings_offer(what, f"release-{e}") if not up else None
+        note(f"{what}: System Settings offers Open Anyway", offered)
+        if e == "zip" and not up:
+            right_click(what, "release-zip", a)
         answered()
         unmarked(what, f"release-{e}", a)
         H["app"] = a
+
+
+@part
+def a_custom_client():
+    """Made by the server of the same commit out of the released .zip, with a name that a shell stumbles over; the line in its README.txt run as it stands there."""
+    stop()
+    srv = server(ORBITDESK_CLIENT_DIR=str(pathlib.Path(H["zip"]).parent))
+    a, name = Admin(), "O'Brien's Remote Desk"
+    c = a.api("/custom-clients", dict(name="obrien", app_name=name, server=f"ws://{SERVER}", password=PW))
+    z = WORK / "obrien-macos.zip"
+    z.write_bytes(a.api(f"/custom-clients/{c['id']}/download/macos-aarch64", raw=True))
+    f = saved(z)
+    sh(["open", str(f)])
+    app_ = until(lambda: next(f.parent.rglob(f"{name}.app"), None), 40, 1)
+    time.sleep(3)
+    readme = next(f.parent.rglob("README.txt"), None)
+    if not check(app_ and readme, "the client's .zip unpacks to the app and its README.txt", [str(x.relative_to(f.parent)) for x in f.parent.rglob("*")][:8]):
+        return
+    words = readme.read_text()
+    say(words)
+    line = next((l.strip() for l in words.splitlines() if l.strip().startswith("xattr")), None)
+    check(line and "right-click" not in words and "Open Anyway" not in words, "its README.txt gives the line for Terminal and no way that doesn't work", line)
+    to = into_applications(app_)
+    up, w = tried("the client as downloaded", "client-downloaded", to)
+    check(not up, "the client as downloaded doesn't open (so the line is needed)", w[:400])
+    answered()
+    # As pasted into Terminal: the Mac's own shell, from the person's home.
+    c, out = sh(["zsh", "-c", line], 20)
+    check(c == 0 and not out.strip(), "the line runs without a word", (c, out))
+    mark = sh(f"xattr -r '/Applications' 2>/dev/null | grep -i \"brien\" | grep quarantine", quiet=True)[1]
+    check(not mark.strip(), "and the mark is off everything in the app", mark[:300])
+    up, w = tried("the client after its README's line", "client-after", to)
+    check(up, "after that line the client opens", w[:400])
+    stop()
+    cfg = WORK / "obrien-settings"
+    cfg.mkdir()
+    log = OUT / "obrien.log"
+    log.write_text("")
+    subprocess.Popen(["open", "-n", "--stdout", str(log), "--stderr", str(log), "--env", f"ORBITDESK_CONFIG_DIR={cfg}", "--env", "RUST_LOG=info", str(to)])
+    i = until(lambda: (cfg / "config.json").exists() and json.loads((cfg / "config.json").read_text()).get("last_id"), 30, 1)
+    time.sleep(3)
+    shot("release-client")
+    ws = [x[3] for x in windows() if str(x[1]) in runs()]
+    check(i and any(name in x for x in ws), "it has its name and reaches its server", (i, ws, log.read_text()[-300:]))
+    stop()
+    sh(["rm", "-rf", str(to)])
+    srv.kill()
+    shutil.rmtree(WORK / "srv", ignore_errors=True)
 
 
 @part

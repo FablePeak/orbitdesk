@@ -88,34 +88,84 @@ def every_page():
     check(len(seen) > 20 and not wrong, f"{len(seen)} pages: each has its title and its rail, no word is cut off", wrong[:6])
     note("the pages", sorted(seen))
     check(not wide, "none is wider than the window of 1400", wide)
-    # Narrow ones: a phone upright, just below and at the width where the layout changes, half a small screen.
-    for width, phone in ((375, True), (375, False), (560, False), (719, False), (720, False), (900, False)) if b.kind == "chrome" else ((620, False),):
-        if b.kind == "chrome":
-            b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.setDeviceMetricsOverride", params=dict(width=width, height=800, deviceScaleFactor=2 if phone else 1, mobile=phone)))
-        else:
-            b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=width, height=900))
-        wide, out, got = [], [], set()
-        for h in [x for x in sorted(seen) if x != "/web/"]:
+    narrow(names, sorted(seen))
+    e = [x for x in b.errors() if "favicon" not in x]
+    check(not e, "the pages' own programs complain of nothing", e[:5])
+
+
+def sized(width, height=800, phone=False):
+    """The page's own width, in its points: Chrome takes it as it is, a Firefox window has a smallest width and is zoomed instead."""
+    b = H["b"]
+    if b.kind == "chrome":
+        b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.setDeviceMetricsOverride", params=dict(width=width, height=height, deviceScaleFactor=2 if phone else 1, mobile=phone)))
+        b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.setTouchEmulationEnabled", params=dict(enabled=phone)))
+        return True
+    if b.kind == "safari":
+        b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=width, height=height))
+        return True
+    k = 2 if width < 700 else 1
+    if H.get("zoom", 1) != k:
+        w = on(H["vd"], "xdotool search --onlyvisible --class firefox | tail -1")[1].strip()
+        on(H["vd"], f"xdotool windowactivate --sync {w}; xdotool key --delay 120 ctrl+0" + (" ctrl+plus" * 6 if k == 2 else ""))
+        time.sleep(1)
+        H["zoom"] = k
+    b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=width * k, height=min(height * k, 980)))
+    for _ in range(3):
+        # The window's frame isn't the page's.
+        n = b.js("return innerWidth")
+        if n == width:
+            return True
+        r = b.call("GET", b.s + "/window/rect")
+        b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=r["width"] + (width - n) * k, height=min(height * k, 980)))
+        time.sleep(0.5)
+    return b.js("return innerWidth") == width
+
+
+REACH = """const out=[];for(const q of ['nav a[href="/settings"]','nav a[href="/account"]','form[action="/logout"] button']){const e=document.querySelector(q);if(!e){out.push([q,'not there']);continue}
+e.scrollIntoView({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(!h||!e.contains(h))out.push([q,Math.round(r.left),Math.round(r.top),innerWidth,innerHeight])}return out"""
+
+
+def narrow(names, pages):
+    """Every page at the widths of a phone, half a small screen, just below where the layout changes, and a small laptop."""
+    b, a = H["b"], H["a"]
+    # A phone is Chrome's: a finger there, a mouse in the others.
+    for width, phone in ((375, True), (375, False), (600, False), (719, False), (1280, False)):
+        if phone and b.kind != "chrome":
+            continue
+        ok = sized(width, 800, phone)
+        wide, out, lost, far, got = [], [], [], [], set()
+        for h in [x for x in pages if x != "/web/"]:
             b.go(a.base + h)
             w = b.js("""const d=document.documentElement, n=innerWidth;
               const held=e=>{for(let p=e.parentElement;p&&p!==d;p=p.parentElement){const o=getComputedStyle(p).overflowX;if(o=='auto'||o=='scroll'||o=='hidden')return true}return false};
-              return [d.scrollWidth-d.clientWidth, n, [...document.querySelectorAll('button,a,input,select,textarea,h1,h2,h3,p,td')].filter(e=>e.offsetParent&&e.getBoundingClientRect().right>n+1&&!held(e)).map(e=>(e.innerText||e.name||e.tagName).trim().slice(0,30)).slice(0,4)]""")
+              const c=document.querySelector('.rail .dest.on'), r=c&&c.getBoundingClientRect();
+              return [d.scrollWidth-d.clientWidth, n, [...document.querySelectorAll('button,a,input,select,textarea,h1,h2,h3,p,td')].filter(e=>e.offsetParent&&e.getBoundingClientRect().right>n+1&&!held(e)).map(e=>(e.innerText||e.name||e.tagName).trim().slice(0,30)).slice(0,4),
+              !r||r.left>=-1&&r.right<=n+1&&r.top>=-1&&r.bottom<=innerHeight+1]""")
             got.add(w[1])
             if w[0] > 1:
                 wide.append((h, w[0], w[1]))
             if w[2]:
                 out.append((h, w[2]))
-            if h in names and (width in (375, 719)):
+            if not w[3]:
+                lost.append(h)
+            if h in names:
                 b.shot(f"console-{width}{'-phone' if phone else ''}{h.split('?')[0].replace('/', '-')}")
+                r = b.js(REACH)
+                if r:
+                    far.append((h, r))
         what = f"at {width} points{' on a phone' if phone else ''}"
-        check(not wide, f"{what} no page is wider than the window", (sorted(got), wide))
+        check(ok and got == {width}, f"{what} (the check itself works)", sorted(got))
+        check(not wide, f"{what} no page is wider than the window", wide)
         check(not out, f"{what} nothing sticks out at the right", out[:8])
-    b.shot("console-narrow")
+        check(not lost, f"{what} the current place is in sight", lost[:12])
+        check(not far, f"{what} Settings, Account and Log out can be reached", far[:4])
     if b.kind == "chrome":
         b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.clearDeviceMetricsOverride", params={}))
+        b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.setTouchEmulationEnabled", params=dict(enabled=False)))
+    elif b.kind == "firefox":
+        sized(1280)
+        on(H["vd"], "xdotool key ctrl+0")
     b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=1400, height=900))
-    e = [x for x in b.errors() if "favicon" not in x]
-    check(not e, "the pages' own programs complain of nothing", e[:5])
 
 
 def fill(form, **f):
