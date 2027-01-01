@@ -183,7 +183,7 @@ pub fn screen(sessions: Sessions, session: Session, on_move: impl Fn(f32) + Copy
 }
 
 /// The picture itself: by the graphics card, or by the processor where there
-/// is none.
+/// is none to speak of.
 fn surface(
     sessions: Sessions,
     picture: Arc<Picture>,
@@ -192,7 +192,7 @@ fn surface(
     fitted: Memo<Fit>,
 ) -> impl IntoElement {
     let store = use_context::<Store>();
-    let soft = computed(move || store.is_some_and(|s| s.graphics.get() == Graphics::Nothing));
+    let soft = computed(move || store.is_some_and(|s| s.graphics.get().by_processor()));
     let drawn = Arc::new(AtomicU64::new(0));
     if let Some(store) = store {
         watch(store, picture.clone(), drawn.clone());
@@ -233,7 +233,7 @@ fn watch(store: Store, picture: Arc<Picture>, drawn: Arc<AtomicU64>) {
     let jobs = Jobs::new();
     let last = stored((0_u64, 0_u32, None::<Instant>));
     let _ = set_interval(Duration::from_secs(1), move || {
-        if store.graphics.get_untracked() == Graphics::Nothing {
+        if store.graphics.get_untracked().by_processor() {
             return;
         }
         let now = drawn.load(Ordering::Relaxed);

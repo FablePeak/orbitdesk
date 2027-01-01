@@ -1068,7 +1068,8 @@ mod tests {
                                 second.picture().paint((4, 4), &[dot]);
                             }))
                             .child(ui::button(ui::Look::Soft, || "say-drawn", move || store.sessions.drawn()))
-                            .child(ui::button(ui::Look::Soft, || "no-card", move || store.graphics.set(Graphics::Nothing)))
+                            // No adapter at all, or Windows' own for a computer without a card.
+                            .child(ui::button(ui::Look::Soft, || "no-card", move || store.graphics.set(if cfg!(windows) { Graphics::Processor } else { Graphics::Nothing })))
                     )
                     .child(sessions())
             });
