@@ -1,2 +1,3 @@
-public-win-update
-public-win-update-all
+public-mac
+public-mac-15
+public-mac-intel
