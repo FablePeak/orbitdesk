@@ -1,8 +1,8 @@
 # An X server with several outputs and real input devices.
 mkdir -p out; set -x
 sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput xinput x11-xserver-utils x11-utils python3-evdev python3-xlib linux-modules-extra-$(uname -r) openbox xdotool 2>&1 | tail -3
-uname -r; sudo modprobe uinput; ls -l /dev/uinput /dev/input; sudo modprobe snd-dummy; sudo modprobe snd-aloop; cat /proc/asound/cards
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput xinput x11-xserver-utils x11-utils python3-evdev python3-xlib openbox xdotool 2>&1 | tail -3
+sudo modprobe uinput; ls -l /dev/uinput /dev/input;
 sudo chmod 666 /dev/uinput
 cat > /tmp/dummy.conf <<'X'
 Section "Device"
