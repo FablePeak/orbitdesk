@@ -82,6 +82,12 @@
    "os": "macos-15-intel",
    "run": "bash tools/live/published.sh 0.2.0 x86_64 && LIVE_ARCH=x86_64 LIVE_OF=\"the public release\" python3 tools/live/mac_release.py begin as_downloaded a_custom_client what_macos_asks; LIVE_NEW=1 python3 tools/live/mac_letter.py",
    "minutes": 45
+  },
+  {
+   "name": "public-mac-trial",
+   "os": "macos-15-intel",
+   "run": "bash tools/live/published.sh 0.1.2 x86_64 && LIVE_ARCH=x86_64 LIVE_OF=\"the public release\" python3 tools/live/mac_release.py begin as_downloaded; LIVE_NEW=1 python3 tools/live/mac_letter.py",
+   "minutes": 45
   }
  ],
  "linux": [
@@ -445,6 +451,10 @@
   {
    "name": "public-win-update-all",
    "run": "LIVE_PUBLIC=0.2.0 python tools/live/win_update_012.py everyone begin whose by_itself by_pressing_update with_the_service end_"
+  },
+  {
+   "name": "public-win-trial",
+   "run": "LIVE_PUBLIC=0.1.2 python tools/live/win_update_012.py me begin whose end_"
   }
  ],
  "macos": [
