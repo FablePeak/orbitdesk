@@ -459,7 +459,9 @@ fn uninstall(dir: &Path, all_users: bool) -> Result<(), String> {
     // First, so that a refused UAC prompt leaves everything as it was.
     if service_exists() && (all_users || service_from(dir)) {
         if !is_admin() {
-            if run_as_admin(&app, "service uninstall")? != 0 {
+            // 4: stopped and marked, and Windows has not forgotten it yet,
+            // which the wait below is for.
+            if !matches!(run_as_admin(&app, "service uninstall")?, 0 | 4) {
                 return Err("the service didn't uninstall".into());
             }
         } else if !quiet(&app, &[OsStr::new("service"), OsStr::new("uninstall")]) {

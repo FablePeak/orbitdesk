@@ -34,6 +34,11 @@ mod home;
 #[cfg(windows)]
 const LEFT_READABLE: i32 = 3;
 
+/// What `service uninstall` ends with when the service is stopped and marked,
+/// and Windows has not forgotten it yet. The installer knows it too.
+#[cfg(windows)]
+const STILL_THERE: i32 = 4;
+
 pub const USAGE: &str = "usage: orbitdesk service install [--system [--user <name>]] [--print] | uninstall | start | stop | status";
 
 /// What the system knows about the service.
@@ -147,7 +152,15 @@ pub fn cli(args: &[String]) -> Result<()> {
         }
         #[cfg(windows)]
         Some("repair") => report(win::repair()?),
-        Some("uninstall") => println!("{}", uninstall()?),
+        Some("uninstall") => match uninstall() {
+            Ok(said) => println!("{said}"),
+            #[cfg(windows)]
+            Err(e) if e.is::<win::StillThere>() => {
+                eprintln!("{e}");
+                std::process::exit(STILL_THERE);
+            }
+            Err(e) => return Err(e),
+        },
         Some("start") => println!("{}", start()?),
         Some("stop") => println!("{}", stop()?),
         Some("status") => {
@@ -261,10 +274,18 @@ pub fn run_elevated(what: &str) -> Result<()> {
         .creation_flags_hidden()
         .status()
         .context("can't start PowerShell")?;
-    if !st.success() {
-        bail!("the change was cancelled or failed");
+    elevated_outcome(st.code())
+}
+
+/// What the elevated half's ending says.
+#[cfg(windows)]
+fn elevated_outcome(code: Option<i32>) -> Result<()> {
+    match code {
+        Some(0) => Ok(()),
+        Some(STILL_THERE) => Err(win::StillThere.into()),
+        Some(LEFT_READABLE) => bail!("the service is on, but this computer's settings are still where other accounts can read them"),
+        _ => bail!("the change was cancelled or failed"),
     }
-    Ok(())
 }
 
 /// The PowerShell line that runs `orbitdesk service <what>` as administrator.
@@ -873,14 +894,63 @@ pub mod win {
         pub left: Option<String>,
     }
 
+    /// How long the service is given to stop (its host has 10 seconds to quit),
+    /// and Windows to forget a removed one.
+    const STOPPING: Duration = Duration::from_secs(30);
+    const GOING: Duration = Duration::from_secs(20);
+    const LOOK: Duration = Duration::from_millis(200);
+
+    const DOES_NOT_EXIST: i32 = 1060;
+    const MARKED_FOR_DELETE: i32 = 1072;
+
+    /// Stopped and marked, and still there: somebody holds it open.
+    #[derive(Debug)]
+    pub struct StillThere;
+
+    impl std::fmt::Display for StillThere {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "Windows has not removed the {NAME} service yet: close the Services window if it is open, or restart the computer")
+        }
+    }
+
+    impl std::error::Error for StillThere {}
+
+    /// Looks until `done` says yes, for `limit` at most.
+    fn wait_for(limit: Duration, step: Duration, mut done: impl FnMut() -> bool) -> bool {
+        let since = std::time::Instant::now();
+        loop {
+            if done() {
+                return true;
+            }
+            if since.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(step);
+        }
+    }
+
+    fn says(e: &windows_service::Error, code: i32) -> bool {
+        matches!(e, windows_service::Error::Winapi(e) if e.raw_os_error() == Some(code))
+    }
+
+    /// Whether Windows knows no service `name`. A removed one it keeps until it
+    /// has stopped and nothing holds it open.
+    fn gone(m: &ServiceManager, name: &str) -> bool {
+        m.open_service(name, ServiceAccess::QUERY_STATUS).is_err_and(|e| says(&e, DOES_NOT_EXIST))
+    }
+
+    /// Whether the service `name` is removed and only waits to go.
+    fn going(name: &str) -> bool {
+        crate::sas::win::machine_dword(&format!(r"SYSTEM\CurrentControlSet\Services\{name}"), "DeleteFlag") == Some(1)
+    }
+
+    fn stopped(svc: &windows_service::service::Service) -> bool {
+        wait_for(STOPPING, LOOK, || svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped))
+    }
+
     fn stop_and_wait(svc: &windows_service::service::Service) {
         let _ = svc.stop();
-        for _ in 0..30 {
-            if svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
+        stopped(svc);
     }
 
     /// The command line of the service that is there.
@@ -904,6 +974,11 @@ pub mod win {
             );
         }
         let m = manager(true)?;
+        // One removed a moment ago is there until it has gone, and can be
+        // neither changed nor made anew until then.
+        if going(NAME) && !wait_for(STOPPING + GOING, LOOK, || gone(&m, NAME)) {
+            return Err(StillThere.into());
+        }
         let there = command(&m).and_then(|c| of_command(&c).1);
         let named = named_settings(std::env::var_os("ORBITDESK_CONFIG_DIR"), there, given);
         let chosen = home::choose(named, &crate::config::dir(), home::as_system(), &home::Profiles::read()?);
@@ -973,8 +1048,14 @@ pub mod win {
         let Ok(svc) = m.open_service(NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE) else {
             return Ok("the service wasn't installed".into());
         };
-        let _ = svc.stop();
-        svc.delete().context("can't remove the service (run as administrator)")?;
+        // Its host is given the time to do what its sessions owe the computer.
+        stop_and_wait(&svc);
+        match svc.delete() {
+            Err(e) if says(&e, MARKED_FOR_DELETE) => {}
+            done => done.context("can't remove the service (run as administrator)")?,
+        }
+        // Held open by this, it would never go.
+        drop(svc);
         // What came with it goes with it: the setting, and the printer its
         // host added.
         use crate::sas::win::{machine_dword, SETTING};
@@ -988,6 +1069,9 @@ pub mod win {
         if let Err(e) = crate::printer::uninstall() {
             tracing::warn!("removing the remote printer: {e:#}");
         }
+        if !wait_for(GOING, LOOK, || gone(&m, NAME)) {
+            return Err(StillThere.into());
+        }
         Ok(format!("removed the {NAME} service"))
     }
 
@@ -1000,10 +1084,17 @@ pub mod win {
     pub fn stop() -> Result<String> {
         let svc = manager(false)?.open_service(NAME, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS).context("the service isn't installed")?;
         svc.stop().context("can't stop the service")?;
+        if !stopped(&svc) {
+            bail!("the {NAME} service didn't stop");
+        }
         Ok(format!("{}", status()))
     }
 
     pub fn status() -> Status {
+        // One that only waits to go is not installed any more.
+        if going(NAME) {
+            return Status::default();
+        }
         let Ok(m) = manager(false) else { return Status::default() };
         let Ok(svc) = m.open_service(NAME, ServiceAccess::QUERY_STATUS) else { return Status::default() };
         let running = svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Running);
@@ -1150,6 +1241,41 @@ pub mod win {
     #[cfg(test)]
     mod quit_tests {
         use super::*;
+
+        #[test]
+        fn waiting_ends_when_it_is_so_or_at_the_limit() {
+            let mut looked = 0;
+            assert!(wait_for(Duration::from_secs(5), Duration::from_millis(1), || {
+                looked += 1;
+                looked == 3
+            }));
+            assert_eq!(looked, 3);
+            let since = std::time::Instant::now();
+            assert!(!wait_for(Duration::from_millis(50), Duration::from_millis(5), || false));
+            assert!(since.elapsed() >= Duration::from_millis(50));
+        }
+
+        /// Only asks about services, as anybody may.
+        #[test]
+        fn a_service_that_is_not_there_is_gone() {
+            let m = manager(false).unwrap();
+            let none = format!("orbitdesk-none-{}", std::process::id());
+            assert!(gone(&m, &none) && !going(&none));
+            assert!(!gone(&m, "EventLog") && !going("EventLog"));
+            let e = |code| windows_service::Error::Winapi(std::io::Error::from_raw_os_error(code));
+            assert!(says(&e(MARKED_FOR_DELETE), MARKED_FOR_DELETE) && !says(&e(5), MARKED_FOR_DELETE));
+        }
+
+        #[test]
+        fn the_ending_of_the_elevated_half_says_what_happened() {
+            let said = |code| super::super::elevated_outcome(code).err().map(|e| e.to_string()).unwrap_or_default();
+            assert_eq!(said(Some(0)), "");
+            assert!(said(Some(super::super::STILL_THERE)).contains("has not removed"));
+            assert!(said(Some(super::super::LEFT_READABLE)).contains("other accounts can read"));
+            for code in [Some(1), None] {
+                assert!(said(code).contains("cancelled or failed"));
+            }
+        }
 
         #[test]
         fn the_host_hears_when_it_is_asked_to_quit() {
