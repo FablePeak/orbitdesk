@@ -1,15 +1,2 @@
-win-update
-win-codecs
-win-voice
-win-owner
-win-nogpu
-win-clean
-mac-all
-win-msi-repair-00
-win-msi-repair-01
-win-msi-repair-02
-win-msi-repair-03
-win-msi-repair-10
-win-msi-repair-11
-win-msi-repair-12
-win-msi-repair-13
+win-msi-watched
+win-msi-watched-012

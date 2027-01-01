@@ -865,6 +865,62 @@ if KIND == "msi":
             removed("the .msi after an ordinary account's repairs")
         be(WHO, "me")
 
+    def watched(old, norestart=True, privilege=True):
+        """A repair by an ordinary account while the service runs. The machine was gone after it: so Windows Installer may not restart this one, and what it wanted is written down."""
+        what = ("0.1.2" if old else "this version") + ", a plain repair by an ordinary account while the service runs" + ("" if norestart else ", without /norestart")
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine", 60)
+        if old:
+            have_msi("SERVICE=1")
+        else:
+            new_msi("SERVICE=1")
+        before, code = service(), product()
+        q = sh("sc qprivs msiserver", quiet=True)[1]
+        privs = re.findall(r"Se\w+Privilege", q)
+        say("Windows Installer's rights:", privs)
+        if not privs:
+            privs = ["Se" + p + "Privilege" for p in "AssignPrimaryToken Audit Backup ChangeNotify CreateGlobal CreatePagefile CreatePermanent CreateSymbolicLink Debug Impersonate IncreaseBasePriority IncreaseQuota LoadDriver LockMemory ManageVolume ProfileSingleProcess Restore Security SystemEnvironment Systemtime TakeOwnership Tcb Undock".split()]
+        if privs:
+            sh(f"sc stop msiserver & sc privs msiserver {'/'.join(p for p in privs if p != 'SeShutdownPrivilege')}", quiet=True)
+        say(sh("sc qprivs msiserver", quiet=True)[1])
+        t0 = time.time()
+        stopped, on = [], [True]
+
+        def no_restart():
+            while on[0]:
+                if subprocess.run(["shutdown", "/a"], capture_output=True).returncode == 0:
+                    stopped.append(round(time.time() - t0, 1))
+                time.sleep(0.3)
+        import threading
+        threading.Thread(target=no_restart, daemon=True).start()
+        log = V.HOME / "repair.log"
+        as_person(f'msiexec /fa {code} /qn {"/norestart" if norestart else ""} /l*v "%USERPROFILE%\\repair.log"\r\necho ended %errorlevel% > "%USERPROFILE%\\ended.txt"')
+        done = until(lambda: (V.HOME / "ended.txt").exists(), 150, 1)
+        say("ended after", round(time.time() - t0), "s:", (V.HOME / "ended.txt").read_text(errors="replace") if done else "not yet")
+        time.sleep(15)
+        on[0] = False
+        say("restarts called off, seconds after the start:", stopped)
+        x = log.read_text(encoding="utf-16", errors="replace") if log.exists() else ""
+        (OUT / "repair-watched.log").write_text(x[-400000:], encoding="utf-8")
+        for l in x.splitlines():
+            if re.search(r"reboot|restart|in use|3010|1641|RESTART|disallowed|shut ?down|Return value 3|status: \d|hold", l, re.I):
+                say("   ", l[:260])
+        say(ps("Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddMinutes(-6)} -ErrorAction SilentlyContinue | ? { $_.Id -in 1074,1076,6006,6008,7036,7040,7034,7031 -or $_.ProviderName -like '*Restart*' } | select -First 30 | % { \"$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id) $($_.Message)\" }", quiet=True)[1][:4000])
+        say(ps("Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-6)} -ErrorAction SilentlyContinue | ? { $_.ProviderName -in 'MsiInstaller','Microsoft-Windows-RestartManager' } | select -First 30 | % { \"$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id) $($_.Message)\" }", quiet=True)[1][:5000])
+        wants = re.search(r"initiat\w* (?:a )?(?:system )?(?:reboot|restart|shutdown)|1641|Restarting the system|InitiateSystemShutdown", x, re.I)
+        s = service()
+        check(done and not wants and not stopped, f"{what}: the computer isn't restarted", (done, wants and wants.group(0), stopped))
+        check(s and s["state"] == "Running" and s["dir"] == before["dir"], f"{what}: the service runs as before", (before, s))
+        be(WHO, "me")
+
+    @part
+    def watched_new():
+        watched(False)
+
+    @part
+    def watched_old():
+        watched(True)
+
     @part
     def repaired_by_an_administrator():
         """11: a plain repair with the service on."""

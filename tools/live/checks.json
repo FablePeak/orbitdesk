@@ -234,6 +234,14 @@
    "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account try:13"
   },
   {
+   "name": "win-msi-watched",
+   "run": "python tools/live/win_everyone.py msi +watched_new"
+  },
+  {
+   "name": "win-msi-watched-012",
+   "run": "python tools/live/win_everyone.py msi +watched_old"
+  },
+  {
    "name": "win-msi-repair-user",
    "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account"
   },
