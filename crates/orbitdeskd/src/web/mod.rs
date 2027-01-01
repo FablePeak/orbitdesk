@@ -246,7 +246,7 @@ pub fn forbidden() -> Response {
             }
         },
     );
-    (StatusCode::FORBIDDEN, maud::Markup::into_string(body)).into_response()
+    (StatusCode::FORBIDDEN, axum::response::Html(body.into_string())).into_response()
 }
 
 /// Save a one-time message for the next page and go there.

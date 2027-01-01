@@ -203,7 +203,7 @@ fn finish(st: &Shared, headers: &HeaderMap, ip: &str, https: bool, a: flow::Answ
     match a.state.purpose.as_str() {
         "link" => {
             let user = a.state.user_id.and_then(|u| st.db.user(u).ok().flatten()).filter(|u| !u.disabled);
-            let Some(user) = user else { return message("Linking didn't work", "warning", Some(false), "Your account isn't available.", None).into_string().into_response() };
+            let Some(user) = user else { return html_status(StatusCode::OK, message("Linking didn't work", "warning", Some(false), "Your account isn't available.", None)) };
             match flow::link(st, &user, p, &a.ext, ip) {
                 Ok(()) => Html(view::moving_on("Linked", "/account?m=linked", html! { div.login { h1 { "Linked" } p { a href="/account" { "Back to My account" } } } }).into_string()).into_response(),
                 Err(e) => {
@@ -213,7 +213,7 @@ fn finish(st: &Shared, headers: &HeaderMap, ip: &str, https: bool, a: flow::Answ
             }
         }
         "device" => {
-            let Some(hash) = a.state.device.clone() else { return message("Sign-in didn't work", "warning", Some(false), "This sign-in lost its way.", None).into_string().into_response() };
+            let Some(hash) = a.state.device.clone() else { return html_status(StatusCode::OK, message("Sign-in didn't work", "warning", Some(false), "This sign-in lost its way.", None)) };
             let dl = st.db.device_login(&hash).ok().flatten().filter(|d| d.status == "pending" && d.provider == p.id);
             if dl.is_none() {
                 return html_status(StatusCode::BAD_REQUEST, message("Sign-in didn't work", "warning", Some(false), "This app sign-in has expired or was cancelled. Start again in the app.", None));
@@ -272,7 +272,7 @@ fn second_step(st: &Shared, u: &crate::db::User, ip: &str, https: bool, after: O
             r.headers_mut().append(header::SET_COOKIE, cookie);
             r
         }
-        Err(e) => message("Sign-in didn't work", "warning", Some(false), &format!("server error: {e}"), None).into_string().into_response(),
+        Err(e) => html_status(StatusCode::OK, message("Sign-in didn't work", "warning", Some(false), &format!("server error: {e}"), None)),
     }
 }
 
@@ -299,9 +299,7 @@ pub fn device_done(st: &Shared, hash: &str, u: &crate::db::User, https: bool) ->
                 detail: format!("app sign-in approved in the browser for {name}"),
                 ..Default::default()
             });
-            message("You're signed in", "check", Some(true), &format!("The Orbitdesk app on {} ({}) is now signed in as {}. You can close this page.", if name.is_empty() { "the device" } else { &name }, pretty_id(&id), u.name), None)
-                .into_string()
-                .into_response()
+            html_status(StatusCode::OK, message("You're signed in", "check", Some(true), &format!("The Orbitdesk app on {} ({}) is now signed in as {}. You can close this page.", if name.is_empty() { "the device" } else { &name }, pretty_id(&id), u.name), None))
         }
         _ => html_status(StatusCode::BAD_REQUEST, message("Sign-in didn't work", "warning", Some(false), "This app sign-in has expired or was cancelled. Start again in the app.", None)),
     }
@@ -358,7 +356,7 @@ pub async fn device_go(State(st): State<Shared>, ConnectInfo(peer): ConnectInfo<
     };
     if !field(&f, "cancel").is_empty() {
         let _ = st.db.finish_device_login(&hash, Err("Cancelled in the browser"));
-        return message("Cancelled", "close", None, "Nobody was signed in. You can close this page.", None).into_string().into_response();
+        return html_status(StatusCode::OK, message("Cancelled", "close", None, "Nobody was signed in. You can close this page.", None));
     }
     let Some(p) = st.db.provider(d.provider).ok().flatten().filter(|p| p.enabled) else {
         return html_status(StatusCode::BAD_REQUEST, message("Sign-in didn't work", "warning", Some(false), "That sign-in option isn't available any more.", None));
@@ -455,7 +453,7 @@ fn forgot_page(csrf: &str, msg: Option<&Flash>, sent: bool) -> Markup {
 
 pub async fn forgot_form(State(st): State<Shared>, headers: HeaderMap) -> Response {
     if !forgot_available(&st) {
-        return message("Forgot password", "key", None, "Resetting a password by email isn't set up on this server. Ask your admin to set a new one.", Some(("/login", "Back to log in"))).into_string().into_response();
+        return html_status(StatusCode::OK, message("Forgot password", "key", None, "Resetting a password by email isn't set up on this server. Ask your admin to set a new one.", Some(("/login", "Back to log in"))));
     }
     let csrf = auth::random_secret();
     let mut r = Html(forgot_page(&csrf, None, false).into_string()).into_response();
@@ -598,5 +596,18 @@ pub async fn reset_submit(State(st): State<Shared>, ConnectInfo(peer): ConnectIn
         ..Default::default()
     });
     let (head, text) = if u.last_login == 0 { ("You're all set", "Log in with your username and the password you chose.") } else { ("Password changed", "Log in with your new password. Two-step verification, if it's on, still applies.") };
-    message(head, "check", Some(true), text, Some(("/login", "Log in"))).into_string().into_response()
+    html_status(StatusCode::OK, message(head, "check", Some(true), text, Some(("/login", "Log in"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page told to a browser is a page, not its source.
+    #[tokio::test]
+    async fn messages_are_answered_as_pages() {
+        let r = forgot_form(State(crate::test_state()), HeaderMap::new()).await;
+        let kind = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        assert!(r.status() == StatusCode::OK && kind.starts_with("text/html"), "{kind}");
+    }
 }
