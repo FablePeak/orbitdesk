@@ -1,5 +1,5 @@
 """The app in another language than Windows' own (P44): which words Home's boxes have at each start, in the released 0.2.0 and in this version, in turns on the same machine; the language chosen in Settings while it runs; and this version's other boxes, in Vietnamese."""
-import collections, hashlib, html, http.cookiejar, socket, threading, urllib.parse, urllib.request
+import base64, collections, email, hashlib, hmac, http.cookiejar, socket, sqlite3, struct, threading, urllib.parse, urllib.request
 import live
 from win32 import *
 from PIL import Image, ImageDraw
@@ -70,6 +70,9 @@ def foreign(es, lang):
             for key, v in T[l].items():
                 if v not in mine and len(re.sub(r"%\{\w+\}", "", v).strip()) > 3:
                     others.setdefault(v, (l, key))
+    # Windows' own folders are called as Windows calls them.
+    for p in pathlib.Path.home().iterdir():
+        others.pop(p.name, None)
     plain = {v: k_ for v, k_ in others.items() if "%{" not in v}
     filled = [(like(v), k_) for v, k_ in others.items() if "%{" in v]
     own = [like(v) for v in mine if "%{" in v and len(re.sub(r"%\{\w+\}", "", v).strip()) > 3]
@@ -360,6 +363,16 @@ def offer_mail():
     return "Not offered yet" not in get(p), re.sub(r"<[^>]+>", " ", t)[-200:]
 
 
+def emailed(n):
+    """The code in the letter after the first n."""
+    l = until(lambda: len(H["mail"].got) > n and H["mail"].got[-1], 10)
+    for p in email.message_from_string(l or "").walk():
+        if p.get_content_type() == "text/plain":
+            m = re.search(r"(?<!\d)(\d{6})(?!\d)", p.get_payload(decode=True).decode("utf-8", "replace"))
+            return m and m.group(1)
+    return None
+
+
 @part
 def sign_in():
     """The sign-in page's faces: address, password, the emailed code; and the account in Settings once signed in."""
@@ -383,11 +396,10 @@ def sign_in():
     es = tree(w.p.pid)
     note("who is called 'the verification code'", [(e["kind"], e["id"], e["name"]) for e in es if e["name"] == T["vi"]["signin.verificationCode"]])
     check(any(e["name"] == T["vi"]["signin.verificationCode"] for e in es), "sign in: the code's boxes are called by their Vietnamese name", [(e["kind"], e["name"], e["id"]) for e in es if e["id"] == "code" or e["kind"] == "Edit"])
-    letter = until(lambda: H["mail"].got and H["mail"].got[-1], 10)
-    code = re.search(r"(?<!\d)(\d{6})(?!\d)", re.sub(r"(?ms)^.*?\r?\n\r?\n", "", letter or "", count=1))
-    if not check(code, "the letter with the code came", (letter or "nothing")[-300:] if not code else ""):
+    code = emailed(0)
+    if not check(code, "the letter with the code came"):
         return
-    type_text(code.group(1), 3)
+    type_text(code, 3)
     page(w, "vi", "signed in", "signed-in")
     rail(w, "vi", "rail.settings")
     press(find(w, name=T["vi"]["settings.account.title"], without=("Text", "Heading"), rail=False), 1.5)
@@ -513,6 +525,82 @@ def sessions():
         check(until(lambda: (pathlib.Path.home() / "Thư mục thử").is_dir(), 6), "the folder named there is made", str([p.name for p in pathlib.Path.home().iterdir() if p.name.startswith("Th")]))
     else:
         note("the folder's box isn't open any more after going to Settings and back")
+
+
+def app_code(secret, step=0):
+    """What an authenticator app shows."""
+    h = hmac.new(base64.b32decode(secret), struct.pack(">Q", int(time.time()) // 30 + step), "sha1").digest()
+    o = h[19] & 15
+    return f"{(struct.unpack('>I', h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000:06d}"
+
+
+# A key made up for this run.
+TOTP = base64.b32encode(os.urandom(20)).decode()
+
+
+@part
+def codes_of_an_app():
+    """The boxes for an authenticator app's code: at a sign-in with a password, at one by email, and at a session with a computer that asks for one."""
+    w = H["B"]
+    w.front()
+    db = next(p for p in (WORK / "srv").iterdir() if p.is_file() and p.read_bytes()[:15] == b"SQLite format 3")
+    c = sqlite3.connect(db, timeout=10)
+    note("accounts that ask for an app's code from now on", c.execute("UPDATE users SET totp_secret=?, totp_last_step=0", (TOTP,)).rowcount)
+    c.commit()
+    c.close()
+    out_ = find(w, name=T["vi"]["rail.account"], rail=True, t=3, must=False)
+    if out_:
+        press(out_, 1.2)
+        press(find(w, id="log-out"), 2)
+        keys("esc", 0.5)
+    rail(w, "vi", "rail.signIn")
+    press(find(w, name=T["vi"]["signin.usePassword"]), 1.5)
+    press(find(w, id="user"), 0.3)
+    type_text("admin")
+    press(find(w, id="password"), 0.3)
+    type_text("live-admin-pass-10")
+    press(find(w, id="log-in"), 2)
+    page(w, "vi", "sign in with a password, a code asked for", "signin-password-code")
+    box_says(w, "password-code", "signin.verificationCode", "vi", "sign in with a password")
+    type_text(app_code(TOTP))
+    keys("enter", 2.5)
+    out_ = find(w, name=T["vi"]["rail.account"], rail=True, t=5, must=False)
+    if check(out_, "the code typed there signs in"):
+        press(out_, 1.2)
+        press(find(w, id="log-out"), 2)
+    rail(w, "vi", "rail.signIn")
+    n = len(H["mail"].got)
+    press(find(w, id="email"), 0.4)
+    keys("ctrl+a", 0.1)
+    type_text("tester@example.test")
+    press(find(w, id="send-code"), 2.5)
+    code = emailed(n)
+    if check(code, "another letter with a code"):
+        type_text(code, 3)
+        page(w, "vi", "sign in by email, the app's code asked for", "signin-app-code")
+        box_says(w, "app-code", "signin.verificationCode", "vi", "sign in by email")
+
+
+@part
+def a_session_asks_for_a_code():
+    w = H["B"]
+    w.front()
+    quiet_config("coded", two_factor=TOTP)
+    _, i = host("coded")
+    rail(w, "vi", "rail.home")
+    press(find(w, id="remote-id"), 0.3)
+    keys("ctrl+a", 0.1)
+    type_text(i)
+    keys("enter", 2)
+    press(find(w, id="secret"), 0.3)
+    type_text(PW)
+    keys("enter", 3)
+    page(w, "vi", "a session asks for a code", "session-code")
+    box_says(w, "secret", "signin.verificationCode", "vi", "a session asks for a code")
+    since = len(w.p.text())
+    type_text(app_code(TOTP))
+    keys("enter", 1)
+    check(w.p.wait_for("connected to", 20, since), "the code typed there lets in")
 
 
 @part
