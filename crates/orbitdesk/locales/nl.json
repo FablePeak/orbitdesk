@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Die computer laat alleen mensen toe die op zijn server zijn ingelogd",
   "error.host.managedNoIncoming": "Die computer accepteert geen inkomende sessies (beheerd door de organisatie)",
   "error.host.noCamera": "Die computer heeft geen camera",
+  "error.host.noPicture": "De camera daar geeft geen beeld",
   "error.host.notLocked": "Het scherm van die computer is niet vergrendeld",
   "error.host.lockUnknown": "Die computer is gevraagd te vergrendelen, maar meldt niet of dat gebeurd is",
   "error.host.noLinuxAccount": "Er is geen Linux-account opgegeven",

@@ -792,6 +792,11 @@ orbitdesk recordings              list session recordings
 orbitdesk recordings export <file.orbitdesk-rec> [out.avi] [--fps n]   turn one into a video
 ```
 
+What `set-password`, `direct-access`, `set-server`, `--config` and `book`
+write counts at once in an app or service that is running; there is nothing to
+restart. After an update, restart what was running from before it: the command
+says so when it must.
+
 When the server's admin manages this computer with a strategy, Settings shows
 a "Managed by your organization" card with what is set, and those controls
 (or, with locked settings, all of them) can't be changed here. Once logged

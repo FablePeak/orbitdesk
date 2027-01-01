@@ -192,6 +192,40 @@ fn screens(_: &CoreRef) -> Vec<DisplayInfo> {
     capture::displays()
 }
 
+/// The cameras there are to show.
+#[cfg(not(test))]
+fn cameras() -> Vec<DisplayInfo> {
+    crate::camera::list()
+}
+
+/// A test's stand-in: never the cameras of the computer the tests run on.
+#[cfg(test)]
+fn cameras() -> Vec<DisplayInfo> {
+    vec![DisplayInfo { index: 0, name: "Camera".into(), width: 0, height: 0, primary: true }]
+}
+
+#[cfg(not(test))]
+fn start_camera(_: &CoreRef, ctl: std::sync::Arc<capture::Control>, out: mpsc::Sender<Msg>) -> std::thread::JoinHandle<()> {
+    crate::camera::spawn(ctl, out)
+}
+
+/// A test's stand-in for a camera: its first picture after `camera_after`, or
+/// none at all.
+#[cfg(test)]
+fn start_camera(core: &CoreRef, ctl: std::sync::Arc<capture::Control>, out: mpsc::Sender<Msg>) -> std::thread::JoinHandle<()> {
+    let after = core.state.lock().unwrap().camera_after;
+    std::thread::spawn(move || {
+        if let Some(wait) = after {
+            std::thread::sleep(wait);
+            let _ = out.blocking_send(Msg::Frame { seq: 1, display: 0, width: 1, height: 1, full: true, tiles: Vec::new() });
+        }
+        while !ctl.stop.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(out);
+    })
+}
+
 /// Starts recording what this computer plays, on a thread of its own.
 fn start_capture(core: &CoreRef, out: mpsc::Sender<audio::Sound>) -> tokio::task::JoinHandle<Result<audio::Capture>> {
     #[cfg(test)]
@@ -323,6 +357,8 @@ async fn serve(
     mut e: transport::Established,
     direct: bool,
 ) -> Result<bool> {
+    // A password changed by the command line counts for this very visitor.
+    core.reread_cfg();
     let cfg = core.cfg();
     // Small messages only until the controller is let in.
     e.rx.set_max_message(orbitdesk_proto::secure::PRE_AUTH_MAX_MESSAGE);
@@ -568,7 +604,7 @@ async fn serve(
         }
     }
 
-    let displays = if kind == SessionKind::Camera { tokio::task::spawn_blocking(crate::camera::list).await? } else if wayland_screen() { Vec::new() } else { screens(&core) };
+    let displays = if kind == SessionKind::Camera { tokio::task::spawn_blocking(cameras).await? } else if wayland_screen() { Vec::new() } else { screens(&core) };
     if kind == SessionKind::Camera && displays.is_empty() {
         info!("refused {who}: no camera");
         e.tx.send(&refuse("this computer has no camera")).await?;
@@ -684,10 +720,12 @@ async fn serve(
         Some(capture::spawn(ctl.clone(), frame_tx))
     } else if perms.camera {
         ctl.display.store(0, Ordering::Relaxed);
-        Some(crate::camera::spawn(ctl.clone(), frame_tx))
+        Some(start_camera(&core, ctl.clone(), frame_tx))
     } else {
         None
     };
+    // By when a camera session's first picture has to be here.
+    let mut picture_due = (kind == SessionKind::Camera).then(|| tokio::time::Instant::now() + crate::camera::FIRST_PICTURE);
     #[cfg(target_os = "linux")]
     let injector = perms.input.then(|| Injector::spawn(ctl.clone(), core.pressed.clone(), portal.clone().filter(|p| p.input)));
     #[cfg(not(target_os = "linux"))]
@@ -935,6 +973,13 @@ async fn serve(
                         }
                     }
                 }
+                // A camera that can't be opened, or opens and shows nothing,
+                // would leave the visitor at a black window.
+                _ = tokio::time::sleep_until(picture_due.unwrap_or_else(tokio::time::Instant::now)), if picture_due.is_some() => {
+                    warn!("closing the camera session with {who}: no picture from the camera");
+                    let _ = out.send(Msg::Bye(crate::camera::NO_PICTURE.into()));
+                    break;
+                }
                 _ = idle_check.tick(), if idle.is_some() => {
                     if idle.is_some_and(|d| last_active.elapsed() >= d) {
                         info!("closing the session with {who}: no activity for {} minutes", cfg.idle_minutes);
@@ -1099,6 +1144,7 @@ async fn serve(
                 // would spin this loop (file transfer, tunnel and terminal sessions).
                 f = frame_rx.recv(), if capture_thread.is_some() && free => match f {
                     Some(f) => {
+                        picture_due = None;
                         if let (Some(r), Msg::Frame { width, height, full, tiles, .. }) = (rec.as_mut(), &f) {
                             r.frame(*width, *height, *full, tiles);
                             if r.wants_full() {
@@ -1121,6 +1167,9 @@ async fn serve(
                         Msg::SelectDisplay(i) => {
                             ctl.display.store(i as u32, Ordering::Relaxed);
                             ctl.force_full.store(true, Ordering::Release);
+                            // Another camera, picked while none showed yet,
+                            // gets its own time.
+                            picture_due = picture_due.map(|_| tokio::time::Instant::now() + crate::camera::FIRST_PICTURE);
                         }
                         Msg::SetQuality { quality, fps } => {
                             ctl.quality.store(quality.min(max_q) as u32, Ordering::Relaxed);
@@ -1727,6 +1776,53 @@ mod tests {
         let kept = recording::Recording::open(&file).unwrap().entries.iter().filter(|e| e.len == 1).count();
         assert_eq!(kept, 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a visitor who types `password` is told: refused, or let through
+    /// to the second check, where this stops.
+    async fn tries(core: &CoreRef, password: &str) -> &'static str {
+        let (host, mut visitor) = linked(64 << 10).await;
+        let (to_server, _heard) = mpsc::unbounded_channel();
+        let core = core.clone();
+        let serving = tokio::spawn(async move {
+            let who = Controller { id: None, name: "test".into(), user: None, ip: "127.0.0.1".into() };
+            let _ = serve(&core, &to_server, "s", &who, None, (Permissions::ALL, Permissions::NONE), host, true).await;
+        });
+        let hello = Msg::Hello { kind: SessionKind::Control, name: "test".into(), from_id: None, user: None, version: "0".into() };
+        visitor.tx.send(&hello).await.unwrap();
+        let Ok(Some(Msg::Challenge { salt, .. })) = visitor.rx.recv().await else { panic!("no challenge") };
+        let proof = crypto::password_proof(&crypto::password_verifier(&salt, password), &visitor.handshake_hash);
+        visitor.tx.send(&Msg::Auth { proof: Some(proof.to_vec()), ask_approval: false }).await.unwrap();
+        let told = match visitor.rx.recv().await {
+            Ok(Some(Msg::TwoFactor { .. })) => "second check",
+            Ok(Some(Msg::AuthResult { ok: false, reason: Some(r), .. })) if r == "wrong password" => "wrong password",
+            _ => "something else",
+        };
+        serving.abort();
+        told
+    }
+
+    /// A password changed by the command line while this computer is shared:
+    /// the old one is refused at the next try, and the new one is the one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_password_changed_by_a_command_counts_for_the_next_visitor() {
+        let folder = std::env::temp_dir().join(format!("orbitdesk-password-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let file = folder.join("config.json");
+        let mut cfg = crate::config::Config::load_at(file.clone()).unwrap();
+        cfg.set_permanent(Some("known to one"));
+        cfg.two_factor = Some("JBSWY3DPEHPK3PXP".into());
+        cfg.server = "ws://127.0.0.1:9".into();
+        cfg.save().unwrap();
+        let core = crate::core::Core::start_as(cfg, tokio::runtime::Handle::current(), false);
+        assert_eq!(tries(&core, "known to one").await, "second check");
+
+        let mut command = crate::config::Config::load_at(file).unwrap();
+        command.set_permanent(Some("new"));
+        command.save().unwrap();
+        assert_eq!(tries(&core, "known to one").await, "wrong password");
+        assert_eq!(tries(&core, "new").await, "second check");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// With nobody reading, the goodbye is given its time and the link is then

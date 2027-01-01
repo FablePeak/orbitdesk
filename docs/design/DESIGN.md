@@ -144,6 +144,13 @@ used or Escape.
 Default window 1120 × 720, smallest 880 × 560. Below 1000 wide or 660 high the
 card's actions show icons only. Below 820 wide the rail moves to the bottom.
 
+What an organization hides (`hide-*`, `disable-*`) leaves the rail, the tabs,
+the sections and the menus, at once; if it was being looked at, the window goes
+Home, or to the first tab or section there is. A custom client for incoming
+sessions only has its ID and password, in the middle, with no Sessions or Files;
+one for outgoing sessions only has no ID and password, and no Incoming. Where
+the settings are closed, the account stays on the rail and says so when pressed.
+
 ### Sign in by email
 
 > **Sign in by email**

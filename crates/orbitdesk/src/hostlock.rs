@@ -33,6 +33,12 @@ pub fn try_acquire() -> Option<HostLock> {
     Some(HostLock { _file: f })
 }
 
+/// Whether somebody is sharing this computer.
+pub fn held() -> bool {
+    let Ok(f) = OpenOptions::new().read(true).open(lock_path()) else { return false };
+    matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+}
+
 /// The app wants to share the screen itself: ask a service host to step
 /// aside, and wait up to `wait` for it. The request is withdrawn either way.
 pub fn take_over(wait: Duration) -> Option<HostLock> {

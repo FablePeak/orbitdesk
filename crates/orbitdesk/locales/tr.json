@@ -66,6 +66,7 @@
   "error.host.loginRequired": "O bilgisayar yalnızca kendi sunucusunda oturum açmış kişileri kabul eder",
   "error.host.managedNoIncoming": "O bilgisayar gelen oturum kabul etmiyor (kuruluşu yönetiyor)",
   "error.host.noCamera": "O bilgisayarda kamera yok",
+  "error.host.noPicture": "O bilgisayarın kamerası görüntü vermiyor",
   "error.host.notLocked": "O bilgisayarın ekranı kilitlenmedi",
   "error.host.lockUnknown": "O bilgisayardan kilitlenmesi istendi, ama kilitlenip kilitlenmediğini bildirmiyor",
   "error.host.noLinuxAccount": "Linux hesabı belirtilmedi",

@@ -101,6 +101,16 @@ use anyhow::{bail, Context, Result};
 use std::time::Duration;
 use orbitdesk_proto::msg::{MouseButton, Msg, RemoteAction, SessionKind};
 
+/// A command has written the settings. The Orbitdesk that shares this computer
+/// takes that over as it runs, unless it is an older one (left running from
+/// before an update), which goes on with its own and writes them back.
+fn in_effect() -> Result<()> {
+    if hostlock::held() && !config::watched() {
+        bail!("not in effect: the Orbitdesk that is running is an older version. Close it, or restart its service, and run this again");
+    }
+    Ok(())
+}
+
 /// The `orbitdesk` program: the app, or one of its commands.
 pub fn run() -> Result<()> {
     use tracing_subscriber::prelude::*;
@@ -130,6 +140,7 @@ pub fn run() -> Result<()> {
             }
             // Beside the engine's start: the screens ask before they draw.
             let looking = std::thread::spawn(graphics::probe);
+            let _watching = config::watching();
             // Share this computer from the app, unless a host that can't
             // step aside now (it's in a session) already does.
             let lock = hostlock::take_over(Duration::from_secs(6));
@@ -149,6 +160,7 @@ pub fn run() -> Result<()> {
         Some("host") => {
             let service = args.iter().any(|a| a == "--service");
             actions::AS_SERVICE.store(service, std::sync::atomic::Ordering::Relaxed);
+            let _watching = config::watching();
             let lock = hostlock::acquire_blocking(|| eprintln!("waiting: the Orbitdesk app (or another host) is sharing this computer"));
             leftovers::undo_left();
             printer::clear_left();
@@ -182,6 +194,7 @@ pub fn run() -> Result<()> {
             }
             c.server = config::Config::parse_server_config(&text).context("that isn't a server config: copy it from Settings > Network > Export, or give a ws:// or wss:// address")?;
             c.save()?;
+            in_effect()?;
             println!("server set to {}", c.server);
             Ok(())
         }
@@ -194,6 +207,7 @@ pub fn run() -> Result<()> {
             let mut c = config::Config::load()?;
             c.server = args.get(1).context("usage: orbitdesk set-server <url>")?.clone();
             c.save()?;
+            in_effect()?;
             println!("server set to {}", c.server_base());
             Ok(())
         }
@@ -205,6 +219,7 @@ pub fn run() -> Result<()> {
             }
             c.set_permanent(Some(pw.as_str()).filter(|p| !p.is_empty()));
             c.save()?;
+            in_effect()?;
             println!("{}", if c.permanent.is_some() { "permanent password set" } else { "permanent password removed" });
             Ok(())
         }
@@ -219,6 +234,7 @@ pub fn run() -> Result<()> {
                 _ => bail!("usage: orbitdesk direct-access on|off"),
             };
             c.save()?;
+            in_effect()?;
             println!("direct access {} (port {})", if c.direct_access { "on" } else { "off" }, c.direct_port);
             Ok(())
         }
@@ -315,6 +331,7 @@ pub fn run() -> Result<()> {
                 _ => bail!(usage),
             }
             c.save()?;
+            in_effect()?;
             println!("address book saved ({} computers)", c.book.len());
             Ok(())
         }

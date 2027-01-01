@@ -76,6 +76,7 @@ fn leave_full_screen(store: Store) {
 }
 
 fn rail() -> nsh_base::TabsElement {
+    let store = store();
     let mut items = tabs()
         .orientation(move || Some(if narrow() { Axis::Horizontal } else { Axis::Vertical }))
         .flex_none()
@@ -115,7 +116,10 @@ fn rail() -> nsh_base::TabsElement {
         if place == Place::Settings {
             items = items.child(view().flex_1().style_when(narrow, |s| s.hidden()));
         }
-        items = items.child(item(place, which, key));
+        items = items.child(when(
+            move || store.cfg.with(|c| place.there(c)),
+            move || item(place, which, key),
+        ));
     }
     items
 }
@@ -140,7 +144,13 @@ fn item(place: Place, which: Icon, key: &'static str) -> impl IntoElement {
     };
     tab()
         .selected(chosen)
-        .on_press(move |_: &()| store.place.set(place))
+        .on_press(move |_: &()| {
+            if store.cfg.with_untracked(|c| place.opens(c)) {
+                store.place.set(place);
+            } else {
+                store.toasts.say(t!("org.managed"));
+            }
+        })
         .cursor_pointer()
         .relative()
         .flex_col()
@@ -198,7 +208,10 @@ pub fn shell(places: impl Fn(Place) -> AnyElement + 'static) -> impl IntoElement
                 .flex_1()
                 .min_w(px(0.0))
                 .min_h(px(0.0))
-                .child(when(move || !bare(), move || super::updates::banner(store)))
+                .child(when(
+                    move || !bare() && !store.cfg.with(|c| c.flag("hide-help-cards")),
+                    move || super::updates::banner(store),
+                ))
                 .child(
                     view()
                         .flex_1()

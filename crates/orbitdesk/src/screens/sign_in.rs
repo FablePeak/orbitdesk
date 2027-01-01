@@ -136,6 +136,14 @@ fn page(store: Store) -> impl IntoElement {
         flow.store.link.get();
         untracked(|| flow.ask_the_server());
     });
+    // The password's page goes with the password, where there is another way
+    // to sign in.
+    effect(move || {
+        let hidden = flow.store.cfg.get().flag("hide-account-password-login");
+        if hidden && flow.step.get_untracked() == Step::Password && flow.offer.get_untracked().is_some() {
+            flow.step.set(Step::Email);
+        }
+    });
     let wait = flow.wait;
     set_interval(Duration::from_secs(1), move || {
         if wait.get_untracked() > 0 {

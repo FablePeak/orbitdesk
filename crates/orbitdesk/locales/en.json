@@ -66,6 +66,7 @@
   "error.host.loginRequired": "That computer only lets in people logged in to its server",
   "error.host.managedNoIncoming": "That computer doesn't accept incoming sessions (managed by its organization)",
   "error.host.noCamera": "That computer has no camera",
+  "error.host.noPicture": "The camera there gives no picture",
   "error.host.notLocked": "The screen there didn't lock",
   "error.host.lockUnknown": "That computer was asked to lock but doesn't say whether it did",
   "error.host.noLinuxAccount": "No Linux account was given",
