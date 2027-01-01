@@ -379,10 +379,17 @@ fn wxs(version: &str, exe: &Path, license: &Path, font_license: &Path) -> String
     <MediaTemplate EmbedCab="yes" />
     <Property Id="SERVICE" Value="1" Secure="yes" />
     <Property Id="DESKTOPSHORTCUT" Value="0" Secure="yes" />
-    <!-- The service as it is before anything is removed: an upgrade takes it away with the old version. -->
-    <Property Id="SERVICEWAS" Secure="yes">
+    <!-- The command line of a service that is there, read before anything is removed: an upgrade
+         takes the service away with the old version. It names whose settings the service uses, so
+         nothing said to msiexec may stand in for it: what arrives is emptied before the search,
+         and only the half that installs searches (a search made in the other half isn't repeated). -->
+    <Property Id="SERVICEWAS">
       <RegistrySearch Id="ServiceWas" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Orbitdesk" Name="ImagePath" Type="raw" />
     </Property>
+    <SetProperty Id="SERVICEWAS" Value="" Before="AppSearch" Sequence="execute" />
+    <InstallUISequence>
+      <AppSearch Suppress="yes" />
+    </InstallUISequence>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/FablePeak/orbitdesk" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Orbitdesk">
@@ -417,8 +424,9 @@ fn wxs(version: &str, exe: &Path, license: &Path, font_license: &Path) -> String
     <InstallExecuteSequence>
       <Custom Action="UninstallService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
       <Custom Action="CloseOrbitdesk" After="UninstallService" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-      <!-- A service that was there comes back, also when none is asked for. -->
-      <Custom Action="InstallService" After="InstallFiles" Condition="NOT REMOVE AND (SERVICE = &quot;1&quot; OR SERVICEWAS)" />
+      <!-- Only while installing, which takes an administrator: an ordinary account may be able to
+           repair. A service that was there comes back, also when none is asked for. -->
+      <Custom Action="InstallService" After="InstallFiles" Condition="NOT Installed AND (SERVICE = &quot;1&quot; OR SERVICEWAS)" />
     </InstallExecuteSequence>
   </Package>
 </Wix>
@@ -554,8 +562,15 @@ mod tests {
     fn msi_source() {
         let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\orbitdesk.exe"), std::path::Path::new("LICENSE"), std::path::Path::new(super::FONT_LICENSE));
         assert!(w.contains(r#"Version="1.2.3""#) && w.contains("a&amp;b") && w.contains("BeVietnamPro-OFL.txt"));
-        // A service that is there keeps its settings through an upgrade.
+        // A service that is there keeps its settings through an upgrade, by the
+        // command line the registry has and none that msiexec was told.
         assert!(w.contains("service install [SERVICEWAS]") && w.contains(r"Services\Orbitdesk"));
+        assert!(w.contains(r#"<SetProperty Id="SERVICEWAS" Value="" Before="AppSearch" Sequence="execute" />"#));
+        assert!(w.contains("<InstallUISequence>\n      <AppSearch Suppress=\"yes\" />\n    </InstallUISequence>"));
+        // The action that takes it never runs on a repair.
+        assert!(w.contains(r#"<Custom Action="InstallService" After="InstallFiles" Condition="NOT Installed AND (SERVICE = &quot;1&quot; OR SERVICEWAS)" />"#));
+        // What an ordinary account may tell an install decides no more than whether.
+        assert_eq!(w.matches(r#"Secure="yes""#).count(), 2);
         assert!(super::root().join(super::FONT_LICENSE).is_file());
         // Removing ends the program; an upgrade leaves it be.
         assert!(w.contains(r#"<Custom Action="CloseOrbitdesk" After="UninstallService" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />"#));

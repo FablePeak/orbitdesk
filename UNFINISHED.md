@@ -976,7 +976,8 @@ computer is the graphics driver and the system libraries, not orbitdesk.
 - Upgrading with the `.msi` removes the service with the old version and
   registers it again with the same settings folder. Between the two nobody can
   connect through it, and there is no service if registering fails or the
-  upgrade is rolled back after the removal.
+  upgrade is rolled back after the removal. Repairing with it leaves the
+  service as it is: one that is gone is turned on again in Settings.
 - `orbitdesk direct-access on|off` changes the saved setting, but a `orbitdesk host`
   that is already running keeps its old setting until it restarts. The
   toggle in Settings → Network takes effect at once.
