@@ -1,1 +1,3 @@
-win-msi-repair-user
+win-msi-force
+win-msi-silent
+win-msi-silent-system

@@ -250,6 +250,14 @@
    "run": "python tools/live/win_everyone.py msi +repaired_with_a_window"
   },
   {
+   "name": "win-msi-silent",
+   "run": "python tools/live/win_everyone.py msi +silently_by_an_administrator"
+  },
+  {
+   "name": "win-msi-silent-system",
+   "run": "python tools/live/win_everyone.py msi +silently_by_system"
+  },
+  {
    "name": "win-msi-repair-user",
    "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account"
   },
@@ -275,6 +283,10 @@
   }
  ],
  "watched": [
+  {
+   "name": "win-msi-force",
+   "run": "tools/live/win_everyone.py msi +repaired_with_force"
+  },
   {
    "name": "win-msi-from-outside",
    "run": "tools/live/win_everyone.py msi +watched_new"

@@ -713,9 +713,9 @@ if KIND == "exe":
 if KIND == "msi":
     SYS = pathlib.Path(r"C:\Windows\System32\config\systemprofile\AppData\Roaming\orbitdesk")
 
-    def msi(file, *more, do="/i"):
+    def msi(file, *more, do="/i", norestart=True):
         log = OUT / f"msi-{len(list(OUT.glob('msi-*.log')))}.log"
-        r = subprocess.run(f'msiexec {do} "{PUB}\\{file}" /qn /norestart {" ".join(more)} /l*v "{log}"', shell=False, timeout=300)
+        r = subprocess.run(f'msiexec {do} "{PUB}\\{file}" /qn {"/norestart" if norestart else ""} {" ".join(more)} /l*v "{log}"', shell=False, timeout=300)
         time.sleep(6)
         t = log.read_text(encoding="utf-16", errors="replace") if log.exists() else ""
         log.write_text("\n".join(l for l in t.splitlines() if re.search(r"CustomAction|Service|Return value|RemoveExisting|error", l))[:60000], encoding="utf-8")
@@ -962,6 +962,114 @@ if KIND == "msi":
         c = msi("kept.msi", do="/x")
         check(c in (0, 3010) and not service(), f"{what}: and it can be removed", (c, service()))
         be(WHO, "me")
+
+    def may_not_restart():
+        """The .msi with REBOOT=ReallySuppress: as built, or a copy with that line."""
+        if says_so(PUB / "new.msi"):
+            return "new.msi"
+        shutil.copy(PUB / "new.msi", PUB / "kept.msi")
+        check(says_so(PUB / "kept.msi", add=True), "REBOOT=ReallySuppress is in this copy of the .msi")
+        return "kept.msi"
+
+    @part
+    def repaired_with_force():
+        """An ordinary account says REBOOT=Force itself. The machine may be gone afterwards, so this one is kept from outside."""
+        f = may_not_restart()
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine", 60)
+        V.clean()
+        SYS.mkdir(parents=True, exist_ok=True)
+        (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+        check(msi(f, "SERVICE=1") == 0 and service(), "installed, with the service", service())
+        before, code = service(), product()
+        on = [True]
+
+        def keep():
+            while on[0]:
+                for g in V.HOME.glob("repair-*.log"):
+                    try:
+                        (OUT / g.name).write_text(g.read_text(encoding="utf-16", errors="replace"), encoding="utf-8")
+                    except OSError:
+                        pass
+                time.sleep(0.2)
+        import threading
+        threading.Thread(target=keep, daemon=True).start()
+        say("READY")
+        time.sleep(4)
+        for n, word in enumerate(("Force", "F")):
+            say(f"now REBOOT={word}")
+            c, out = said(f'start /wait msiexec /fa {code} /qn REBOOT={word} /l*v "%USERPROFILE%\\repair-{n}.log"', 120)
+            say(f"REBOOT={word}: still here, exit code", c)
+            time.sleep(12)
+            s = service()
+            check(s and s["state"] == "Running" and s["dir"] == before["dir"], f"a repair by an ordinary account with REBOOT={word}: the computer and the service go on", (c, s))
+        on[0] = False
+        be(WHO, "me")
+
+    def silently_as(who, file, *more, do="/i"):
+        """Without /norestart, as an administrator or as SYSTEM, which is what deployment tools are."""
+        if who == "administrator":
+            return msi(file, *more, do=do, norestart=False)
+        r = PUB / "system.txt"
+        r.unlink(missing_ok=True)
+        b = PUB / "system.cmd"
+        b.write_text(f'@echo off\r\nmsiexec {do} "{PUB}\\{file}" /qn {" ".join(more)} /l*v "{PUB}\\system.log"\r\necho %errorlevel% > "{r}"\r\n')
+        sh(f'schtasks /create /tn live-msi /tr "cmd /c {b}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-msi', quiet=True)
+        until(lambda: r.exists() and r.read_text().strip(), 240, 1)
+        time.sleep(6)
+        return int(r.read_text().strip()) if r.exists() and r.read_text().strip() else None
+
+    def started():
+        """When the service's process began, and how many of them there are."""
+        return ps("Get-CimInstance Win32_Process -Filter \"Name='orbitdesk.exe'\" | ? CommandLine -match 'service run' | % { ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() }", quiet=True)[1].split()
+
+    def silently(who):
+        what = f"silently, as {'an administrator' if who == 'administrator' else 'SYSTEM'}, without /norestart"
+        f = may_not_restart()
+        be(WHO, "everyone")
+        # New.
+        V.clean()
+        SYS.mkdir(parents=True, exist_ok=True)
+        (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+        c = silently_as(who, f, "SERVICE=1")
+        s = service()
+        check(c == 0 and version(ALL) == NEXT and s and s["state"] == "Running", f"{what}: a new install", (c, version(ALL), s))
+        c = silently_as(who, f, do="/x")
+        check(c == 0 and not service() and not ALL.exists(), f"{what}: and removed", (c, service(), ALL.exists()))
+        # From 0.1.2, its service on and its window open.
+        have_msi("SERVICE=0")
+        as_person(f'"{ALL}" set-password {PW}', 30)
+        x = settings_now()
+        x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)
+        (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+        if not turned_on_in_012(what):
+            return
+        i = until(lambda: settings_now().get("last_id"), 40, 1)
+        pid = person(ALL)
+        check(V.window(pid), f"{what}: 0.1.2's window is open", now())
+        before, t = service(), time.time()
+        c = silently_as(who, f)
+        s, began = service(), started()
+        check(c == 0 and version(ALL) == NEXT, f"{what}: 0.1.2 with its service and its window open, upgraded", (c, version(ALL)))
+        check(s and s["state"] == "Running" and s["dir"] == before["dir"] and len(began) == 1 and int(began[0]) >= t - 1, f"{what}: the service runs the new version, with the settings it had", (before, s, began, round(t)))
+        note(f"{what}: what runs then", [p[1:] for p in now()])
+        check(settings_now().get("last_id") == i, f"{what}: the same ID")
+        unattended(i, what)
+        pid = person(ALL)
+        V.window(pid)
+        c = silently_as(who, f, do="/x")
+        check(c == 0 and not service() and not ALL.exists() and not now(), f"{what}: removed with its window open", (c, service(), ALL.exists(), now()))
+        left = ps("(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager').PendingFileRenameOperations -match 'rbitdesk'", quiet=True)[1].strip()
+        check(not left, f"{what}: nothing waits for a restart", left)
+        be(WHO, "me")
+
+    @part
+    def silently_by_an_administrator():
+        silently("administrator")
+
+    @part
+    def silently_by_system():
+        silently("SYSTEM")
 
     @part
     def repaired_with_a_window():
