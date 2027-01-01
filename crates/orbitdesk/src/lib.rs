@@ -71,6 +71,7 @@ mod lan;
 mod leftovers;
 mod punch;
 mod video;
+mod pointer;
 mod printer;
 mod privacy;
 mod recording;

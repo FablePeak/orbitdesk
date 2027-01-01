@@ -168,7 +168,7 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
     #[cfg(target_os = "linux")]
     let mut fast: (Option<String>, Option<crate::x11grab::Grab>) = (None, None);
     // Where the mouse pointer is, for "show remote cursor" over there.
-    let pointer = enigo::Enigo::new(&enigo::Settings::default()).map_err(|e| warn!("pointer position: {e}")).ok();
+    let pointer = crate::pointer::Pointer::new().map_err(|e| warn!("pointer position: {e}")).ok();
     let mut last_cursor: Option<(u32, i32, i32, bool)> = None;
     // Windows: follow the login screen and UAC prompts (service host only).
     let mut desk = crate::desktop::Follow::default();
@@ -254,8 +254,7 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
             }
         }
         if let Some(p) = pointer.as_ref() {
-            use enigo::Mouse;
-            if let Ok((lx, ly)) = p.location() {
+            if let Some((lx, ly)) = p.place() {
                 let c = cursor_in_image(&ctl.geometry.lock().unwrap(), lx, ly);
                 let now = (idx as u32, c.0, c.1, c.2);
                 if last_cursor != Some(now) {

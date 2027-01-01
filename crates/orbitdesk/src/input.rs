@@ -2,7 +2,8 @@
 //! platform input handles are not `Send` everywhere.
 
 use crate::capture::{Control, Geometry};
-use enigo::{Axis, Button, Coordinate, Direction, Enigo, Keyboard, Mouse, Settings};
+use crate::pointer::Buttons;
+use enigo::{Axis, Coordinate, Direction, Enigo, Keyboard, Mouse, Settings};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -161,18 +162,19 @@ impl Injector {
                     }
                 };
                 let mut held = Held::default();
+                let mut buttons = Buttons::new();
                 // Whether it is written down that this program presses keys.
                 #[cfg(target_os = "linux")]
                 let mut noted = false;
                 let mut desk = crate::desktop::Follow::default();
-                let release = |enigo: &mut Enigo, held: &mut Held| {
+                let release = |enigo: &mut Enigo, buttons: &mut Buttons, held: &mut Held| {
                     let ups = held.releases();
                     // Letting go completes a click that was held.
                     if !ups.is_empty() {
                         pressed.now();
                     }
                     for m in ups {
-                        let _ = apply(enigo, &ctl, m);
+                        let _ = apply(enigo, buttons, &ctl, m);
                     }
                 };
                 while let Ok(c) = rx.recv() {
@@ -196,7 +198,7 @@ impl Injector {
                                         enigo.text(letter)
                                     })
                                 }
-                                m => apply(&mut enigo, &ctl, m),
+                                m => apply(&mut enigo, &mut buttons, &ctl, m),
                             };
                             if let Err(e) = done {
                                 warn!("input: {e}");
@@ -205,12 +207,12 @@ impl Injector {
                                 pressed.now();
                             }
                         }
-                        Cmd::ReleaseAll => release(&mut enigo, &mut held),
+                        Cmd::ReleaseAll => release(&mut enigo, &mut buttons, &mut held),
                     }
                 }
                 // Release anything still held so the host isn't left with a
                 // stuck key or a button down mid-drag.
-                release(&mut enigo, &mut held);
+                release(&mut enigo, &mut buttons, &mut held);
             })
             .expect("spawn input");
         Injector { tx, cuts }
@@ -235,23 +237,14 @@ impl Drop for Injector {
     }
 }
 
-fn apply(e: &mut Enigo, ctl: &Control, m: Msg) -> Result<(), enigo::InputError> {
+fn apply(e: &mut Enigo, buttons: &mut Buttons, ctl: &Control, m: Msg) -> Result<(), enigo::InputError> {
     match m {
         Msg::MouseMove { x, y } => {
             let g = *ctl.geometry.lock().unwrap();
             let (sx, sy) = scale(&g, x, y);
             e.move_mouse(g.x + sx, g.y + sy, Coordinate::Abs)?;
         }
-        Msg::MouseButton { button, down } => {
-            let b = match button {
-                MouseButton::Left => Button::Left,
-                MouseButton::Right => Button::Right,
-                MouseButton::Middle => Button::Middle,
-                MouseButton::Back => Button::Back,
-                MouseButton::Forward => Button::Forward,
-            };
-            e.button(b, if down { Direction::Press } else { Direction::Release })?;
-        }
+        Msg::MouseButton { button, down } => buttons.set(e, button, down)?,
         Msg::Scroll { dx, dy } => {
             if dy != 0 {
                 e.scroll(dy, Axis::Vertical)?;
@@ -263,6 +256,7 @@ fn apply(e: &mut Enigo, ctl: &Control, m: Msg) -> Result<(), enigo::InputError> 
         Msg::Key { key, down } => {
             if let Some(k) = map_key(key) {
                 e.key(k, if down { Direction::Press } else { Direction::Release })?;
+                buttons.key(key, down);
             }
         }
         Msg::Text(s) => e.text(&s)?,
@@ -274,6 +268,9 @@ fn apply(e: &mut Enigo, ctl: &Control, m: Msg) -> Result<(), enigo::InputError> 
             e.key(enigo::Key::Delete, Direction::Click)?;
             e.key(enigo::Key::Alt, Direction::Release)?;
             e.key(enigo::Key::Control, Direction::Release)?;
+            // Both are up now, whoever held them.
+            buttons.key(Key::Alt, false);
+            buttons.key(Key::Control, false);
         }
         _ => {}
     }
