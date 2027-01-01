@@ -300,11 +300,11 @@ fn managed_summary(page: Page) -> impl IntoElement {
 }
 
 /// A name and what it is.
-fn pair(name: impl Into<SharedString>, value: impl Into<SharedString>) -> View {
+fn pair(name: impl IntoReactive<SharedString>, value: impl Into<SharedString>) -> View {
     view()
         .flex_row()
         .gap_3()
-        .child(hint(name.into()).w(px(190.0)).flex_none())
+        .child(hint(name).w(px(190.0)).flex_none())
         .child(text(value.into()).flex_1().min_w(px(0.0)).text_size(px(13.0)))
 }
 
@@ -1583,7 +1583,7 @@ fn account(page: Page) -> View {
                 .child(when(move || store.account.get().is_some(), move || {
                     view()
                         .gap_3()
-                        .child(pair(t!("settings.account.loggedInAs"), store.account.get_untracked().unwrap_or_default()))
+                        .child(pair(|| t!("settings.account.loggedInAs"), store.account.get_untracked().unwrap_or_default()))
                         .child(hint(|| t!("settings.account.managed")))
                         .child(actions().child(ui::button(Look::Soft, || t!("settings.account.logOut"), move || {
                             if !store.may_change() {

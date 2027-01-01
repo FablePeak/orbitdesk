@@ -260,7 +260,7 @@ pub fn dialogs(store: Store) -> View {
         .child(asked(store, |a| matches!(a, Ask::Remove(_)), || t!("peer.remove").to_string(), move |ask| {
             let Ask::Remove(id) = ask else { return view() };
             let words = pretty(&id);
-            confirm(store, t!("id.removeConfirm", name = words).to_string(), t!("peer.remove").to_string(), move || {
+            confirm(store, move || t!("id.removeConfirm", name = words), || t!("peer.remove"), move || {
                 browse::forget(store, &id);
                 store.browse.ask.set(None);
             })
@@ -269,12 +269,15 @@ pub fn dialogs(store: Store) -> View {
             let Ask::Unbook(id) = ask else { return view() };
             let (which, _, _) = untracked(|| store.shown_book());
             let name = pretty(&id);
-            let question = if which == Which::Local {
-                t!("books.removeConfirm", name = name).to_string()
-            } else {
-                t!("books.removeFromConfirm", name = name, book = store.book_name(which)).to_string()
+            let book = store.book_name(which);
+            let question = move || {
+                if which == Which::Local {
+                    t!("books.removeConfirm", name = name)
+                } else {
+                    t!("books.removeFromConfirm", name = name, book = book)
+                }
             };
-            confirm(store, question, t!("peer.remove").to_string(), move || {
+            confirm(store, question, || t!("peer.remove"), move || {
                 store.edit_book(vec![BookOp::Remove(id.clone())]);
                 store.browse.ask.set(None);
             })
@@ -298,12 +301,13 @@ pub fn dialogs(store: Store) -> View {
             let Ask::RemoveTag(tag) = ask else { return view() };
             let (_, book, _) = untracked(|| store.shown_book());
             let count = book.entries.iter().filter(|e| e.tags.contains(&tag)).count();
-            let question = match count {
-                0 => t!("tags.deleteConfirm", tag = tag.as_str()).to_string(),
-                1 => t!("tags.deleteConfirmOne", tag = tag.as_str()).to_string(),
-                n => t!("tags.deleteConfirmMany", tag = tag.as_str(), count = n).to_string(),
+            let named = tag.clone();
+            let question = move || match count {
+                0 => t!("tags.deleteConfirm", tag = named.as_str()),
+                1 => t!("tags.deleteConfirmOne", tag = named.as_str()),
+                n => t!("tags.deleteConfirmMany", tag = named.as_str(), count = n),
             };
-            confirm(store, question, t!("peer.delete").to_string(), move || {
+            confirm(store, question, || t!("peer.delete"), move || {
                 if store.edit_book(vec![BookOp::RemoveTag(tag.clone())]) {
                     store.browse.picked.update(|p| p.retain(|t| *t != tag));
                 }
@@ -317,7 +321,13 @@ pub fn dialogs(store: Store) -> View {
 }
 
 /// A question about removing something, answered by `yes`.
-fn confirm(store: Store, question: String, yes: String, run: impl Fn() + 'static) -> View {
+/// The two texts are read again when the language changes.
+fn confirm(
+    store: Store,
+    question: impl Fn() -> String + 'static,
+    yes: impl Fn() -> String + 'static,
+    run: impl Fn() + 'static,
+) -> View {
     view()
         .gap_3()
         .child(text(question))
@@ -334,11 +344,11 @@ fn rename_form(store: Store, id: String) -> View {
     };
     view()
         .gap_3()
-        .child(text(t!("id.nameFor", id = words).to_string()))
+        .child(text(move || t!("id.nameFor", id = words)))
         .child(
             ui::text_box(name)
-                .label(t!("peer.name"))
-                .placeholder(t!("peer.name"))
+                .label(|| t!("peer.name"))
+                .placeholder(|| t!("peer.name"))
                 .auto_focus(true)
                 .test_id("rename")
                 .on_submit(move |_: &str| save()),
@@ -394,8 +404,8 @@ fn new_tag_row(store: Store, picked: Signal<Vec<String>>) -> View {
         .gap_2()
         .child(
             ui::text_box(name)
-                .label(t!("tags.name"))
-                .placeholder(t!("tags.name"))
+                .label(|| t!("tags.name"))
+                .placeholder(|| t!("tags.name"))
                 .test_id("new-tag")
                 .flex_1()
                 .min_w(px(0.0))
@@ -440,16 +450,16 @@ fn add_form(store: Store, known: Option<String>) -> View {
         .gap_3()
         .child(
             ui::text_box(typed)
-                .label(t!("id.idOrIp"))
-                .placeholder(t!("id.idOrIp"))
+                .label(|| t!("id.idOrIp"))
+                .placeholder(|| t!("id.idOrIp"))
                 .auto_focus(known.is_none())
                 .test_id("book-id")
                 .on_submit(move |_: &str| add()),
         )
         .child(
             ui::text_box(alias)
-                .label(t!("id.nameOptional"))
-                .placeholder(t!("id.nameOptional"))
+                .label(|| t!("id.nameOptional"))
+                .placeholder(|| t!("id.nameOptional"))
                 .auto_focus(known.is_some())
                 .test_id("book-name")
                 .on_submit(move |_: &str| add()),
@@ -458,8 +468,8 @@ fn add_form(store: Store, known: Option<String>) -> View {
     if which != Which::Local {
         form = form.child(
             ui::text_box(secret)
-                .label(t!("id.passwordOptional"))
-                .placeholder(t!("id.passwordOptional"))
+                .label(|| t!("id.passwordOptional"))
+                .placeholder(|| t!("id.passwordOptional"))
                 .masked(true)
                 .test_id("book-secret")
                 .on_submit(move |_: &str| add()),
@@ -487,7 +497,7 @@ fn tags_form(store: Store, id: String) -> View {
     };
     view()
         .gap_3()
-        .child(text(t!("tags.of", name = name).to_string()))
+        .child(text(move || t!("tags.of", name = name)))
         .child(tag_choices(store, picked))
         .child(new_tag_row(store, picked))
         .child(actions(cancel(store), ui::button(Look::Primary, || t!("common.save"), save)))
@@ -524,8 +534,8 @@ fn tag_form(store: Store, old: Option<String>) -> View {
         .gap_3()
         .child(
             ui::text_box(name)
-                .label(t!("tags.name"))
-                .placeholder(t!("tags.name"))
+                .label(|| t!("tags.name"))
+                .placeholder(|| t!("tags.name"))
                 .auto_focus(true)
                 .test_id("tag-name")
                 .on_submit(move |_: &str| save()),

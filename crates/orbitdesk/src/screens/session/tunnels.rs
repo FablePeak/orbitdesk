@@ -175,8 +175,8 @@ fn add_row(session: Session) -> View {
     };
     let field = move |value: Signal<String>, words: &'static str, id: &'static str| {
         ui::text_box(value)
-            .label(t!(words))
-            .placeholder(t!(words))
+            .label(move || t!(words))
+            .placeholder(move || t!(words))
             .min_w(px(0.0))
             .test_id(id)
             .on_submit(move |_: &str| add())

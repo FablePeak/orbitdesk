@@ -306,6 +306,30 @@ fn settings_choices_come_from_popups() {
     assert!(matches!(engine.cfg().codec, CodecPref::H264));
 }
 
+/// The system speaks English and the settings say Vietnamese: Home's two boxes
+/// have the settings' words from the first picture on, and the next language's
+/// once another is chosen.
+#[test]
+fn homes_boxes_speak_the_language_of_the_settings() {
+    let mut app = start(core(NOWHERE, |c| c.language = "vi".into()));
+    app.settle();
+    let says = |app: &Headless, id: &str, words: &str| {
+        let label = app.screen().accessibility(Some(id)).unwrap().expect(id).label;
+        assert_eq!(label.as_deref(), Some(words), "{id}'s name");
+        assert!(app.screen().matches(&format!("text:{words}")).unwrap(), "{id} doesn't show {words:?}");
+    };
+    says(&app, "remote-id", "Nhập ID từ xa");
+    says(&app, "search", "Tìm ID, tên hoặc người dùng");
+    go(&mut app, "Cài đặt");
+    app.press("label:Ngôn ngữ").unwrap();
+    app.press("text:Deutsch").unwrap();
+    app.settle();
+    go(&mut app, "Start");
+    app.wait_for("remote-id").unwrap();
+    says(&app, "remote-id", "Remote-ID eingeben");
+    says(&app, "search", "ID, Name oder Benutzer suchen");
+}
+
 #[test]
 fn every_switch_in_settings_turns_its_setting() {
     let engine = core(NOWHERE, |_| {});
