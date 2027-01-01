@@ -91,5 +91,22 @@ def paced():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def after_which_key():
+    """Which keys before it make a text get lost, and whether another way of sending one doesn't."""
+    for name, i in (("Vietnamese", "com.apple.keylayout.Vietnamese"), ("Telex", "com.apple.inputmethod.VietnameseIM.VietnameseSimpleTelex"), ("Pinyin", "com.apple.inputmethod.SCIM.ITABC")):
+        out = sh([str(L), i], quiet=True)[1].strip()
+        now = sh([str(L)], quiet=True)[1].strip()
+        if now != i:
+            note(f"{name}: can't be chosen here", (out, now))
+            continue
+        for what, k in (("nothing", ()), ("Return", ("36",)), ("Backspace", ("=q", "51")), ("Space", ("49",)), ("Right", ("124",)), ("Command+A", ("=q", "0+cmd")), ("Shift alone", ("56",)), ("the key a", ("0",))):
+            note(f"{name}: {what}, then ế ệ b as text, then Xin chào", repr(got(*k, "=ế", "=ệ", "=b", "= Xin chào")))
+        for code in (49, 10, 52, 127, 255):
+            note(f"{name}: the key a, then the texts on key {code}", repr(got("0", f"%{code}=ế", f"%{code}=ệ", f"%{code}= Xin chào")))
+        shot("after-" + name)
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

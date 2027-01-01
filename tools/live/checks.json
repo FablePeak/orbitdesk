@@ -39,6 +39,11 @@
    "name": "probe-paced-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py begin paced"
+  },
+  {
+   "name": "probe-after-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin after_which_key"
   }
  ],
  "linux": [

@@ -32,18 +32,24 @@ int main(int argc, const char **argv) {
             NSString *a = [NSString stringWithUTF8String:argv[i]];
             if ([a hasPrefix:@"~"]) { usleep([[a substringFromIndex:1] intValue] * 1000); continue; }
             // "=ế": the key going down only, as enigo sends a text; "^ế": and up again.
-            bool up = [a hasPrefix:@"^"];
+            // "%49=ế": the letters on another key than 0, down and up.
+            bool up = [a hasPrefix:@"^"] || [a hasPrefix:@"%"];
+            CGKeyCode on = 0;
+            if ([a hasPrefix:@"%"]) {
+                on = [[a substringFromIndex:1] intValue];
+                a = [a substringFromIndex:[a rangeOfString:@"="].location];
+            }
             if (up || [a hasPrefix:@"="]) {
                 NSString *t = [a substringFromIndex:1];
                 UniChar u[20];
                 NSUInteger n = MIN(t.length, 20);
                 [t getCharacters:u range:NSMakeRange(0, n)];
-                CGEventRef e = CGEventCreateKeyboardEvent(s, 0, true);
+                CGEventRef e = CGEventCreateKeyboardEvent(s, on, true);
                 CGEventKeyboardSetUnicodeString(e, n, u);
                 CGEventSetFlags(e, 0);
                 CGEventPost(kCGHIDEventTap, e);
                 CFRelease(e);
-                if (up) post(s, 0, false, 0);
+                if (up) post(s, on, false, 0);
                 usleep(60000);
                 continue;
             }
