@@ -39,7 +39,8 @@ def root_host(**kv):
 
 
 def of_the_account():
-    return sh(f"pgrep -a -u {WHO}", quiet=True)[1].strip()
+    # What is over but not yet taken note of: the made-up machine's first program is the host itself, which doesn't count the dead of others.
+    return "\n".join(l for l in sh(f"ps -u {WHO} -o pid=,stat=,args=", quiet=True)[1].splitlines() if not re.match(r"\s*\d+\s+Z", l)).strip()
 
 
 def last(v):
@@ -113,6 +114,10 @@ def in_the_window():
     w.shot("headless-wrong")
     t = text_of(w.shot("look"))
     check("Sign in to the Linux" in t and not of_the_account(), "a wrong password: it asks again", t[:500])
+    # The cursor is in the first box then, with the name still there or not.
+    w.key("ctrl+a", "BackSpace")
+    w.type(WHO)
+    w.key("Tab")
     w.key("ctrl+a", "BackSpace")
     w.type(WPW)
     w.key("Return", wait=3)

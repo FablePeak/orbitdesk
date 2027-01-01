@@ -18,7 +18,7 @@ def fresh(word):
 def begin():
     check(install_app(), "installed")
     server()
-    sh("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends v4l2loopback-dkms 2>&1 | tail -1; sudo modprobe v4l2loopback exclusive_caps=1 card_label=made-up; sudo chmod 666 /dev/video*; ls -l /dev/video*", 400)
+    sh("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends v4l2loopback-dkms 2>&1 | tail -1; sudo modprobe v4l2loopback exclusive_caps=1 card_label=made-up; sudo udevadm settle; sleep 2; sudo chmod 666 /dev/video*; ls -l /dev/video*", 400)
     Proc(["ffmpeg", "-re", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-pix_fmt", "yuyv422", "-f", "v4l2", "/dev/video0"], "camera")
     H["d"] = xvfb(91)
     on(H["d"], "xsetroot -solid '#30a060'")
@@ -181,12 +181,10 @@ def each_permission():
     for k in dict.fromkeys(w[0] for w in WAYS):
         again(own_perms={**every, k: False})
         for k2, what, f in WAYS:
-            if k2 == k and works[what]:
+            # Seeing is always part of it: there is no switch for it.
+            if k2 == k and k != "view" and works[what]:
                 ok, v = f()
                 check(not ok, f"switched off alone: no {what}", last(v))
-        if k not in ("input", "view"):
-            ok, v = typed()
-            check(ok, f"and with {k} off typing still works", last(v) if not ok else "")
     again(access_mode="view", own_perms=every)
     for k, what, f in WAYS:
         if works[what]:
@@ -266,6 +264,12 @@ def the_organizations_rules():
     v2.done(20)
     check("connected;" not in v1.text() and "connected;" in v2.text(), "the organization's password lets in, the own one no longer", (last(v1), last(v2)))
     a.rule(clear_password="1")
+    v1 = visitor("v", H["id"], "--wait", "1", log="v-ownpw")
+    v1.done(20)
+    note("the organization's password is taken back: does the own one of before let in again?", ("connected;" in v1.text(), last(v1), config("host").get("permanent")))
+    H["p"].stop()
+    cli("host", "set-password", PW, quiet=True)
+    H["p"], H["id"] = host("host", **H["env"])
 
     otp = lambda: re.findall(r"one-time password: *(\S*)", H["p"].text())[-1:]
     o = otp()

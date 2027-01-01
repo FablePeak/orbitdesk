@@ -1,3 +1,2 @@
-lin-seen
-lin-punch
-mac-lock-end
+lin-rules
+lin-headless

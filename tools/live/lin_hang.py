@@ -17,7 +17,7 @@ def begin():
         os.environ["LIVE_APP"] = find("orbitdesk", "prog-old")
     server()
     sh("pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=spk")
-    sh("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends v4l2loopback-dkms ffmpeg 2>&1 | tail -1; sudo modprobe v4l2loopback exclusive_caps=1 card_label=made-up; sudo chmod 666 /dev/video*; ls -l /dev/video*", 400)
+    sh("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends v4l2loopback-dkms ffmpeg 2>&1 | tail -1; sudo modprobe v4l2loopback exclusive_caps=1 card_label=made-up; sudo udevadm settle; sleep 2; sudo chmod 666 /dev/video*; ls -l /dev/video*", 400)
     Proc(["ffmpeg", "-re", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-pix_fmt", "yuyv422", "-f", "v4l2", "/dev/video0"], "camera")
     H["d"] = xvfb(81)
     Proc([BENCH, "paint", "7200", "60"], "paint", dict(os.environ, DISPLAY=H["d"]))
