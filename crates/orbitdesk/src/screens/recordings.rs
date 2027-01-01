@@ -14,7 +14,6 @@ use super::session::picture::{Picture, Placement, Renderer};
 use super::session::{size_words, soft};
 use super::store::{Place, Store, store};
 use crate::controller::Patch;
-use crate::graphics::Graphics;
 use crate::recording::{self, Player};
 use crate::ui::{self, Icon, Look, radius};
 
@@ -533,7 +532,7 @@ fn screen(page: Page) -> View {
         }
     });
     let store = use_context::<Store>();
-    let soft = computed(move || store.is_some_and(|s| s.graphics.get() == Graphics::Nothing));
+    let soft = computed(move || store.is_some_and(|s| s.graphics.get().by_processor()));
     view()
         .flex_1()
         .min_h(px(0.0))

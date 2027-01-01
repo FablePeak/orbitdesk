@@ -166,6 +166,16 @@ fn screens(_: &CoreRef) -> Vec<DisplayInfo> {
     capture::displays()
 }
 
+/// Starts recording what this computer plays, on a thread of its own.
+fn start_capture(core: &CoreRef, out: mpsc::Sender<Vec<u8>>) -> tokio::task::JoinHandle<Result<audio::Capture>> {
+    #[cfg(test)]
+    if core.state.lock().unwrap().sound_hangs {
+        return audio::unanswered();
+    }
+    let _ = core;
+    tokio::task::spawn_blocking(move || audio::Capture::start(out))
+}
+
 /// The sizes each display that can switch has.
 fn all_modes() -> Vec<(u8, crate::resolution::Modes)> {
     (0..capture::displays().len()).filter_map(|i| crate::resolution::modes(i).map(|m| (i as u8, m))).filter(|(_, m)| m.list.len() > 1).collect()
@@ -697,6 +707,9 @@ async fn serve(
     let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(32);
     let mut audio_cap: Option<audio::Capture> = None;
     let mut audio_failed = false;
+    // Started on a thread of its own: a sound system that doesn't answer holds
+    // up nothing else.
+    let mut audio_starting: Option<tokio::task::JoinHandle<Result<audio::Capture>>> = None;
     let mut want_audio = false;
     let mut audio_seq = 0u32;
     let mut privacy_on: Option<privacy::Guard> = None;
@@ -709,18 +722,8 @@ async fn serve(
     macro_rules! update_audio {
         () => {{
             let need = live.lock().unwrap().audio && (want_audio || rec.is_some());
-            if need && audio_cap.is_none() && !audio_failed {
-                let t = audio_tx.clone();
-                match tokio::task::spawn_blocking(move || audio::Capture::start(t)).await? {
-                    Ok(c) => audio_cap = Some(c),
-                    Err(err) => {
-                        audio_failed = true;
-                        info!("no sound for {who}: {err:#}");
-                        if want_audio {
-                            out.send(Msg::AudioUnavailable(format!("{err:#}")))?;
-                        }
-                    }
-                }
+            if need && audio_cap.is_none() && audio_starting.is_none() && !audio_failed {
+                audio_starting = Some(start_capture(&core, audio_tx.clone()));
             } else if !need && audio_cap.is_some() {
                 audio_cap = None;
             }
@@ -826,6 +829,22 @@ async fn serve(
                 _ = cancel.notified() => break,
                 _ = out.queue.closed() => return Err(out.error()),
                 _ = out.sent.notified(), if !free => {}
+                started = async { audio_starting.as_mut().unwrap().await }, if audio_starting.is_some() => {
+                    audio_starting = None;
+                    match started? {
+                        // Unless nobody wants it any more.
+                        Ok(c) => if live.lock().unwrap().audio && (want_audio || rec.is_some()) {
+                            audio_cap = Some(c);
+                        },
+                        Err(err) => {
+                            audio_failed = true;
+                            info!("no sound for {who}: {err:#}");
+                            if want_audio {
+                                out.send(Msg::AudioUnavailable(format!("{err:#}")))?;
+                            }
+                        }
+                    }
+                }
                 _ = display_check.tick(), if relists && free => {
                     let now = tokio::task::spawn_blocking({
                         let core = core.clone();
@@ -1591,6 +1610,70 @@ async fn let_them_hang_up(rx: &mut transport::SecureStream) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two ends of a session over a link that holds `room` bytes, so that
+    /// what a machine's sockets hold plays no part.
+    async fn linked(room: usize) -> (transport::Established, transport::Established) {
+        let (ours, theirs) = tokio::io::duplex(room);
+        let ((sink, stream), (their_sink, their_stream)) = (transport::io_frames(ours), transport::io_frames(theirs));
+        let (our_key, their_key) = (crypto::KeyPair::generate(), crypto::KeyPair::generate());
+        let (host, visitor) = tokio::join!(
+            transport::handshake(sink, stream, &our_key, false, None),
+            transport::handshake(their_sink, their_stream, &their_key, true, None),
+        );
+        (host.unwrap(), visitor.unwrap())
+    }
+
+    fn goodbye() -> Msg {
+        Msg::Bye("session ended".into())
+    }
+
+    /// With nobody reading, the goodbye is given its time and the link is then
+    /// dropped without it.
+    #[tokio::test]
+    async fn a_goodbye_is_not_waited_for_beyond_its_time() {
+        let (host, mut visitor) = linked(64 << 10).await;
+        let transport::Established { tx, rx, .. } = host;
+        let out = Out::start(tx);
+        out.send(Msg::TermData(vec![0; 1 << 20])).unwrap();
+        // It is under way, and stuck.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(out.unsent(), 1);
+        let since = Instant::now();
+        assert!(out.goodbye(goodbye()).await.is_none(), "the goodbye got through");
+        assert!(since.elapsed() >= GOODBYE && since.elapsed() < GOODBYE + Duration::from_secs(10));
+        drop(rx);
+        // What did arrive ends without one.
+        let rest = async {
+            while let Ok(Some(m)) = visitor.rx.recv().await {
+                assert!(!matches!(m, Msg::Bye(_)), "the goodbye was sent after all");
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), rest).await.expect("the link is still up");
+    }
+
+    /// One who does read gets the goodbye ahead of what was still waiting.
+    #[tokio::test]
+    async fn a_goodbye_goes_ahead_of_what_still_waits() {
+        let (host, mut visitor) = linked(64 << 10).await;
+        let out = Out::start(host.tx);
+        for _ in 0..4 {
+            out.send(Msg::TermData(vec![0; 1 << 18])).unwrap();
+        }
+        let heard = async {
+            let mut before = 0;
+            loop {
+                match visitor.rx.recv().await {
+                    Ok(Some(Msg::Bye(_))) => break before,
+                    Ok(Some(_)) => before += 1,
+                    other => panic!("no goodbye: {:?}", other.map(|_| ())),
+                }
+            }
+        };
+        let (link, before) = tokio::join!(out.goodbye(goodbye()), heard);
+        assert!(link.is_some());
+        assert!(before < 4, "all that waited was sent first");
+    }
 
     /// Copied files are a clipboard and a file transfer both: without the
     /// clipboard the ones under way stop and leave no part behind, while a file

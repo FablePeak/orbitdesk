@@ -67,6 +67,14 @@ pub fn uninstall() -> Result<()> {
         .creation_flags(0x0800_0000)
         .output()
         .map_err(|e| anyhow!("powershell: {e}"))?;
+    // And the folder the jobs were written to, with the program's own above it
+    // when that holds nothing else.
+    if let Some(dir) = spool_file().parent() {
+        let _ = std::fs::remove_dir_all(dir);
+        if let Some(top) = dir.parent() {
+            let _ = std::fs::remove_dir(top);
+        }
+    }
     Ok(())
 }
 
@@ -175,8 +183,9 @@ pub fn clear_left() {
 }
 
 /// Print a job from the other computer on this computer's default printer.
-/// Keeps a copy in the downloads folder too. Blocking.
-pub fn print(name: &str, data: &[u8]) -> Result<PathBuf> {
+/// Keeps a copy in the downloads folder too: returns where, and why it wasn't
+/// printed when it wasn't. Blocking.
+pub fn print(name: &str, data: &[u8]) -> Result<(PathBuf, Option<String>)> {
     if data.len() > MAX_JOB {
         bail!("the print job is too big");
     }
@@ -185,26 +194,24 @@ pub fn print(name: &str, data: &[u8]) -> Result<PathBuf> {
     let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '_' }).take(80).collect();
     let file = dir.join(format!("{}-{}.pdf", safe.trim_end_matches(".pdf"), chrono_stamp()));
     std::fs::write(&file, data)?;
+    // A PDF program that can't print (Edge) refuses here.
     #[cfg(windows)]
-    {
+    let ran = {
         use std::os::windows::process::CommandExt;
         let p = file.display().to_string().replace('\'', "''");
-        let out = std::process::Command::new("powershell")
+        std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &format!("Start-Process -FilePath '{p}' -Verb Print")])
             .creation_flags(0x0800_0000)
-            .output()?;
-        if !out.status.success() {
-            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-        }
-    }
+            .output()
+    };
     #[cfg(not(windows))]
-    {
-        let out = std::process::Command::new("lp").arg(&file).output().map_err(|e| anyhow!("lp: {e}"))?;
-        if !out.status.success() {
-            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-        }
-    }
-    Ok(file)
+    let ran = std::process::Command::new("lp").arg(&file).output();
+    let why = match ran {
+        Ok(out) if out.status.success() => None,
+        Ok(out) => Some(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+        Err(e) => Some(e.to_string()),
+    };
+    Ok((file, why))
 }
 
 /// Seconds since 1970, for unique file names.

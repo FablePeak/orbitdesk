@@ -1,5 +1,5 @@
-//! A screen drawn by the processor, for a computer without a graphics
-//! adapter: only the part in sight, at the size it is seen, into an ordinary
+//! A screen drawn by the processor, for a computer without a graphics card
+//! (see [`crate::graphics::Graphics::by_processor`]): only the part in sight, at the size it is seen, into an ordinary
 //! image. A new picture is made when the last one is up, and no sooner than
 //! [`EVERY`], so a slow computer drops pictures rather than falling behind.
 

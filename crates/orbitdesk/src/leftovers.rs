@@ -1,6 +1,6 @@
 //! What a session changes on this computer that would stay changed if this
 //! program were killed: the size of a display (Linux and Windows), and on X11
-//! the keyboards and mice switched off. Each is written down before it is done
+//! the keyboards and mice switched off and the keys and buttons held down. Each is written down before it is done
 //! and crossed out once undone. What is still written down when its writer is
 //! gone is undone by a small process of this program that waits for just that,
 //! and failing that (it was stopped too) by the next one to share this
@@ -27,6 +27,9 @@ enum Change {
     Size { display: String, was: (u32, u32), from: (u32, u32), now: (u32, u32) },
     /// Keyboards and pointers switched off, by number and name.
     Input { devices: Vec<(u16, String)> },
+    /// Keys or buttons were pressed for the other side (X11), which the X
+    /// server goes on holding for a program that is gone.
+    Keys,
 }
 
 impl Change {
@@ -34,7 +37,7 @@ impl Change {
     fn same(&self, other: &Change) -> bool {
         match (self, other) {
             (Change::Size { display: a, .. }, Change::Size { display: b, .. }) => a == b,
-            (Change::Input { .. }, Change::Input { .. }) => true,
+            (Change::Input { .. }, Change::Input { .. }) | (Change::Keys, Change::Keys) => true,
             _ => false,
         }
     }
@@ -58,6 +61,8 @@ pub trait Computer {
     fn set_size(&self, name: &str, size: (u32, u32)) -> Result<()>;
     /// Switches on those of `devices` that are still off.
     fn switch_on(&self, server: Option<&str>, devices: &[(u16, String)]) -> Result<()>;
+    /// Lets go of the keys and buttons still held on that X server.
+    fn let_go(&self, server: Option<&str>) -> Result<()>;
 }
 
 pub struct Here;
@@ -73,6 +78,10 @@ impl Computer for Here {
 
     fn switch_on(&self, server: Option<&str>, devices: &[(u16, String)]) -> Result<()> {
         crate::blockinput::switch_on(server, devices)
+    }
+
+    fn let_go(&self, server: Option<&str>) -> Result<()> {
+        crate::blockinput::let_go(server)
     }
 }
 
@@ -184,6 +193,15 @@ impl Notes {
         self.edit(|notes| notes.retain(|n| n.by != self.me || !matches!(n.change, Change::Input { .. })));
     }
 
+    /// Before the first key or button is pressed for the other side. It stays
+    /// noted: what is held then is let go of once this process is gone.
+    #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+    pub fn typing(&self) {
+        if let Err(e) = self.write(Change::Keys) {
+            warn!("noting that keys are pressed: {e:#}");
+        }
+    }
+
     /// Writes `change` down, before it is done. Returns what was written for
     /// the same thing until now, to keep if it isn't done after all.
     fn write(&self, change: Change) -> Result<Option<Note>> {
@@ -272,6 +290,7 @@ impl Notes {
                 computer.switch_on(note.server.as_deref(), devices)?;
                 info!("the mouse and keyboard a session had blocked are on");
             }
+            Change::Keys => computer.let_go(note.server.as_deref())?,
         }
         Ok(true)
     }
@@ -395,6 +414,8 @@ mod tests {
     struct Fake {
         size: Mutex<Option<(u32, u32)>>,
         switched_on: Mutex<Vec<(u16, String)>>,
+        /// The X servers whose held keys were let go.
+        let_go: Mutex<Vec<Option<String>>>,
         /// Where its notes are, to look at them as a change is made.
         dir: Option<PathBuf>,
         refuses: bool,
@@ -431,6 +452,11 @@ mod tests {
             self.switched_on.lock().unwrap().extend_from_slice(devices);
             Ok(())
         }
+
+        fn let_go(&self, server: Option<&str>) -> Result<()> {
+            self.let_go.lock().unwrap().push(server.map(str::to_string));
+            Ok(())
+        }
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -448,6 +474,34 @@ mod tests {
     const SMALL: (u32, u32) = (1280, 720);
     const LESS: (u32, u32) = (1024, 768);
 
+    /// The size there is once a writer that is gone has been seen to: what it
+    /// was, or on macOS, which puts sizes back itself as a program ends (the
+    /// stand-in doesn't), what was left.
+    fn after_undo(was: (u32, u32), left: (u32, u32)) -> (u32, u32) {
+        if cfg!(target_os = "macos") {
+            left
+        } else {
+            was
+        }
+    }
+
+    #[test]
+    fn keys_are_let_go_once_their_writer_is_gone() {
+        let dir = folder("keys");
+        let pc = Fake::default();
+        let first = writer(&dir, 1);
+        first.typing();
+        first.typing();
+        let next = writer(&dir, 2);
+        next.undo(&pc, None).unwrap();
+        assert!(pc.let_go.lock().unwrap().is_empty(), "its writer lives");
+        drop(first);
+        next.undo(&pc, None).unwrap();
+        next.undo(&pc, None).unwrap();
+        assert_eq!(*pc.let_go.lock().unwrap(), [Some(":0".to_string())]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_size_is_written_down_first_and_put_back_when_its_writer_is_gone() {
         let dir = folder("size");
@@ -462,7 +516,7 @@ mod tests {
         assert_eq!(pc.now(), SMALL);
         drop(first);
         next.undo(&pc, None).unwrap();
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, SMALL));
         assert!(!dir.join("undo.json").exists() && !dir.join("undo-1.lock").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -494,9 +548,10 @@ mod tests {
         pc.refuses = false;
         drop(first);
         writer(&dir, 2).undo(&pc, None).unwrap();
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, LESS));
 
         // And one the session put back itself is crossed out.
+        *pc.size.lock().unwrap() = Some(BIG);
         let again = writer(&dir, 3);
         again.resize(&pc, "one", SMALL).unwrap();
         again.resized("one", BIG);
@@ -518,7 +573,7 @@ mod tests {
             *pc.size.lock().unwrap() = Some(there);
             drop(first);
             writer(&dir, 2).undo(&pc, None).unwrap();
-            assert_eq!(pc.now(), BIG, "killed at {there:?}");
+            assert_eq!(pc.now(), after_undo(BIG, there), "killed at {there:?}");
         }
         // And on the way back to how it was.
         let pc = Fake::at(BIG);
@@ -527,7 +582,7 @@ mod tests {
         first.write(Change::Size { display: "one".into(), was: SMALL, from: SMALL, now: BIG }).unwrap();
         drop(first);
         writer(&dir, 4).undo(&pc, None).unwrap();
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, SMALL));
         assert!(!dir.join("undo.json").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -578,7 +633,7 @@ mod tests {
             drop(watched);
             ended.recv_timeout(std::time::Duration::from_secs(5)).expect("it waits still");
         });
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, SMALL));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

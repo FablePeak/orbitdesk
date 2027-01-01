@@ -13,6 +13,8 @@ FROM rust:1-bookworm AS web
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+# xtask builds its Linux packages with this script, which is part of it.
+COPY packaging/linux/package.sh ./packaging/linux/package.sh
 RUN sed -i 's#members = .*#members = ["crates/orbitdesk-proto", "crates/orbitdesk-web", "crates/orbitdesk-console", "crates/xtask"]#' Cargo.toml \
  && cargo run -q -p xtask -- web /web
 

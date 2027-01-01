@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::testing::{
-    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling,
+    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling, visiting,
     start, visitor_apart,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
@@ -1454,18 +1454,83 @@ fn the_host_disconnects_one_who_hangs_in_a_download() {
     done.recv_timeout(Duration::from_secs(5)).expect("Disconnect did nothing");
     assert!(host.state.lock().unwrap().incoming.is_empty());
 
-    // Long after the time a goodbye has: the link was dropped without one.
-    std::thread::sleep(Duration::from_secs(7));
+    // Reading again, they find the link gone. Whether the goodbye is still in
+    // it depends on how much this machine's sockets took; that it isn't waited
+    // for beyond its time is tested on a link of a known size, in host.rs.
     go_on.send(()).unwrap();
     let end = Instant::now() + Duration::from_secs(20);
-    let why = loop {
+    loop {
         let event = handle.events.recv_timeout(end.saturating_duration_since(Instant::now()));
-        if let Event::Closed(why) = event.expect("the link is still up") {
-            break why;
+        if let Event::Closed(_) = event.expect("the link is still up") {
+            break;
         }
-    };
-    assert_ne!(why, "session ended", "the goodbye waited for them all along");
+    }
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A call or a message from one who isn't in front is brought there, as a
+/// request is, unless that would take the card from someone writing in it:
+/// then their tab has a dot.
+#[test]
+fn a_call_or_a_message_comes_to_the_front() {
+    let core = core(NOWHERE, |_| {});
+    let all = orbitdesk_proto::msg::Permissions::ALL;
+    let _first = visiting(&core, "a", "Alice (111 111 111)", all);
+    let _second = visiting(&core, "b", "Bob (222 222 222)", all);
+    let mut app = start(core.clone());
+    go(&mut app, "Incoming");
+    // The same people are in the small window too: look at the page.
+    let page = |what: &str| format!("id:incoming-page >> {what}");
+    app.wait_for(&page("text:111 111 111")).unwrap();
+    app.wait_for_gone(&page("id:tab-dot"), GONE).unwrap();
+    let with = |session: &str, change: &dyn Fn(&mut crate::core::Incoming)| {
+        change(core.state.lock().unwrap().incoming.iter_mut().find(|i| i.session == session).unwrap());
+        core.changed();
+    };
+    let says = |words: &'static str| move |i: &mut crate::core::Incoming| i.chat.push(crate::core::ChatLine { mine: false, text: words.into() });
+    // Bob calls: his card comes to the front, with the question.
+    with("b", &|i| i.call = crate::core::Call::Ringing);
+    app.wait_for(&page("text:222 222 222")).unwrap();
+    app.wait_for(&page("text:Wants a voice call")).unwrap();
+    // Writing to Bob, Alice's message leaves Bob's card where it is.
+    app.type_text(&page("id:reply"), "one moment").unwrap();
+    with("a", &says("hello from Alice"));
+    app.wait_for(&page("id:tab-dot")).unwrap();
+    app.settle();
+    app.wait_for_gone(&page("text:hello from Alice"), GONE).unwrap();
+    // Looked at, it is read; and the next from Bob comes forward by itself.
+    app.press(&page("text:Alice")).unwrap();
+    app.wait_for(&page("text:hello from Alice")).unwrap();
+    with("b", &says("hello from Bob"));
+    app.wait_for(&page("text:hello from Bob")).unwrap();
+}
+
+/// A sound system that doesn't answer, here or there, holds up nothing else in
+/// a session: the sound joins when it can, or says that it can't.
+#[test]
+fn a_session_goes_on_while_its_sound_starts() {
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.sound_hangs = true;
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions { input: false, clipboard: false, ..crate::config::own_perms_default() };
+    }
+    let (address, _done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let visitor = visitor_apart();
+    visitor.state.lock().unwrap().sound_hangs = true;
+    let handle = crate::controller::start(visitor, address, password, SessionKind::View, false, || {});
+    heard_from(&handle, |e| matches!(e, Event::Connected { .. }).then_some(()));
+    // Word of what the person there does gets through, there and back, while
+    // both sound systems are still being waited for.
+    let session = host.state.lock().unwrap().incoming[0].session.clone();
+    let since = Instant::now();
+    host.set_perms(&session, orbitdesk_proto::msg::Permissions { recording: false, ..orbitdesk_proto::msg::Permissions::ALL });
+    heard_from(&handle, |e| matches!(e, Event::Perms(p) if !p.recording).then_some(()));
+    assert!(since.elapsed() < Duration::from_secs(3), "waited for the sound: {:?}", since.elapsed());
+    // And both say so when it comes to that.
+    heard_from(&handle, |e| matches!(e, Event::Sound { on: false, error: Some(_) }).then_some(()));
 }
 
 /// Nor does a permission taken back wait for them to read.
@@ -1499,6 +1564,30 @@ fn a_permission_taken_back_works_though_the_visitor_hangs() {
         other => panic!("the tunnel stayed open: {other:?}"),
     }
     drop(wake);
+}
+
+/// A window that can't be drawn any more (the display adapter went and came
+/// back) gives way to a new one showing the same; when that one can't be drawn
+/// either, the program starts again.
+#[test]
+fn a_window_that_cannot_be_drawn_is_replaced() {
+    let core = core(NOWHERE, |_| {});
+    let mut app = start(core.clone());
+    go(&mut app, "Settings");
+    app.press("text:Security").unwrap();
+    app.wait_for("text:Full access").unwrap();
+    let stuck = |app: &mut Headless| {
+        core.state.lock().unwrap().window_stuck = true;
+        app.wait(Duration::from_millis(1500)).unwrap();
+        app.settle();
+    };
+    stuck(&mut app);
+    assert_eq!(app.window_ids().unwrap(), ["main-again1"]);
+    // Still in Settings.
+    app.wait_for("text:Security").unwrap();
+    assert!(!core.state.lock().unwrap().restarted);
+    stuck(&mut app);
+    assert!(core.state.lock().unwrap().restarted, "a second time soon after didn't start again");
 }
 
 /// The app's own terminal, from the Home page to the shell's prompt and back.

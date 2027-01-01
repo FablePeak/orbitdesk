@@ -1,7 +1,7 @@
 //! What the screens read of the running engine, kept as signals: the engine
 //! says it changed, and `refresh` writes what differs, so only that redraws.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -90,8 +90,13 @@ pub struct Store {
     pub toasts: Toasts,
     /// Let in just now, until the session is listed.
     pub accepting: Signal<Option<Person>>,
+    /// The lines of chat from each visitor that have been in front of the
+    /// person here.
+    pub chat_seen: Signal<HashMap<String, usize>>,
     /// Counts the sessions this computer opened because the other side asked.
     pub switched: Signal<u64>,
+    /// How many times the windows were made anew, as they couldn't be drawn.
+    pub redraws: Signal<u32>,
     /// A newer release, once a check finds one, and whether it is installing.
     pub update: Signal<Option<crate::update::Release>>,
     pub updating: Signal<bool>,
@@ -125,7 +130,9 @@ impl Store {
             exporting: signal(None),
             toasts,
             accepting: signal(None),
+            chat_seen: signal(HashMap::new()),
             switched: signal(0),
+            redraws: signal(0),
             update: signal(None),
             updating: signal(false),
             owner: Owner::current(),

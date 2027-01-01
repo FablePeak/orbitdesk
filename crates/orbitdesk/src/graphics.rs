@@ -3,9 +3,9 @@
 //!
 //! Without a graphics card two things go wrong on their own. On Windows, the
 //! 3D plate's shader takes the Basic Render Driver first, and the other
-//! computer's screen then finds no adapter and stays black: the plate isn't
-//! started there. Where there is no adapter at all, nsh draws neither, and the
-//! screen is drawn by the processor instead.
+//! computer's screen then finds no adapter: the plate isn't started there. And
+//! that driver shows the screen at a few pictures a second, so there, as where
+//! there is no adapter at all, the screen is drawn by the processor instead.
 
 use nsh_gpu::wgpu;
 
@@ -20,6 +20,18 @@ pub enum Graphics {
 }
 
 impl Graphics {
+    /// Whether the other computer's screen, its camera and recordings are
+    /// drawn by the processor, from the first picture on. Through the Basic
+    /// Render Driver they come at 3 a second with two cores busy, by the
+    /// processor at 15 with a fifth of one; llvmpipe and lavapipe keep up.
+    pub fn by_processor(self) -> bool {
+        match self {
+            Graphics::Card => false,
+            Graphics::Processor => cfg!(windows),
+            Graphics::Nothing => true,
+        }
+    }
+
     /// Whether the 3D plate may be started.
     pub fn plate(self) -> bool {
         match self {

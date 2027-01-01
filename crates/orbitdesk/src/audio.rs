@@ -203,6 +203,15 @@ fn open<S, E: std::fmt::Display>(cfg: cpal::StreamConfig, mut with: impl FnMut(c
     }
 }
 
+/// A test's stand-in for a sound system that doesn't answer.
+#[cfg(test)]
+pub fn unanswered<T: Send + 'static>() -> tokio::task::JoinHandle<Result<T>> {
+    tokio::task::spawn_blocking(|| {
+        std::thread::sleep(Duration::from_secs(5));
+        Err(anyhow!("the sound system didn't answer"))
+    })
+}
+
 /// Records the speakers until dropped. Packets go to `out`.
 pub struct Capture {
     stop: Arc<AtomicBool>,

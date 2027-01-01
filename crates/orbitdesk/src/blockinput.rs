@@ -55,6 +55,18 @@ pub fn switch_on(server: Option<&str>, devices: &[(u16, String)]) -> Result<()> 
     }
 }
 
+/// Lets go of the keys and buttons the X server `server` still holds down for
+/// a program that was killed while pressing them.
+pub fn let_go(server: Option<&str>) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    return imp::let_go(server);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = server;
+        Ok(())
+    }
+}
+
 /// Those of `switched` that are here under the same number and name, and off.
 /// (A number can be another device's after one is unplugged.)
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -138,6 +150,32 @@ mod imp {
         let here: Vec<(u16, String, bool)> = x.devices()?.into_iter().map(|(id, name, _, on)| (id, name, on)).collect();
         for id in super::still_off(devices, &here) {
             x.set(id, true)?;
+        }
+        x.conn.flush()?;
+        Ok(())
+    }
+
+    /// Injected input goes through X's XTEST devices, and what they hold down
+    /// stays down after the program that pressed it is gone.
+    pub fn let_go(server: Option<&str>) -> Result<()> {
+        use x11rb::protocol::{xinput::InputStateData, xproto, xtest::ConnectionExt as _};
+        let x = X::open(server)?;
+        for (id, name, _, _) in x.devices()? {
+            if !name.contains("XTEST") {
+                continue;
+            }
+            let state = x.conn.xinput_query_device_state(id as u8)?.reply()?;
+            for class in state.classes {
+                let (release, down) = match class.data {
+                    InputStateData::Key(k) => (xproto::KEY_RELEASE_EVENT, k.keys),
+                    InputStateData::Button(b) => (xproto::BUTTON_RELEASE_EVENT, b.buttons),
+                    _ => continue,
+                };
+                for code in (0..=255u8).filter(|&c| down[usize::from(c / 8)] & (1 << (c % 8)) != 0) {
+                    x.conn.xtest_fake_input(release, code, 0, x11rb::NONE, 0, 0, 0)?.check()?;
+                    tracing::info!("let go of a key or button a session had left down");
+                }
+            }
         }
         x.conn.flush()?;
         Ok(())

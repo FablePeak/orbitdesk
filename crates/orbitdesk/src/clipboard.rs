@@ -179,7 +179,13 @@ fn run(rx: smpsc::Receiver<Cmd>) {
                     let r = match &content {
                         Content::TooBig => continue,
                         Content::Text(t) => c.set_text(t.clone()).map(|_| Seen::Text(t.clone())),
-                        Content::Files(f) => c.set().file_list(f).map(|_| Seen::Files(f.clone())),
+                        Content::Files(f) => {
+                            // On Windows a list of files is put beside what
+                            // is there: the text or picture before would stay.
+                            #[cfg(windows)]
+                            let _ = c.clear();
+                            c.set().file_list(f).map(|_| Seen::Files(f.clone()))
+                        }
                         Content::Image(png) => match decode_png(png) {
                             Some(img) => {
                                 let h = hash(&img.bytes);

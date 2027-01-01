@@ -74,7 +74,7 @@ nsh-platform-linux = { version = "0.12.0", default-features = false, features = 
 libc = "0.2"
 futures = { version = "0.3", default-features = false, features = ["std", "async-await", "executor"] }
 cpal = { version = "0.18", features = ["pulseaudio"] }
-x11rb = { version = "0.13", features = ["composite", "randr", "shape", "shm", "xfixes", "xinput"] }
+x11rb = { version = "0.13", features = ["composite", "randr", "shape", "shm", "xfixes", "xinput", "xtest"] }
 # Wayland: the screen and the mouse and keyboard through the desktop portal,
 # the picture through PipeWire, and wlroots' own virtual input (all MIT).
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "remote_desktop", "screencast"] }

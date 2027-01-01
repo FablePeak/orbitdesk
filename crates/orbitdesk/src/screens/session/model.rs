@@ -478,7 +478,9 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
             s.resolutions.insert(display, (current, list));
         }
         Event::Printed { file, error } => match (file, error) {
-            (_, Some(e)) => toast(words!("session.printFailed", error = e).to_string(), &mut out),
+            // Kept, though it didn't print: why is in the log.
+            (Some(f), Some(_)) => toast(words!("session.savedNotPrinted", path = f.display().to_string()).to_string(), &mut out),
+            (None, Some(e)) => toast(words!("session.printFailed", error = e).to_string(), &mut out),
             (Some(f), None) => toast(words!("session.printed", path = f.display().to_string()).to_string(), &mut out),
             (None, None) => {}
         },

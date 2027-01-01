@@ -1,6 +1,7 @@
 //! Who wants in and who is in: answer a request, take back permissions while
 //! connected, chat, answer a call, disconnect. One tab per person.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use nsh_base::{checkbox, tab, tabs, theme};
@@ -100,6 +101,11 @@ fn gives_way(view: View, fitted: bool) -> View {
     if fitted { view } else { view.flex_shrink(1.0).min_h(px(0.0)) }
 }
 
+/// How many lines of chat the other side has written.
+fn heard(p: &Person) -> usize {
+    p.chat.iter().filter(|(mine, _)| !mine).count()
+}
+
 /// Who asks and who is in; `fitted` in a window as tall as this.
 pub fn incoming(fitted: bool) -> View {
     let store = store();
@@ -133,10 +139,39 @@ pub fn incoming(fitted: bool) -> View {
         // With nobody there, the words stand in the middle like any empty place.
         page.flex_1().min_h(px(0.0)).style_when(move || list.with(|l| l.is_empty()), |s| s.justify_center())
     };
-    page.items_center()
+    // Whose chat box is being written in here.
+    let seen = store.chat_seen;
+    let typing = signal(None::<String>);
+    effect(move || {
+        let Some(session) = shown.get() else { return };
+        let Some(lines) = list.with(|l| l.iter().find(|p| p.session == session).map(heard)) else { return };
+        if seen.with_untracked(|s| s.get(&session) != Some(&lines)) {
+            seen.update(|s| {
+                s.insert(session, lines);
+            });
+        }
+    });
+    // A call or a message comes to the front as a request does, unless that
+    // would take the card from someone writing in it: then its tab has a dot.
+    let news = stored(HashMap::<String, (bool, usize)>::new());
+    effect(move || {
+        let now: Vec<_> = list.with(|l| l.iter().map(|p| (p.session.clone(), (p.call == Call::Ringing, heard(p)))).collect());
+        for (session, (ringing, lines)) in now {
+            // Opened anew, what hasn't been read yet is the news.
+            let (rang, had) = news
+                .with(|n| n.insert(session.clone(), (ringing, lines)))
+                .unwrap_or_else(|| (false, seen.with_untracked(|s| s.get(&session).copied().unwrap_or(0))));
+            let writing = typing.get_untracked().is_some_and(|in_use| shown.get_untracked() == Some(in_use));
+            if (ringing && !rang || lines > had) && !writing {
+                chosen.set(Some(session));
+            }
+        }
+    });
+    page.test_id(if fitted { "incoming-small" } else { "incoming-page" })
+        .items_center()
         .p_5()
         .gap_3()
-        .child(when(move || list.with(|l| l.len() > 1), move || people_tabs(list, shown, chosen)))
+        .child(when(move || list.with(|l| l.len() > 1), move || people_tabs(list, shown, chosen, seen)))
         .child(when(
             move || list.with(|l| l.is_empty()),
             || {
@@ -148,7 +183,7 @@ pub fn incoming(fitted: bool) -> View {
             },
         ))
         .child(dynamic(move || match shown.get() {
-            Some(session) => person(store, list, session, fitted).into_element(),
+            Some(session) => person(store, list, session, fitted, typing).into_element(),
             None => view().into_element(),
         }))
 }
@@ -157,6 +192,7 @@ fn people_tabs(
     list: Memo<Vec<Person>>,
     shown: Memo<Option<String>>,
     chosen: LinkedSignal<Option<String>>,
+    seen: Signal<HashMap<String, usize>>,
 ) -> impl IntoElement {
     tabs().flex_row().flex_wrap().gap_1().child(each(
         move || list.get(),
@@ -182,9 +218,10 @@ fn people_tabs(
                 .bg(ui::theme::rail)
                 .style_when(selected, |s| s.bg(move || theme().card).text_color(move || theme().foreground))
                 .focus_visible(|s| s.outline(px(3.0)).outline_color(move || theme().ring))
+                // Something there to answer or to read.
                 .child(when(
-                    move || p.with(|p| p.ask),
-                    || view().size(px(7.0)).rounded_full().bg(move || theme().primary),
+                    move || p.with(|p| p.ask || p.call == Call::Ringing || heard(p) > seen.with(|s| s.get(&p.session).copied().unwrap_or(0))),
+                    || view().size(px(7.0)).rounded_full().bg(move || theme().primary).test_id("tab-dot"),
                 ))
                 .child(text(short).whitespace_nowrap())
         },
@@ -245,7 +282,7 @@ impl Guard {
 }
 
 /// The card of the person with `session`.
-fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) -> impl IntoElement {
+fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool, typing: Signal<Option<String>>) -> impl IntoElement {
     let found = {
         let session = session.clone();
         computed(move || list.with(|l| l.iter().find(|p| p.session == session).cloned()))
@@ -343,7 +380,7 @@ fn person(store: Store, list: Memo<Vec<Person>>, session: String, fitted: bool) 
                         ),
                 )
         }))
-        .child(when(is(|p| !p.ask), move || connected(guard, found, id, fitted)))
+        .child(when(is(|p| !p.ask), move || connected(guard, found, id, fitted, typing)))
         .child(when(move || guard.refused.get(), || {
             ui::note(|| t!("incoming.pressAgain")).text_center().test_id("press-again")
         }))
@@ -365,7 +402,7 @@ fn chip(which: Icon, words: fn() -> String) -> View {
 }
 
 /// Permissions, chat, the call and Disconnect.
-fn connected(guard: Guard, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool) -> View {
+fn connected(guard: Guard, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool, typing: Signal<Option<String>>) -> View {
     let store = guard.store;
     let allowed = computed(move || found.with(|p| p.as_ref().map_or(Permissions::NONE, |p| p.allowed)));
     let grid = dynamic(move || {
@@ -418,7 +455,7 @@ fn connected(guard: Guard, found: Memo<Option<Person>>, id: Stored<String>, fitt
     gives_way(view(), fitted)
         .gap_3()
         .child(grid)
-        .child(when(move || allowed.get().chat(), move || chat(store, found, id, fitted)))
+        .child(when(move || allowed.get().chat(), move || chat(store, found, id, fitted, typing)))
         .child(when(move || call() != Call::None, move || {
             view()
                 .flex_row()
@@ -459,8 +496,13 @@ fn connected(guard: Guard, found: Memo<Option<Person>>, id: Stored<String>, fitt
         )
 }
 
-fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool) -> View {
+fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: bool, typing: Signal<Option<String>>) -> View {
     let typed = signal(String::new());
+    let focused = signal(false);
+    effect(move || {
+        let writing = focused.get() || typed.with(|t| !t.trim().is_empty());
+        typing.set(writing.then(|| id.get()));
+    });
     let send = move || {
         let words = typed.get_untracked().trim().to_string();
         if words.is_empty() {
@@ -509,6 +551,8 @@ fn chat(store: Store, found: Memo<Option<Person>>, id: Stored<String>, fitted: b
                 .label(|| t!("incoming.reply"))
                 .placeholder(|| t!("incoming.reply"))
                 .test_id("reply")
+                .on_focus(move || focused.set(true))
+                .on_blur(move || focused.set(false))
                 .on_submit(move |_: &str| send()),
         )
 }
