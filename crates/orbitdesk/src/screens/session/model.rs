@@ -118,6 +118,8 @@ pub struct State {
     /// The other computer's mouse and keyboard are blocked.
     pub blocked: bool,
     pub call: Call,
+    /// The other computer sends none of its sound while this call is on.
+    pub call_quiet: bool,
     pub delay: Option<u32>,
     pub rate: Rate,
     /// Restart was asked for then: the session ending soon after is expected.
@@ -164,6 +166,7 @@ impl State {
             privacy: false,
             blocked: false,
             call: Call::None,
+            call_quiet: false,
             delay: None,
             rate: Rate::default(),
             restart_asked: None,
@@ -447,9 +450,10 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
                 toast(words!("session.noSound", error = error).to_string(), &mut out);
             }
         }
-        Event::Voice { on, error } => {
+        Event::Voice { on, error, quiet } => {
             let was = s.call;
             s.call = if on { Call::On } else { Call::None };
+            s.call_quiet = quiet;
             if let Some(error) = error {
                 toast(engine_words(&error), &mut out);
             } else if on && was != Call::On {

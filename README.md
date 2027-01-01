@@ -754,7 +754,8 @@ Open the app, then Settings › Network, and enter your server, for example
   it can use, within 30 seconds, and your session to it closes.
 - The phone button in a session starts a voice call. The person at the other
   computer answers or declines in the connection window; then both
-  microphones are heard on the other side until either one hangs up.
+  microphones are heard on the other side until either one hangs up. During
+  a call the computer's own sound isn't sent, so nobody hears a voice twice.
 - The screen menu can also keep the session window on top of other windows,
   and move a tab, still connected, to a window of its own. Settings › General
   › "Open each session in a new window" opens every session that way.

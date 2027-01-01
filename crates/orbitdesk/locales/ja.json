@@ -313,6 +313,7 @@
   "session.callEnded": "音声通話を終了しました",
   "session.callStarted": "音声通話を開始しました",
   "session.calling": "発信中…",
+  "session.callQuiet": "通話中は相手のコンピューターの音声が止まります",
   "session.chat": "チャット",
   "session.chatHint": "メッセージは相手のコンピューターの人に届きます。",
   "session.checkingCode": "コードを確認しています…",

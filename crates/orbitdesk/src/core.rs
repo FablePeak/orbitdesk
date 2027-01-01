@@ -243,6 +243,8 @@ pub struct Core {
     pub notify: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// When the other side last pressed something here.
     pub pressed: crate::input::Pressed,
+    /// The voices being played, which keep the computer's sound from being sent.
+    pub voices: std::sync::Arc<crate::audio::Voices>,
     reconnect: tokio::sync::Notify,
     /// A window is open, so someone can answer accept prompts.
     pub ui: std::sync::atomic::AtomicBool,
@@ -317,6 +319,7 @@ impl Core {
             rt: rt.clone(),
             notify: Mutex::new(None),
             pressed: Default::default(),
+            voices: Default::default(),
             reconnect: tokio::sync::Notify::new(),
             ui: std::sync::atomic::AtomicBool::new(false),
             graphics: Default::default(),

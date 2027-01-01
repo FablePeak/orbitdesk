@@ -1038,7 +1038,7 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
                 Some(e) => println!("no sound: {e}"),
                 None => println!("sound {}", if on { "on" } else { "off" }),
             },
-            controller::Event::Voice { on, error } => match error {
+            controller::Event::Voice { on, error, .. } => match error {
                 Some(e) => println!("voice call: {e}"),
                 None => println!("voice call {}", if on { "on" } else { "ended" }),
             },

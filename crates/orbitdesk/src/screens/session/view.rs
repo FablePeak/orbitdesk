@@ -337,6 +337,7 @@ fn pills(session: Session, under_bar: impl Fn() -> bool + 'static) -> View {
     let blocked = computed(move || state.with(|s| s.blocked));
     let looking = computed(move || state.with(|s| s.opts.view_only && s.kind == SessionKind::Control));
     let call = computed(move || state.with(|s| s.call));
+    let quiet = computed(move || state.with(|s| s.call_quiet));
     let monitor = computed(move || state.with(|s| s.opts.quality_monitor && s.connected));
     let numbers = move || {
         tick.get();
@@ -383,6 +384,8 @@ fn pills(session: Session, under_bar: impl Fn() -> bool + 'static) -> View {
                 )
             },
         ))
+        // Why nothing else is heard from there.
+        .child(when(move || call.get() == Call::On && quiet.get(), move || pill(Icon::Info, || t!("session.callQuiet").to_string(), accent)))
         .child(when(move || monitor.get(), move || pill(Icon::Info, numbers, accent)))
 }
 

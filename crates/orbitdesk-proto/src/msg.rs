@@ -676,6 +676,11 @@ pub enum Msg {
     ClipboardTooBig,
 }
 
+/// In `VoiceState { on: true }`, from the host: none of its computer's sound
+/// comes while the call is on. It goes in `error`, which a controller that
+/// doesn't know these words reads past.
+pub const NO_SOUND_IN_CALL: &str = "no computer sound during the call";
+
 /// At the end of `Hello`'s version: this controller takes the messages a host
 /// sends unasked that were added after 0.1.2. One without it would drop the
 /// session at them.

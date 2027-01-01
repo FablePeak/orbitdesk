@@ -71,7 +71,8 @@ pub enum Event {
     Sound { on: bool, error: Option<String> },
     /// A voice call is on now, or ended (`error` says why it couldn't
     /// start, or, while on, why this microphone isn't used).
-    Voice { on: bool, error: Option<String> },
+    /// `quiet`: while it is on, that computer sends none of its sound.
+    Voice { on: bool, error: Option<String>, quiet: bool },
     /// Privacy mode on the other computer is on or off now (or why not).
     Privacy { on: bool, error: Option<String> },
     /// A text too big to share was copied, here or (`there`) on the other
@@ -798,24 +799,25 @@ async fn run(
                         playback_starting = None;
                         emit(Event::Sound { on: false, error: Some(why) });
                     }
-                    Msg::VoiceState { on: true, .. } => {
+                    Msg::VoiceState { on: true, error } => {
                         if voice.is_none() {
-                            let t = voice_tx.clone();
-                            match tokio::task::spawn_blocking(move || crate::audio::Voice::start(t)).await? {
+                            let (t, voices) = (voice_tx.clone(), core.voices.clone());
+                            match tokio::task::spawn_blocking(move || crate::audio::Voice::start(t, &voices)).await? {
                                 Ok((v, why)) => {
                                     voice = Some(v);
-                                    emit(Event::Voice { on: true, error: why.map(|w| format!("the call can't use your microphone: {w}")) });
+                                    let quiet = error.as_deref() == Some(orbitdesk_proto::msg::NO_SOUND_IN_CALL);
+                                    emit(Event::Voice { on: true, error: why.map(|w| format!("the call can't use your microphone: {w}")), quiet });
                                 }
                                 Err(err) => {
                                     tx.send(&Msg::VoiceCall(false)).await?;
-                                    emit(Event::Voice { on: false, error: Some(format!("can't play the call here: {err:#}")) });
+                                    emit(Event::Voice { on: false, error: Some(format!("can't play the call here: {err:#}")), quiet: false });
                                 }
                             }
                         }
                     }
                     Msg::VoiceState { on: false, error } => {
                         voice = None;
-                        emit(Event::Voice { on: false, error });
+                        emit(Event::Voice { on: false, error, quiet: false });
                     }
                     Msg::Voice(d) => if let Some(v) = &voice { v.push(d) },
                     Msg::HostRecording(on) => emit(Event::HostRecording(on)),
@@ -855,7 +857,7 @@ async fn run(
                 Some(Msg::VoiceCall(false)) => {
                     voice = None;
                     tx.send(&Msg::VoiceCall(false)).await?;
-                    emit(Event::Voice { on: false, error: None });
+                    emit(Event::Voice { on: false, error: None, quiet: false });
                 }
                 Some(Msg::AudioOn(on)) => {
                     if on && playback.is_none() && playback_starting.is_none() {

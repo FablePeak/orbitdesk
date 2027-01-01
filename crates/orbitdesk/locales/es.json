@@ -313,6 +313,7 @@
   "session.callEnded": "Llamada de voz terminada",
   "session.callStarted": "Llamada de voz iniciada",
   "session.calling": "Llamando…",
+  "session.callQuiet": "El sonido del otro equipo se desactiva durante la llamada",
   "session.chat": "Chat",
   "session.chatHint": "Los mensajes van a la persona del otro equipo.",
   "session.checkingCode": "Comprobando el código…",

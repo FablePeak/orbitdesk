@@ -313,6 +313,7 @@
   "session.callEnded": "Голосовой звонок завершён",
   "session.callStarted": "Голосовой звонок начат",
   "session.calling": "Вызов…",
+  "session.callQuiet": "Во время звонка звук другого компьютера отключён",
   "session.chat": "Чат",
   "session.chatHint": "Сообщения получит человек за другим компьютером.",
   "session.checkingCode": "Проверка кода…",
