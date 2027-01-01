@@ -133,7 +133,7 @@ pub fn open_browser(url: &str) -> Result<()> {
     } else if cfg!(target_os = "macos") {
         std::process::Command::new("open")
     } else if cfg!(windows) {
-        let mut c = std::process::Command::new("rundll32");
+        let mut c = std::process::Command::new(crate::actions::system_program("rundll32.exe"));
         c.arg("url.dll,FileProtocolHandler");
         c
     } else {

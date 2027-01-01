@@ -33,6 +33,11 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // The libraries it starts with too: the C runtime would else be taken from
+    // beside the installer.
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
     let version = env::var("CARGO_PKG_VERSION").unwrap();
     let (description, file) = if have { ("Orbitdesk installer", "orbitdesk-setup.exe") } else { ("Orbitdesk uninstaller", "uninstall.exe") };
     let mut res = winresource::WindowsResource::new();

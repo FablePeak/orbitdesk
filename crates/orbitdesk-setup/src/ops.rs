@@ -1,9 +1,9 @@
 //! What the installer and uninstaller change on the computer: files,
 //! shortcuts, the Settings › Apps entry and the Windows service.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -73,8 +73,14 @@ impl Places {
 }
 
 fn system32(exe: &str) -> PathBuf {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    Path::new(&root).join("System32").join(exe)
+    // Asked of Windows, not of the environment, which is the person's to set.
+    let mut folder = [0u16; 260];
+    let len = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut folder)) } as usize;
+    let folder = match folder.get(..len) {
+        Some(found) if !found.is_empty() => PathBuf::from(OsString::from_wide(found)),
+        _ => PathBuf::from(r"C:\Windows\System32"),
+    };
+    folder.join(exe)
 }
 
 /// Runs a program without a console window; true when it succeeded.

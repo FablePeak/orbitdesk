@@ -59,7 +59,7 @@ pub mod win {
             },
             Storage::FileSystem::{FlushFileBuffers, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX},
             System::{
-                LibraryLoader::{GetProcAddress, LoadLibraryW},
+                LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32},
                 Pipes::{
                     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
                     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
@@ -225,7 +225,9 @@ pub mod win {
             bail!("Windows on that computer doesn't let a service press Ctrl+Alt+Del (the SoftwareSASGeneration setting)");
         }
         unsafe {
-            let lib = LoadLibraryW(PCWSTR(w!("sas.dll").0)).map_err(|e| anyhow!("sas.dll: {e}"))?;
+            // From the system folder alone: this process is SYSTEM, and the
+            // program's folder is otherwise looked in first.
+            let lib = LoadLibraryExW(PCWSTR(w!("sas.dll").0), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|e| anyhow!("sas.dll: {e}"))?;
             let f = GetProcAddress(lib, windows::core::s!("SendSAS")).ok_or_else(|| anyhow!("SendSAS is missing"))?;
             let send: extern "system" fn(i32) = std::mem::transmute(f);
             send(0);
