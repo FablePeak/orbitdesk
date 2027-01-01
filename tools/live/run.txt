@@ -1,7 +1,8 @@
-lin-scaled-beside
-lin-scaled-above
-lin-scaled-left
-lin-screens
-lin-privacy
-lin-cover
-bench-screen
+win-scaled
+win-custom
+win-beside
+win-ends-one
+win-ends-two
+win-ends-quit
+lin-custom
+lin-beside
