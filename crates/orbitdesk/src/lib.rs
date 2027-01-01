@@ -128,6 +128,7 @@ pub fn run() -> Result<()> {
                 tracing::info!("another Orbitdesk process shares this computer; this window only connects to others");
             } else {
                 leftovers::undo_left();
+                printer::clear_left();
             }
             let core = core::Core::start_as(config::Config::load()?, rt.handle().clone(), lock.is_some());
             let _ = core.graphics.set(looking.join().unwrap_or(graphics::Graphics::Card));
@@ -140,6 +141,7 @@ pub fn run() -> Result<()> {
             actions::AS_SERVICE.store(service, std::sync::atomic::Ordering::Relaxed);
             let lock = hostlock::acquire_blocking(|| eprintln!("waiting: the Orbitdesk app (or another host) is sharing this computer"));
             leftovers::undo_left();
+            printer::clear_left();
             let core = core::Core::start(config::Config::load()?, rt.handle().clone());
             let r = rt.block_on(headless_host(core, service));
             drop(lock);

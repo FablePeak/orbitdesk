@@ -7,9 +7,9 @@
 //!   window's own contents (the Composite extension), leaving that window out.
 //! * Windows (10 2004 and later): a black topmost window marked
 //!   `WDA_EXCLUDEFROMCAPTURE`, so screen capture never sees it.
-//! * macOS: a black window at screen-saver level whose sharing type is
-//!   "none", made by a small JavaScript for Automation helper (osascript).
-//!   macOS 15 and later may capture it anyway; see UNFINISHED.md.
+//! * macOS: a black window at screen-saver level, made by a small JavaScript
+//!   for Automation helper (osascript). The picture is what lies under it:
+//!   macOS 15 and later capture a window whatever its sharing type says.
 //!
 //! The black covers the screen at all times: on a display added or moved and
 //! on another size, by growing with it, and beforehand where this program
@@ -27,8 +27,8 @@ use tracing::info;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<Option<(usize, imp::Overlay)>> = Mutex::new(None);
 
-/// Privacy mode is on (some session holds it). Only the X11 capture asks.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// Privacy mode is on (some session holds it). The X11 and macOS captures ask.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Acquire)
 }
@@ -67,8 +67,8 @@ pub fn enable() -> Result<Guard> {
     Ok(Guard(()))
 }
 
-/// The capture to use while privacy mode is on (Linux only: elsewhere the
-/// system leaves the black window out of the normal capture).
+/// The capture to use while privacy mode is on (Windows needs none: it
+/// leaves the black window out of the normal capture).
 #[cfg(target_os = "linux")]
 pub use imp::{cover, Grabber};
 /// Before this program makes a display larger by so much.
@@ -77,6 +77,9 @@ pub use imp::cover_growth;
 /// Before this program makes a display so large.
 #[cfg(target_os = "macos")]
 pub use imp::cover_coming;
+/// The picture while privacy mode is on: what lies under the black.
+#[cfg(target_os = "macos")]
+pub use imp::grab_under;
 
 /// Left, top, right and bottom.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -94,7 +97,8 @@ fn over(covered: Option<Area>, screen: Area, more: (i32, i32)) -> Area {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod helper {
     /// Black, borderless, above everything, ignored by the mouse, and left
-    /// out of screen sharing. Two windows for each display: one of its size,
+    /// out of screen sharing; the capture takes what is under the first, which
+    /// lies lowest and whose number it says. Two windows for each display: one of its size,
     /// and a larger spare where a display about to grow will reach. (With
     /// separate Spaces a window shows on one display only, so the spare alone
     /// wouldn't do.) They follow displays added and moved, and go when this
@@ -107,6 +111,7 @@ var parent = $.getppid();
 var app = $.NSApplication.sharedApplication;
 app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
 var keep = [];
+var level = Number($.NSScreenSaverWindowLevel) || 1000;
 // The largest size a display is about to take.
 var most = { width: 0, height: 0 };
 function place(n, x, y, width, height) {
@@ -114,12 +119,14 @@ function place(n, x, y, width, height) {
   if (n == keep.length) {
     var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(r, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
     w.backgroundColor = $.NSColor.blackColor;
-    w.level = $.NSScreenSaverWindowLevel;
+    // The first lies under the others, whatever is ordered later.
+    w.level = level + (n == 0 ? 0 : 1);
     w.sharingType = $.NSWindowSharingNone;
     w.ignoresMouseEvents = true;
     w.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces | $.NSWindowCollectionBehaviorStationary;
     w.orderFrontRegardless;
     keep.push(w);
+    if (n == 0) { console.log('window ' + w.windowNumber); }
   }
   var o = keep[n].frame;
   if (o.origin.x != x || o.origin.y != y || o.size.width != width || o.size.height != height) {
@@ -636,8 +643,43 @@ mod imp {
     use std::{
         io::{BufRead, BufReader, Write},
         process::{Child, ChildStdin, Stdio},
+        sync::atomic::AtomicU32,
         time::Duration,
     };
+
+    /// The number of the lowest of the black windows.
+    static LOWEST: AtomicU32 = AtomicU32::new(0);
+
+    /// The part of the screen at `x`, `y`, `w` by `h` points, as it is under
+    /// the black.
+    #[allow(deprecated)] // ScreenCaptureKit is for streams; one picture is this.
+    pub fn grab_under(x: i32, y: i32, w: u32, h: u32) -> Result<image::RgbaImage> {
+        use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+        use objc2_core_graphics::{CGDataProvider, CGImage, CGWindowImageOption, CGWindowListCreateImage, CGWindowListOption};
+
+        let window = LOWEST.load(Ordering::Acquire);
+        if window == 0 {
+            anyhow::bail!("the black has no window");
+        }
+        let at = CGRect { origin: CGPoint { x: f64::from(x), y: f64::from(y) }, size: CGSize { width: f64::from(w), height: f64::from(h) } };
+        let shot = CGWindowListCreateImage(at, CGWindowListOption::OptionOnScreenBelowWindow, window, CGWindowImageOption::Default);
+        let shot = shot.as_deref();
+        let (width, height, row) = (CGImage::width(shot), CGImage::height(shot), CGImage::bytes_per_row(shot));
+        let data = CGDataProvider::data(CGImage::data_provider(shot).as_deref())
+            .ok_or_else(|| anyhow!("can't capture what is under the black"))?
+            .to_vec();
+        if width == 0 || height == 0 || row < width * 4 || data.len() < row * (height - 1) + width * 4 {
+            anyhow::bail!("an odd picture of what is under the black");
+        }
+        // BGRA, with some bytes after each row.
+        let mut rgba = Vec::with_capacity(width * height * 4);
+        for line in data.chunks(row).take(height) {
+            for bgra in line[..width * 4].chunks_exact(4) {
+                rgba.extend_from_slice(&[bgra[2], bgra[1], bgra[0], 255]);
+            }
+        }
+        image::RgbaImage::from_raw(width as u32, height as u32, rgba).ok_or_else(|| anyhow!("an odd picture of what is under the black"))
+    }
 
     /// The helper's input, to tell it of a size to come; closing it ends it.
     static INPUT: Mutex<Option<ChildStdin>> = Mutex::new(None);
@@ -665,24 +707,58 @@ mod imp {
                 .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| anyhow!("can't start the privacy window: {e}"))?;
-            std::thread::sleep(Duration::from_millis(800));
-            if let Ok(Some(status)) = child.try_wait() {
-                let mut err = String::new();
-                if let Some(mut e) = child.stderr.take() {
-                    use std::io::Read;
-                    let _ = e.read_to_string(&mut err);
-                }
-                anyhow::bail!("the privacy window closed at once ({status}): {}", err.trim());
-            }
             // Read on, or it stops once what it has to say fills the pipe.
+            // It says which window is its first; without that there is no
+            // picture to send from under the black, and no black.
+            let (said, window) = std::sync::mpsc::channel();
             if let Some(err) = child.stderr.take() {
-                std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).for_each(|line| tracing::warn!("privacy window: {line}")));
+                std::thread::spawn(move || {
+                    let mut heard = Vec::new();
+                    for line in BufReader::new(err).lines().map_while(Result::ok) {
+                        match line.strip_prefix("window ").and_then(|n| n.trim().parse::<u32>().ok()) {
+                            Some(number) => {
+                                let _ = said.send(Ok(number));
+                            }
+                            None => {
+                                tracing::warn!("privacy window: {line}");
+                                heard.push(line);
+                            }
+                        }
+                    }
+                    let _ = said.send(Err(heard.join(" ")));
+                });
             }
+            let number = match window.recv_timeout(Duration::from_secs(5)) {
+                Ok(Ok(number)) if number > 0 => number,
+                other => {
+                    let _ = child.kill();
+                    let status = child.wait().map(|s| s.to_string()).unwrap_or_default();
+                    let why = match other {
+                        Ok(Err(why)) => why,
+                        _ => "it showed no window".into(),
+                    };
+                    anyhow::bail!("can't black out the screen ({status}): {why}");
+                }
+            };
+            // On the screen within a few frames. The rest of the script has
+            // then run, or ended it.
+            std::thread::sleep(Duration::from_millis(500));
+            if let Ok(Some(status)) = child.try_wait() {
+                anyhow::bail!("the privacy window closed at once ({status})");
+            }
+            LOWEST.store(number, Ordering::Release);
             *INPUT.lock().unwrap() = child.stdin.take();
-            Ok(Overlay { child })
+            let overlay = Overlay { child };
+            // No black rather than a visitor who gets no picture.
+            if let Err(e) = grab_under(0, 0, 16, 16) {
+                overlay.close();
+                return Err(e);
+            }
+            Ok(overlay)
         }
 
         pub fn close(mut self) {
+            LOWEST.store(0, Ordering::Release);
             *INPUT.lock().unwrap() = None;
             let _ = self.child.kill();
             let _ = self.child.wait();

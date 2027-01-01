@@ -194,7 +194,14 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
                 None => mon.capture_image().map_err(|e| e.to_string()),
             }
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        let shot = if crate::privacy::active() {
+            crate::privacy::grab_under(mon.x().unwrap_or(0), mon.y().unwrap_or(0), mon.width().unwrap_or(1), mon.height().unwrap_or(1))
+                .map_err(|e| e.to_string())
+        } else {
+            mon.capture_image().map_err(|e| e.to_string())
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let shot = mon.capture_image();
         // `None`: the same picture again, so nothing to send but the pointer.
         let img = match shot {
