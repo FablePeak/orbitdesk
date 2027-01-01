@@ -18,6 +18,10 @@
  ],
  "linux": [
   {
+   "name": "lin-lock",
+   "run": "python3 tools/live/lin_lock.py"
+  },
+  {
    "name": "lin-start",
    "run": "python3 tools/live/lin_start.py"
   },
@@ -133,6 +137,10 @@
   }
  ],
  "macos": [
+  {
+   "name": "mac-restart",
+   "run": "python3 tools/live/mac_restart.py"
+  },
   {
    "name": "mac-start",
    "run": "ls -lR prog"

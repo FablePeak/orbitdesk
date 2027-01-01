@@ -1,0 +1,38 @@
+"""Row 66 on a Mac: "Restart" for real. The machine may be gone afterwards, so what there is is kept from outside."""
+from mac import *
+
+H = {}
+
+
+@part
+def begin():
+    tools()
+    check(install_app(), "the packaged program is in /Applications")
+    allow("ScreenCapture", "Accessibility", "PostEvent", "ListenEvent", "Microphone", "AudioCapture")
+    server()
+    H["p"], H["id"] = host("host")
+
+
+@part
+def restart():
+    v = visitor("v", H["id"], "--action", "restart", "--wait", "25")
+    time.sleep(6)
+    shot("mac-restart-6-s")
+    asks = [w[2] for w in windows() if w[2] in ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn") and w[4][2] > 150]
+    check(not asks, "macOS asks nobody at the Mac before it restarts", asks)
+    v.done(60)
+    note("what the visitor is told while nobody answers", [l for l in v.text().splitlines() if "Restart" in l])
+    n = dismiss(6)
+    note("answered with Allow", n)
+    time.sleep(3)
+    v = visitor("v", H["id"], "--action", "restart", "--wait", "15", log="v-2")
+    time.sleep(8)
+    shot("mac-restart-again")
+    v.done(60)
+    note("asked again", [l for l in v.text().splitlines() if "Restart" in l])
+    time.sleep(45)
+    check(False, "the Mac restarts (this line is only there when it hasn't)", sh("uptime", quiet=True)[1])
+
+
+if __name__ == "__main__":
+    main()
