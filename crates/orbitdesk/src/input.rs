@@ -180,6 +180,9 @@ struct EnigoSink {
     enigo: Enigo,
     buttons: Buttons,
     held: Held,
+    /// The keys pressed for their letters.
+    #[cfg(target_os = "macos")]
+    letters: crate::mac_keys::Letters,
     desk: crate::desktop::Follow,
     ctl: Arc<Control>,
     pressed: Pressed,
@@ -204,15 +207,15 @@ impl Sink for EnigoSink {
         if press && !std::mem::replace(&mut self.noted, true) {
             crate::leftovers::here().typing();
         }
-        let EnigoSink { enigo, buttons, ctl, pressed, stopped, injectors, .. } = self;
         let done = match m {
             Msg::Text(text) if cfg!(windows) => {
+                let EnigoSink { enigo, pressed, stopped, injectors, .. } = self;
                 letter_by_letter(&text, || stopped.load(Ordering::SeqCst) != sent || injectors.quitting(), |letter| {
                     pressed.now();
                     enigo.text(letter)
                 })
             }
-            m => apply(enigo, buttons, ctl, m),
+            m => self.apply(m),
         };
         if let Err(e) = done {
             warn!("input: {e}");
@@ -231,9 +234,42 @@ impl Sink for EnigoSink {
             self.pressed.now();
         }
         for m in ups {
-            let _ = apply(&mut self.enigo, &mut self.buttons, &self.ctl, m);
+            let _ = self.apply(m);
         }
         any
+    }
+}
+
+impl EnigoSink {
+    fn apply(&mut self, m: Msg) -> Result<(), enigo::InputError> {
+        #[cfg(target_os = "macos")]
+        if let Msg::Key { key: Key::Char(letter), down } = m {
+            return self.letter(letter, down);
+        }
+        apply(&mut self.enigo, &mut self.buttons, &self.ctl, m)
+    }
+
+    /// A letter on a Mac: by the key's code, never by its name, which enigo
+    /// would look up in the keyboard layout from this thread (see `mac_keys`).
+    /// enigo's own letting go, when it is dropped, is by the code then too.
+    #[cfg(target_os = "macos")]
+    fn letter(&mut self, letter: char, down: bool) -> Result<(), enigo::InputError> {
+        use crate::mac_keys::Press;
+        if !down {
+            return match self.letters.release(letter) {
+                Some(key) => self.enigo.raw(key, Direction::Release),
+                None => Ok(()),
+            };
+        }
+        match self.letters.press(letter, &crate::mac_keys::table(), self.held.shortcut()) {
+            Press::Key(key) => self.enigo.raw(key, Direction::Press),
+            Press::Text => self.enigo.text(&letter.to_string()),
+            // Which letter is nobody's to read in a log.
+            Press::Neither => {
+                warn!("input: this keyboard layout has no key for a letter, so a shortcut with it was not pressed");
+                Ok(())
+            }
+        }
     }
 }
 
@@ -295,11 +331,15 @@ impl Held {
         }
     }
 
+    /// Whether what goes down now may be a shortcut.
+    #[cfg(target_os = "macos")]
+    fn shortcut(&self) -> bool {
+        self.keys.contains(&Key::Meta) || self.keys.contains(&Key::Control)
+    }
+
     /// The messages that let go of everything held (forgotten after): mouse
     /// buttons, then modifiers, then other keys, then letters, the last pressed
-    /// of each first. Letters go last because letting one go may look it up in
-    /// the keyboard layout, and on a Mac whose main thread is busy that never
-    /// returns: everything else is up by then.
+    /// of each first: if one of them hangs, what matters most is up by then.
     pub(crate) fn releases(&mut self) -> Vec<Msg> {
         let buttons = std::mem::take(&mut self.buttons).into_iter().rev().map(|button| Msg::MouseButton { button, down: false });
         let mut keys = std::mem::take(&mut self.keys);
@@ -347,6 +387,8 @@ impl Injector {
                 enigo,
                 buttons: Buttons::new(),
                 held: Held::default(),
+                #[cfg(target_os = "macos")]
+                letters: Default::default(),
                 desk: Default::default(),
                 ctl,
                 pressed,
@@ -452,6 +494,8 @@ pub(crate) fn scale(g: &Geometry, x: i32, y: i32) -> (i32, i32) {
 fn map_key(k: Key) -> Option<enigo::Key> {
     use enigo::Key as E;
     Some(match k {
+        // A Mac's letters don't come this way: see `EnigoSink::letter`.
+        #[cfg(not(target_os = "macos"))]
         Key::Char(c) => E::Unicode(c),
         Key::Enter => E::Return,
         Key::Escape => E::Escape,
@@ -683,8 +727,8 @@ mod tests {
         assert!(took >= LET_GO && took < Duration::from_secs(3), "{took:?}");
     }
 
-    /// Cmd+Q pressed in Orbitdesk's own window on a Mac: letting Q go waits
-    /// for the main thread, which waits for this. Cmd is up by then.
+    /// Were letting a letter go ever to hang, as Cmd+Q's Q on the way out:
+    /// Cmd is up by then.
     #[test]
     fn a_letter_that_never_goes_leaves_no_modifier_held() {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
@@ -710,6 +754,13 @@ mod tests {
         drop(injector);
         lines(&log, 2);
         assert_eq!(log.lock().unwrap()[1], said(Msg::Key { key: Key::Alt, down: false }));
+    }
+
+    /// enigo's own look-up of a letter ends a Mac's program with a window.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_letter_goes_to_enigo_by_its_name() {
+        assert_eq!(map_key(Key::Char('a')), None);
     }
 
     /// Through the real injector, with a key no system has: nothing is typed.

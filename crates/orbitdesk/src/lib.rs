@@ -73,6 +73,8 @@ mod i18n;
 mod input;
 mod lan;
 mod leftovers;
+#[cfg(any(target_os = "macos", test))]
+mod mac_keys;
 mod punch;
 mod video;
 mod pointer;
@@ -183,6 +185,9 @@ pub fn run() -> Result<()> {
             if lock.is_some() {
                 cfg.shares();
             }
+            // On this, the main thread, before a visitor can type.
+            #[cfg(target_os = "macos")]
+            mac_keys::watch();
             let core = core::Core::start_as(cfg, rt.handle().clone(), lock.is_some());
             let _ = core.graphics.set(looking.join().unwrap_or(graphics::Graphics::Card));
             rt.spawn(quit_when_told(core.clone()));
