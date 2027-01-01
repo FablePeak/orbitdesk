@@ -1,3 +1,5 @@
-win-msi-force
+win-msi-repair-every
+win-msi-forced
+win-msi-forced-control
 win-msi-silent
 win-msi-silent-system

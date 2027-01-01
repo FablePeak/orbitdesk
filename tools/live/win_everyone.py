@@ -971,6 +971,108 @@ if KIND == "msi":
         check(says_so(PUB / "kept.msi", add=True), "REBOOT=ReallySuppress is in this copy of the .msi")
         return "kept.msi"
 
+    def with_service_on(file="new.msi"):
+        V.clean()
+        SYS.mkdir(parents=True, exist_ok=True)
+        (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+        check(msi(file, "SERVICE=1") == 0 and service(), "installed, with the service", service())
+        return service(), product()
+
+    def started_anew():
+        """So that the service holds the program's file as it lies there now: a repair before it has put a new one there."""
+        sh("sc stop Orbitdesk", quiet=True)
+        until(lambda: (service() or {}).get("state") == "Stopped", 30, 1)
+        sh("sc start Orbitdesk", quiet=True)
+        until(lambda: (service() or {}).get("state") == "Running", 30, 1)
+        time.sleep(3)
+
+    def asked_by_the_plain_one(line, name, t=120):
+        """One msiexec line of the ordinary account's: its exit code and what the installer's log has of it."""
+        (V.HOME / "repair.log").unlink(missing_ok=True)
+        c, out = said(f'start /wait msiexec {line} /l*v "%USERPROFILE%\\repair.log"', t)
+        log = V.HOME / "repair.log"
+        x = log.read_text(encoding="utf-16", errors="replace") if log.exists() else ""
+        l = [m[:300] for m in x.splitlines() if re.search(r"Command Line:|gnoring disallowed|REBOOT|critical application|SERVICEWAS|INSTALLFOLDER|Error \d|MainEngineThread|RebootAction|SetREBOOT|InstallService|Return value 3", m)]
+        (OUT / f"asked-{re.sub(r'[^a-zA-Z0-9]+', '-', name)}.log").write_text("\n".join(l), encoding="utf-8")
+        return c, l
+
+    @part
+    def repaired_every_way():
+        """An ordinary account's repairs while the service runs. /f drops what is said after it, /i with REINSTALL passes it on."""
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine %USERPROFILE%\\prog", 60)
+        mine, prog = V.HOME / "mine", V.HOME / "prog"
+        shutil.copy(app(), prog / "orbitdesk.exe")
+        check(says_so(PUB / "new.msi"), "the .msi as built says REBOOT=ReallySuppress")
+        before, code = with_service_on()
+        again = f"/i {code} REINSTALL=ALL REINSTALLMODE=a /qn"
+        own = {"SERVICEWAS": f'SERVICE=1 SERVICEWAS="x --config-dir {mine}"', "SERVICE=0": f'SERVICE=0 SERVICEWAS="x --config-dir {mine}"', "INSTALLFOLDER": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\"', "both": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\" SERVICEWAS="x --config-dir {mine}"'}
+        lines = {"/fa /qn": f"/fa {code} /qn", "/fa /qn /norestart": f"/fa {code} /qn /norestart", "/fa /qn REBOOT=Force": f"/fa {code} /qn REBOOT=Force"}
+        lines |= {f"/i REINSTALL, {n}": f"{again} {m}" for n, m in own.items()}
+        lines |= {"/i SERVICE=1 alone": f'/i {code} /qn {own["both"]}', "/x": f"/x {code} /qn", "/i REMOVE=Main": f"/i {code} /qn REMOVE=Main"}
+        for n, line in lines.items():
+            what = f"an ordinary account, {n}, the service on"
+            started_anew()
+            c, l = asked_by_the_plain_one(line, n)
+            time.sleep(6)
+            s, runs, mark = service(), now(), PLAIN.lower()
+            bad = (s and mark in (s["exe"] + str(s["dir"])).lower()) or [p for p in runs if mark in (p[1] + p[2]).lower()]
+            check(s and s == before and not bad and version(ALL) == NEXT, f"{what}: no restart, the service and its settings as before, nothing from that account's folder", (c, s, bad, version(ALL)))
+            note(f"{what}: what arrived, and what the installer says", [x[-200:] for x in l if re.search(r"Command Line:|gnoring|critical|Error|MainEngine", x)])
+        # With a window.
+        started_anew()
+        V.HOME.joinpath("asked.txt").unlink(missing_ok=True)
+        as_person(f'start /wait msiexec /fa {code} /qb\r\necho %errorlevel% > "%USERPROFILE%\\asked.txt"')
+        for n in range(3):
+            time.sleep(6)
+            shot(f"qb-{n}")
+        f = V.HOME / "asked.txt"
+        check(f.exists() and f.read_text().strip() in ("3010", "0") and service() == before, "an ordinary account, /fa /qb, the service on: it ends by itself without a question, no restart, the service as before", (f.read_text() if f.exists() else "still open", [x[3] for x in windows() if re.search(r"Orbitdesk|Installer", x[3])], service()))
+        removed("the .msi after all that")
+        # And without a service: what arrives this way must not make one.
+        check(msi("new.msi", "SERVICE=0") == 0 and not service(), "installed without a service", service())
+        for n, m in own.items():
+            c, l = asked_by_the_plain_one(f"{again} {m}", f"none there, {n}")
+            time.sleep(6)
+            runs = [p for p in now() if PLAIN.lower() in (p[1] + p[2]).lower()]
+            check(not service() and not runs, f"an ordinary account, /i REINSTALL, {n}, no service there: still none, nothing from that account's folder", (c, service(), runs))
+            note(f"none there, {n}: what arrived, and what the installer says", [x[-200:] for x in l if re.search(r"Command Line:|gnoring|critical|Error|MainEngine", x)])
+        removed("the .msi without a service after all that")
+        be(WHO, "me")
+
+    def forced(control):
+        """REBOOT=Force by way of /i with REINSTALL, which passes it on. `control`: the .msi without the action that sets it again, to see that the word arrives and counts."""
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine", 60)
+        f = "new.msi"
+        check(says_so(PUB / f), "the .msi as built says REBOOT=ReallySuppress")
+        if control:
+            f = "kept.msi"
+            shutil.copy(PUB / "new.msi", PUB / f)
+            c, out = ps(f"$i = New-Object -ComObject WindowsInstaller.Installer; $d = $i.OpenDatabase('{PUB / f}', 1); $v = $d.OpenView('DELETE FROM `InstallExecuteSequence` WHERE `Action` = ''SetREBOOT'''); $v.Execute(); $v.Close(); $d.Commit(); $v = $d.OpenView('SELECT `Action` FROM `InstallExecuteSequence` WHERE `Action` = ''SetREBOOT'''); $v.Execute(); 'left: ' + [bool]$v.Fetch()")
+            check("left: False" in out, "the action that sets it again is taken out of this copy", (c, out[-300:]))
+        before, code = with_service_on(f)
+        say("READY")
+        time.sleep(4)
+        for word in ("Force", "F"):
+            say(f"now REBOOT={word}")
+            c, l = asked_by_the_plain_one(f"/i {code} REINSTALL=ALL REINSTALLMODE=a /qn REBOOT={word}", f"REBOOT {word}")
+            say(f"REBOOT={word}: still here, exit code", c)
+            for x in l:
+                say("   ", x[:260])
+            time.sleep(7)
+            s = service()
+            check(s and s == before, f"an ordinary account, /i REINSTALL REBOOT={word}, the service on: the computer and the service go on", (c, s))
+        be(WHO, "me")
+
+    @part
+    def forced_as_built():
+        forced(False)
+
+    @part
+    def forced_without_the_action():
+        forced(True)
+
     @part
     def repaired_with_force():
         """An ordinary account says REBOOT=Force itself. The machine may be gone afterwards, so this one is kept from outside."""
@@ -1013,7 +1115,7 @@ if KIND == "msi":
         r = PUB / "system.txt"
         r.unlink(missing_ok=True)
         b = PUB / "system.cmd"
-        b.write_text(f'@echo off\r\nmsiexec {do} "{PUB}\\{file}" /qn {" ".join(more)} /l*v "{PUB}\\system.log"\r\necho %errorlevel% > "{r}"\r\n')
+        b.write_text(f'@echo off\r\nset > "{PUB}\\system-env.txt"\r\nmsiexec {do} "{PUB}\\{file}" /qn {" ".join(more)} /l*v "{PUB}\\system.log"\r\necho %errorlevel% > "{r}"\r\n')
         sh(f'schtasks /create /tn live-msi /tr "cmd /c {b}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-msi', quiet=True)
         until(lambda: r.exists() and r.read_text().strip(), 240, 1)
         time.sleep(6)
@@ -1022,6 +1124,11 @@ if KIND == "msi":
     def started():
         """When the service's process began, and how many of them there are."""
         return ps("Get-CimInstance Win32_Process -Filter \"Name='orbitdesk.exe'\" | ? CommandLine -match 'service run' | % { ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() }", quiet=True)[1].split()
+
+    def whose(what, s):
+        """Whose folder holds the service's settings, and who may read them."""
+        d = s and s["dir"]
+        note(f"{what}: the service's settings folder, and who may read it", (d, sh(f'icacls "{d}\\config.json"', quiet=True)[1].strip()[:600] if d else None))
 
     def silently(who):
         what = f"silently, as {'an administrator' if who == 'administrator' else 'SYSTEM'}, without /norestart"
@@ -1034,6 +1141,13 @@ if KIND == "msi":
         c = silently_as(who, f, "SERVICE=1")
         s = service()
         check(c == 0 and version(ALL) == NEXT and s and s["state"] == "Running", f"{what}: a new install", (c, version(ALL), s))
+        whose(what, s)
+        if who != "administrator":
+            silently_as(who, f, do="/x")
+            have = silently_as(who, "012.msi", "SERVICE=1")
+            whose(f"{what}: 0.1.2", service())
+            silently_as(who, "012.msi", do="/x")
+            c = silently_as(who, f, "SERVICE=1")
         c = silently_as(who, f, do="/x")
         check(c == 0 and not service() and not ALL.exists(), f"{what}: and removed", (c, service(), ALL.exists()))
         # From 0.1.2, its service on and its window open.
