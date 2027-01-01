@@ -66,6 +66,7 @@ def from_the_menu():
 
 def bar(w, phrase, tries=range(-9, 1)):
     """Opens the menu of the session's bar that has this entry; gives the bar's middle, height and number of buttons."""
+    dismiss(3)
     w.front()
     b = w.box()
     mid, y = b[0] + 72 + (b[2] - b[0] - 72) / 2, b[1] + (b[3] - b[1] - 720 if b[3] - b[1] > 720 else 28) + 98

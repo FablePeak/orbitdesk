@@ -18,6 +18,22 @@
  ],
  "linux": [
   {
+   "name": "lin-rules",
+   "run": "python3 tools/live/lin_rules.py"
+  },
+  {
+   "name": "lin-seen",
+   "run": "python3 tools/live/lin_seen.py"
+  },
+  {
+   "name": "lin-headless",
+   "run": "python3 tools/live/lin_headless.py"
+  },
+  {
+   "name": "lin-punch",
+   "run": "python3 tools/live/lin_punch.py"
+  },
+  {
    "name": "lin-lock",
    "run": "python3 tools/live/lin_lock.py"
   },
@@ -141,6 +157,10 @@
   }
  ],
  "macos": [
+  {
+   "name": "mac-restart-alone",
+   "run": "python3 tools/live/mac_restart.py +alone"
+  },
   {
    "name": "mac-lock-menu",
    "run": "python3 tools/live/mac_lock.py +menu"

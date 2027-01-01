@@ -89,7 +89,14 @@ def dismiss(t=2.5):
         hits = [w for w in ws if w[0].strip() == "Allow"]
         if not hits:
             shot("mac-question-unread")
-            break
+            # White on blue isn't read; the button below it is: "Open System Settings".
+            below = [v for v in ws if v[0].strip() == "Settings" and any(u[0].strip() == "System" and abs(u[2] - v[2]) < 8 and 0 < v[1] - u[1] < 90 for u in ws) and any(u[0].strip() == "Open" and abs(u[2] - v[2]) < 8 and 0 < v[1] - u[1] < 140 for u in ws)]
+            if not below:
+                break
+            n += 1
+            click_at(below[0][1] - 30, below[0][2] + below[0][4] // 2 - 34, 1)
+            end = time.time() + t
+            continue
         n += 1
         shot(f"mac-question-{int(time.time())}")
         y = max(w[2] for w in hits)

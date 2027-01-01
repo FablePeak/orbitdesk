@@ -2,6 +2,7 @@
 from mac import *
 
 H = {}
+WAY, sys.argv = sys.argv[1:], sys.argv[:1]
 
 
 @part
@@ -15,6 +16,15 @@ def begin():
 
 @part
 def restart():
+    if "+alone" in WAY:
+        # Nobody at the Mac answers anything. Is it gone within two minutes? Then it restarted unasked; else the pictures say why not.
+        v = visitor("v", H["id"], "--action", "restart", "--wait", "60")
+        for n in range(8):
+            time.sleep(15)
+            shot(f"mac-restart-alone-{n}")
+            note(f"{15 * (n + 1)} s after: still here", ([w[2] for w in windows() if w[2] in ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn") and w[4][2] > 150], [l for l in v.text().splitlines() if "Restart" in l]))
+        check(False, "the Mac restarts without anybody at it (this line is only there when it hasn't)", sh("uptime", quiet=True)[1])
+        return
     v = visitor("v", H["id"], "--action", "restart", "--wait", "25")
     time.sleep(6)
     shot("mac-restart-6-s")
