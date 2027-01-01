@@ -100,16 +100,28 @@ fn primary_index() -> u32 {
         .unwrap_or(0) as u32
 }
 
+/// A display's place on the screen: left, top, width and height.
+pub(crate) type Place = (i32, i32, u32, u32);
+
 /// Where display `m` is on the screen and how large, in the screen's pixels:
-/// what its picture is cut out of and where the pointer goes. On Linux xcap
-/// 0.10.1 gives these divided by the desktop's scale (`Xft.dpi`), which cut a
+/// what its picture is cut out of, where the pointer goes and what the follow
+/// modes look in; all of them ask here. On X11 it is the X server's answer:
+/// xcap 0.10.1 divides these by the desktop's scale (`Xft.dpi`), which cut a
 /// part out of a scaled screen instead of showing all of it.
-pub(crate) fn place(m: &xcap::Monitor) -> (i32, i32, u32, u32) {
+pub(crate) fn place(m: &xcap::Monitor) -> Place {
+    let told = || (m.x().unwrap_or(0), m.y().unwrap_or(0), m.width().unwrap_or(0), m.height().unwrap_or(0));
     #[cfg(target_os = "linux")]
-    if let Some(at) = m.id().ok().and_then(crate::x11grab::monitor_place) {
-        return at;
+    if !crate::wayland::active() {
+        return on_screen(&crate::x11grab::monitors(), m.id().ok(), told);
     }
-    (m.x().unwrap_or(0), m.y().unwrap_or(0), m.width().unwrap_or(0), m.height().unwrap_or(0))
+    told()
+}
+
+/// The place the X server gives the monitor that shows `output`, else what the
+/// library told.
+#[cfg(any(target_os = "linux", test))]
+fn on_screen(server: &[(Vec<u32>, Place)], output: Option<u32>, told: impl FnOnce() -> Place) -> Place {
+    server.iter().find(|(shows, _)| output.is_some_and(|o| shows.contains(&o))).map_or_else(told, |&(_, at)| at)
 }
 
 pub fn displays() -> Vec<DisplayInfo> {
@@ -470,6 +482,49 @@ fn encode_rect(img: &image::RgbaImage, x: u32, y: u32, w: u32, h: u32, quality: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// What xcap 0.10.1 says of a display on a desktop scaled by `scale`.
+    fn divided((x, y, w, h): Place, scale: f32) -> Place {
+        ((x as f32 / scale) as i32, (y as f32 / scale) as i32, (w as f32 / scale) as u32, (h as f32 / scale) as u32)
+    }
+
+    #[test]
+    fn displays_are_the_screen_s_pixels_at_every_scale() {
+        let layouts: [[Place; 2]; 4] = [
+            // Side by side, the first of an odd width.
+            [(0, 0, 1367, 768), (1367, 0, 1920, 1080)],
+            // One above the other.
+            [(0, 0, 1920, 1080), (0, 1080, 1280, 1024)],
+            // The second left of the first.
+            [(1920, 0, 1920, 1080), (0, 0, 1920, 1080)],
+            // Left of it, of an odd width, and higher.
+            [(1367, 200, 2560, 1440), (0, 0, 1367, 768)],
+        ];
+        for layout in layouts {
+            // The server may list them in another order than the library.
+            let server: Vec<_> = layout.iter().enumerate().rev().map(|(i, &at)| (vec![70 + i as u32], at)).collect();
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                for (i, &at) in layout.iter().enumerate() {
+                    assert_eq!(on_screen(&server, Some(70 + i as u32), || divided(at, scale)), at, "{scale}");
+                }
+            }
+        }
+        // Nothing from the server, or not that output: the library's numbers.
+        assert_eq!(on_screen(&[], Some(70), || (1, 2, 3, 4)), (1, 2, 3, 4));
+        assert_eq!(on_screen(&[(vec![70], (0, 0, 9, 9))], Some(71), || (1, 2, 3, 4)), (1, 2, 3, 4));
+    }
+
+    #[test]
+    fn the_pointer_and_the_picture_agree_to_the_last_pixel() {
+        for (x, y, w, h) in [(0, 0, 1367, 768), (1367, 0, 1920, 1080), (0, 1080, 1280, 1024), (-1921, -40, 1921, 1080)] {
+            let g = Geometry { x, y, img_w: w, img_h: h, mon_w: w, mon_h: h };
+            let (right, bottom) = (w as i32 - 1, h as i32 - 1);
+            assert_eq!(cursor_in_image(&g, x, y), (0, 0, true));
+            assert_eq!(cursor_in_image(&g, x + right, y + bottom), (right, bottom, true));
+            assert!(!cursor_in_image(&g, x + right + 1, y).2);
+            assert_eq!(crate::input::scale(&g, right, bottom), (right, bottom));
+        }
+    }
+
     #[test]
     fn cursor_scaled_to_picture() {
         // A 2x (HiDPI) monitor at x=1920: the picture has twice the pixels.

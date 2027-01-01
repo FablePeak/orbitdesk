@@ -9,15 +9,17 @@ use x11rb::protocol::shm::ConnectionExt as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
 use x11rb::rust_connection::RustConnection;
 
-/// The place and size, in the screen's pixels, of the monitor that shows
-/// RandR output `output`.
-pub fn monitor_place(output: u32) -> Option<(i32, i32, u32, u32)> {
+/// The X server's monitors (RandR): the outputs that show each, and its place
+/// in the screen's pixels. None when it can't be asked.
+pub fn monitors() -> Vec<(Vec<u32>, (i32, i32, u32, u32))> {
     use x11rb::protocol::randr::ConnectionExt as _;
-    let (conn, screen) = x11rb::connect(None).ok()?;
-    let root = conn.setup().roots.get(screen)?.root;
-    let monitors = conn.randr_get_monitors(root, true).ok()?.reply().ok()?.monitors;
-    let m = monitors.iter().find(|m| m.outputs.contains(&output))?;
-    Some((m.x.into(), m.y.into(), m.width.into(), m.height.into()))
+    let ask = || {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        let monitors = conn.randr_get_monitors(root, true).ok()?.reply().ok()?.monitors;
+        Some(monitors.into_iter().map(|m| (m.outputs, (m.x.into(), m.y.into(), m.width.into(), m.height.into()))).collect())
+    };
+    ask().unwrap_or_default()
 }
 
 /// A shared-memory segment the X server writes pictures into.
