@@ -192,7 +192,12 @@ def remote_desktop():
         return w.words()
 
     t = rdp("rdp-no-app")
-    check(re.search(r"127\.0\.0\.1[:.]\s?\d{4,5}", t) and re.search(r"remote desktop|rdp", t, re.I), "no app for it: the window says so, with the address to use", t[:700])
+    from PIL import Image
+    # Red words on white aren't read as they are: only how dark the blue is counts.
+    red = WORK / "red.png"
+    image(OUT / "rdp-no-app.png").split()[2].save(red)
+    t2 = text_of(red)
+    check(re.search(r"127\.0\.0\.1[:.]\s?\d{4,5}", t + t2) and re.search(r"RDP app", t + t2), "no app for it: the window says so, with the address to use", t2[:700])
     shot("rdp-no-app-later")
     check(w.click_text("Settings", must=False) and w.find("Language", t=5) or w.find("General", t=2), "the window goes on working", w.words()[:200])
     a = pathlib.Path("/Applications/RdpTaker.app")
@@ -203,11 +208,32 @@ def remote_desktop():
     sh(f"codesign -f -s - {a} 2>&1; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f {a}; sleep 3; open 'rdp://the-check-itself'; sleep 4; cat {went}")
     if not check(went.exists() and "itself" in went.read_text(), "an app for rdp:// is there (the check itself works)", went.exists()):
         return
+    forms = {}
+    d = WORK / "to.rdp"
+    d.write_text("full address:s:127.0.0.1:49999\r\n")
+    for n, line in (("open, as Orbitdesk does", "open 'rdp://full%20address=s:127.0.0.1:49999'"), ("open, colons encoded", "open 'rdp://full%20address=s%3A127.0.0.1%3A49999'"), ("open, plain", "open 'rdp://127.0.0.1:49999'"),
+                    ("AppleScript's open location", "osascript -e 'open location \"rdp://full%20address=s:127.0.0.1:49999\"'"), ("open, a file", f"open {d}")):
+        went.write_text("")
+        c, out = sh(line)
+        time.sleep(4)
+        forms[n] = (c, out.strip()[:160], went.read_text().strip())
+    note("which ways reach an app for rdp:// on this macOS", forms)
+    check(forms["open, as Orbitdesk does"][2] != "", "the address Orbitdesk gives to open reaches the app", forms["open, as Orbitdesk does"])
     went.unlink()
     t = rdp("rdp-with-app")
     check(went.exists() and re.search(r"127\.0\.0\.1:\d+", went.read_text()), "with an app for it: it opens, with the tunnel's address", went.read_text() if went.exists() else t[:400])
     check("No " not in t[:0] and not re.search(r"no (rdp|remote desktop|app)", t, re.I), "and nothing says that there is none", t[:500])
     w.p.stop()
+    # Microsoft's own app, which is what people have.
+    sh(f"rm -rf {a}; HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask windows-app 2>&1 | tail -4; ls -d /Applications/Windows*", 400)
+    if not list(pathlib.Path("/Applications").glob("Windows App*")):
+        return note("Microsoft's app could not be had")
+    for n, line in (("url", "open 'rdp://full%20address=s:127.0.0.1:49999'"), ("encoded", "open 'rdp://full%20address=s%3A127.0.0.1%3A49999'"), ("location", "osascript -e 'open location \"rdp://full%20address=s:127.0.0.1:49999\"'"), ("file", f"open {d}")):
+        c, out = sh(line)
+        time.sleep(14)
+        shot(f"rdp-microsoft-{n}")
+        note(f"Microsoft's app, {n}", (c, out.strip()[:200], [(x[2], x[3], x[4]) for x in windows() if "Windows" in x[2] or "Desktop" in x[2]]))
+        sh("pkill -f 'Windows App'; sleep 3", quiet=True)
 
 
 if __name__ == "__main__":

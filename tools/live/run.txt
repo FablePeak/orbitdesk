@@ -1,7 +1,1 @@
-lin-rules
-lin-seen
-lin-headless
-lin-punch
-mac-lock-insert
-mac-lock-end
-mac-restart-alone
+mac-rdp
