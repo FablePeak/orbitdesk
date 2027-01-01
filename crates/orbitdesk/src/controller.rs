@@ -398,19 +398,19 @@ async fn run(
     let started = std::time::Instant::now();
     // Sound from the other computer: on unless muted.
     let mut playback: Option<crate::audio::Playback> = None;
+    // Started on a thread of its own, and joins when it is ready: a sound
+    // system that doesn't answer holds up nothing else.
+    let start_playback = || {
+        #[cfg(test)]
+        if core.state.lock().unwrap().sound_hangs {
+            return crate::audio::unanswered();
+        }
+        tokio::task::spawn_blocking(crate::audio::Playback::start)
+    };
+    let mut playback_starting = None;
     if screen && perms.audio {
         tx.send(&Msg::AudioOn(true)).await?;
-        match tokio::task::spawn_blocking(crate::audio::Playback::start).await? {
-            Ok(p) => {
-                playback = Some(p);
-                emit(Event::Sound { on: true, error: None });
-            }
-            Err(err) => {
-                info!("can't play the other computer's sound: {err:#}");
-                tx.send(&Msg::AudioOn(false)).await?;
-                emit(Event::Sound { on: false, error: Some(format!("{err:#}")) });
-            }
-        }
+        playback_starting = Some(start_playback());
     }
     // A voice call: this microphone out, the other side's voice here.
     let (voice_tx, mut voice_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
@@ -434,6 +434,20 @@ async fn run(
     };
     loop {
         tokio::select! {
+            started = async { playback_starting.as_mut().unwrap().await }, if playback_starting.is_some() => {
+                playback_starting = None;
+                match started? {
+                    Ok(p) => {
+                        playback = Some(p);
+                        emit(Event::Sound { on: true, error: None });
+                    }
+                    Err(err) => {
+                        info!("can't play the other computer's sound: {err:#}");
+                        tx.send(&Msg::AudioOn(false)).await?;
+                        emit(Event::Sound { on: false, error: Some(format!("{err:#}")) });
+                    }
+                }
+            }
             _ = tick.tick(), if !active.is_empty() => {
                 for (x, p) in &active {
                     emit(report(*x, p, false, None));
@@ -781,6 +795,7 @@ async fn run(
                     }
                     Msg::AudioUnavailable(why) => {
                         playback = None;
+                        playback_starting = None;
                         emit(Event::Sound { on: false, error: Some(why) });
                     }
                     Msg::VoiceState { on: true, .. } => {
@@ -843,17 +858,12 @@ async fn run(
                     emit(Event::Voice { on: false, error: None });
                 }
                 Some(Msg::AudioOn(on)) => {
-                    if on && playback.is_none() {
-                        match tokio::task::spawn_blocking(crate::audio::Playback::start).await? {
-                            Ok(p) => {
-                                playback = Some(p);
-                                tx.send(&Msg::AudioOn(true)).await?;
-                                emit(Event::Sound { on: true, error: None });
-                            }
-                            Err(err) => emit(Event::Sound { on: false, error: Some(format!("{err:#}")) }),
-                        }
+                    if on && playback.is_none() && playback_starting.is_none() {
+                        tx.send(&Msg::AudioOn(true)).await?;
+                        playback_starting = Some(start_playback());
                     } else if !on {
                         playback = None;
+                        playback_starting = None;
                         tx.send(&Msg::AudioOn(false)).await?;
                         emit(Event::Sound { on: false, error: None });
                     }

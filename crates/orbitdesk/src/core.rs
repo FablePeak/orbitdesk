@@ -207,6 +207,9 @@ pub struct State {
     pub window_stuck: bool,
     #[cfg(test)]
     pub restarted: bool,
+    /// Tests stand in a sound system that doesn't answer.
+    #[cfg(test)]
+    pub sound_hangs: bool,
 }
 
 pub struct SwitchToken {
@@ -296,6 +299,8 @@ impl Core {
                 window_stuck: false,
                 #[cfg(test)]
                 restarted: false,
+                #[cfg(test)]
+                sound_hangs: false,
             }),
             to_server: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),

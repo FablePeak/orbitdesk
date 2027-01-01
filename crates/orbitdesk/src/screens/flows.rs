@@ -1468,6 +1468,34 @@ fn the_host_disconnects_one_who_hangs_in_a_download() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A sound system that doesn't answer, here or there, holds up nothing else in
+/// a session: the sound joins when it can, or says that it can't.
+#[test]
+fn a_session_goes_on_while_its_sound_starts() {
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.sound_hangs = true;
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions { input: false, clipboard: false, ..crate::config::own_perms_default() };
+    }
+    let (address, _done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let visitor = visitor_apart();
+    visitor.state.lock().unwrap().sound_hangs = true;
+    let handle = crate::controller::start(visitor, address, password, SessionKind::View, false, || {});
+    heard_from(&handle, |e| matches!(e, Event::Connected { .. }).then_some(()));
+    // Word of what the person there does gets through, there and back, while
+    // both sound systems are still being waited for.
+    let session = host.state.lock().unwrap().incoming[0].session.clone();
+    let since = Instant::now();
+    host.set_perms(&session, orbitdesk_proto::msg::Permissions { recording: false, ..orbitdesk_proto::msg::Permissions::ALL });
+    heard_from(&handle, |e| matches!(e, Event::Perms(p) if !p.recording).then_some(()));
+    assert!(since.elapsed() < Duration::from_secs(3), "waited for the sound: {:?}", since.elapsed());
+    // And both say so when it comes to that.
+    heard_from(&handle, |e| matches!(e, Event::Sound { on: false, error: Some(_) }).then_some(()));
+}
+
 /// Nor does a permission taken back wait for them to read.
 #[test]
 fn a_permission_taken_back_works_though_the_visitor_hangs() {

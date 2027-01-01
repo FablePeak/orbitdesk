@@ -166,6 +166,16 @@ fn screens(_: &CoreRef) -> Vec<DisplayInfo> {
     capture::displays()
 }
 
+/// Starts recording what this computer plays, on a thread of its own.
+fn start_capture(core: &CoreRef, out: mpsc::Sender<Vec<u8>>) -> tokio::task::JoinHandle<Result<audio::Capture>> {
+    #[cfg(test)]
+    if core.state.lock().unwrap().sound_hangs {
+        return audio::unanswered();
+    }
+    let _ = core;
+    tokio::task::spawn_blocking(move || audio::Capture::start(out))
+}
+
 /// The sizes each display that can switch has.
 fn all_modes() -> Vec<(u8, crate::resolution::Modes)> {
     (0..capture::displays().len()).filter_map(|i| crate::resolution::modes(i).map(|m| (i as u8, m))).filter(|(_, m)| m.list.len() > 1).collect()
@@ -697,6 +707,9 @@ async fn serve(
     let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(32);
     let mut audio_cap: Option<audio::Capture> = None;
     let mut audio_failed = false;
+    // Started on a thread of its own: a sound system that doesn't answer holds
+    // up nothing else.
+    let mut audio_starting: Option<tokio::task::JoinHandle<Result<audio::Capture>>> = None;
     let mut want_audio = false;
     let mut audio_seq = 0u32;
     let mut privacy_on: Option<privacy::Guard> = None;
@@ -709,18 +722,8 @@ async fn serve(
     macro_rules! update_audio {
         () => {{
             let need = live.lock().unwrap().audio && (want_audio || rec.is_some());
-            if need && audio_cap.is_none() && !audio_failed {
-                let t = audio_tx.clone();
-                match tokio::task::spawn_blocking(move || audio::Capture::start(t)).await? {
-                    Ok(c) => audio_cap = Some(c),
-                    Err(err) => {
-                        audio_failed = true;
-                        info!("no sound for {who}: {err:#}");
-                        if want_audio {
-                            out.send(Msg::AudioUnavailable(format!("{err:#}")))?;
-                        }
-                    }
-                }
+            if need && audio_cap.is_none() && audio_starting.is_none() && !audio_failed {
+                audio_starting = Some(start_capture(&core, audio_tx.clone()));
             } else if !need && audio_cap.is_some() {
                 audio_cap = None;
             }
@@ -826,6 +829,22 @@ async fn serve(
                 _ = cancel.notified() => break,
                 _ = out.queue.closed() => return Err(out.error()),
                 _ = out.sent.notified(), if !free => {}
+                started = async { audio_starting.as_mut().unwrap().await }, if audio_starting.is_some() => {
+                    audio_starting = None;
+                    match started? {
+                        // Unless nobody wants it any more.
+                        Ok(c) => if live.lock().unwrap().audio && (want_audio || rec.is_some()) {
+                            audio_cap = Some(c);
+                        },
+                        Err(err) => {
+                            audio_failed = true;
+                            info!("no sound for {who}: {err:#}");
+                            if want_audio {
+                                out.send(Msg::AudioUnavailable(format!("{err:#}")))?;
+                            }
+                        }
+                    }
+                }
                 _ = display_check.tick(), if relists && free => {
                     let now = tokio::task::spawn_blocking({
                         let core = core.clone();
