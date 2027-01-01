@@ -459,8 +459,41 @@ if KIND == "exe":
         shot("everyone-settings-on-again")
         check(off and on_ and from_(service(), PF), f"{what}: switched off and on again in Settings", (off, on_, service()))
         unattended(c0["last_id"], what)
+        mended_in_place()
         nothing_left(what)
         be(WHO, "me")
+
+    def mended_in_place():
+        """The folder in Program Files belongs to the person, as a deployment tool under their account left it with 0.1.2: Set up again makes it right where it is."""
+        what = "for everyone, in a folder of the person's own, Set up again"
+        sh(["icacls", str(PF), "/setowner", WHO, "/T"], quiet=True)
+        sh(["icacls", str(PF), "/grant", f"{WHO}:(OI)(CI)F"], quiet=True)
+        before = service()
+        w = settings_page(ALL)
+        c0 = settings_now()
+        uac(5)
+        with Asked("yes", "mended") as a:
+            p = press_word(w, L["en"]["again"], "mended-button")
+            check(p, f"{what}: Settings warns and has its button", p)
+            try:
+                f = shot("mended-question")
+                check(not near(f, L["en"]["title"], w.box(), 0.6), f"{what}: the program itself asks nothing")
+            except OSError:
+                note(f"{what}: Windows' question came at once", a.said)
+            until(lambda: a.seen, 20, 0.5)
+            until(lambda: "set it up again" not in said(f'"{ALL}" service status')[1], 40, 2)
+            time.sleep(4)
+        uac(0)
+        check(len(a.seen) == 1, f"{what}: Windows asked once", (len(a.seen), a.said))
+        c, out = said(f'"{ALL}" service status')
+        check("running" in out and "set it up again" not in out, f"{what}: service status is content", (c, out))
+        s = service()
+        check(from_(s, PF) and s["state"] == "Running" and s["dir"] == before["dir"], f"{what}: the service runs with the settings it had", (before, s))
+        check(w.pid in [x[0] for x in now()], f"{what}: the window stays open", now())
+        check(not near(shot("mended-settings"), L["en"]["again"], w.box()), f"{what}: and doesn't warn any more")
+        rights_of_the_folder(what)
+        V.same(c0, what)
+        unattended(c0["last_id"], what)
 
     @part
     def turned_on_from_a_copy_for_one():

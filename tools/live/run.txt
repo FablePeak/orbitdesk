@@ -1,2 +1,11 @@
-win-everyone
+win-clean
+win-codecs
+win-owner
 win-service
+win-two
+win-voice
+win-misc
+win-nogpu
+win-update
+win-update-012
+win-update-012-all

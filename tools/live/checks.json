@@ -124,6 +124,10 @@
    "run": "python tools/live/win_owner.py"
   },
   {
+   "name": "win-codecs",
+   "run": "python tools/live/win_codecs.py"
+  },
+  {
    "name": "win-clean",
    "run": "python tools/live/win_clean.py"
   }

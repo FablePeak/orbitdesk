@@ -1,6 +1,7 @@
 """A Windows nobody has put anything on: no Microsoft C runtime in the system folder, which other programs bring and Windows itself doesn't.
 The files are moved away for the time of the check. The released 0.1.2 and this version: does the installer start, does the program?"""
 import urllib.request
+import live
 from win32 import *
 
 SYS = pathlib.Path(os.environ["SystemRoot"]) / "System32"
@@ -61,6 +62,23 @@ def undo():
     shutil.rmtree(MINE.parent, ignore_errors=True)
 
 
+def connected(exe, name, what):
+    """One session from this copy to this copy, and a look for a camera where Windows has no Media Foundation."""
+    was, live.APP = app(), str(exe)
+    try:
+        p, i = host(f"clean-host-{name}", PATH=BARE["PATH"])
+        f = OUT / f"clean-session-{name}.png"
+        v = visitor(f"clean-vis-{name}", i, "--snapshot", f, PATH=BARE["PATH"])
+        c = v.done(60)
+        check(f.exists() and mostly(f)[1] > 5, f"{what}: a session", (c, v.text()[-300:]))
+        v = visitor(f"clean-vis-{name}", i, "--camera", log=f"clean-camera-{name}", PATH=BARE["PATH"])
+        v.done(60)
+        check("no camera" in v.text() and p.alive(), f"{what}: no camera is said, and the host goes on", (v.text()[-300:], p.text()[-300:]))
+        p.stop()
+    finally:
+        live.APP = was
+
+
 def opens(exe, name, what):
     (WORK / f"clean-{name}").mkdir(exist_ok=True)
     p = Proc([exe], f"clean-{name}", {**BARE, "ORBITDESK_CONFIG_DIR": str(WORK / f"clean-{name}"), "ORBITDESK_SERVER": f"ws://{SERVER}"})
@@ -75,8 +93,8 @@ def opens(exe, name, what):
 def without_it():
     away = []
     try:
-        for f in [*SYS.glob("vcruntime140*.dll"), *SYS.glob("msvcp140*.dll"), *SYS.glob("concrt140.dll")]:
-            if "clr0400" in f.name:
+        for f in [*SYS.glob("vcruntime140*.dll"), *SYS.glob("msvcp140*.dll"), *SYS.glob("concrt140.dll"), *(SYS / x for x in ("mf.dll", "mfplat.dll", "mfreadwrite.dll"))]:
+            if "clr0400" in f.name or not f.exists():
                 continue
             sh(["takeown", "/F", str(f), "/A"], quiet=True)
             sh(["icacls", str(f), "/grant", "Administrators:F"], quiet=True)
@@ -99,6 +117,7 @@ def without_it():
                 c, out = run([MINE, "help"], f"{n}-help", 20)
                 check(c == 0, f"without the C runtime: {v} runs", (code(c), out[:200]))
                 opens(MINE, n, f"without the C runtime: {v}'s window opens")
+                connected(MINE, n, f"without the C runtime: {v}")
                 c, out = run([next(MINE.parent.glob("unins*.exe")), "/S"], f"{n}-uninstall", 60)
                 gone = until(lambda: not MINE.exists(), 20, 1)
                 check(c == 0 and gone, f"without the C runtime: {v}'s uninstaller removes it", (code(c), out, [x.name for x in MINE.parent.glob("*")] if MINE.parent.exists() else None))
@@ -108,6 +127,7 @@ def without_it():
                 c, out = run([app(), "help"], "new-program", 20)
                 check(c == 0, "without the C runtime: the .zip's program runs", (code(c), out[:200]))
                 opens(app(), "zip", "without the C runtime: the .zip's window opens")
+                connected(app(), "zip", "without the C runtime: the .zip's program")
         m = next(iter(sorted((ROOT / "prog").rglob("*.msi"))), None)
         if check(m, "there is an .msi", m):
             all_ = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk" / "orbitdesk.exe"
@@ -121,6 +141,7 @@ def without_it():
             if all_.exists():
                 c, out = run([all_, "help"], "msi-help", 20)
                 check(c == 0, "without the C runtime: the .msi's program runs", (code(c), out[:200]))
+                connected(all_, "msi", "without the C runtime: the .msi's program")
                 q = sh("sc query Orbitdesk", quiet=True)[1]
                 check("RUNNING" in q, "without the C runtime: the .msi's service runs (Windows' own PATH may have one from another program)", q[-300:])
             run(["msiexec", "/x", m, "/qn", "/norestart"], "msi-off", 120)
