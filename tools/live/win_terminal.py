@@ -448,6 +448,8 @@ def no_console_flashes():
     d.mkdir(exist_ok=True)
     shutil.copy(exe, d / "orbitdesk.exe")
     sh(f'icacls "{d}" /setowner *S-1-5-32-544 /T', quiet=True)
+    # And without the entry that the folder's maker got.
+    sh(f'icacls "{d}" /reset /T', quiet=True)
     note("who may change that folder", sh(f'icacls "{d}" & icacls "{d}\\orbitdesk.exe"', quiet=True)[1][-900:])
     live.APP = str(d / "orbitdesk.exe")
     win_service.own("set-password", PW, quiet=True)
