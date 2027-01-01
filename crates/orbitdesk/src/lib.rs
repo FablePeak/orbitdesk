@@ -26,6 +26,9 @@
 //! orbitdesk login --email <address> [--code n] [--totp n]
 //!                                ... with a code sent to that address, no password
 //!                                (a new address gets an account where the server allows it)
+//!                                On Windows a command prompt doesn't wait for Orbitdesk:
+//!                                `start /wait "" orbitdesk login ... --ask` lets login ask
+//!                                (PowerShell: Start-Process -Wait -NoNewWindow ...)
 //! orbitdesk logout                  log out of the account
 //! orbitdesk whoami                  show the server, this computer's ID and the account
 //! orbitdesk change-id <new id>      pick a new ID (6 to 16 letters, digits, - or _; also --set-id)
@@ -55,6 +58,7 @@ mod books;
 mod capture;
 mod clipboard;
 mod config;
+mod console;
 mod controller;
 mod files;
 mod follow;
@@ -124,13 +128,28 @@ fn settings() -> Result<config::Config> {
 /// The `orbitdesk` program: the app, or one of its commands.
 pub fn run() -> Result<()> {
     use tracing_subscriber::prelude::*;
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Before anything is printed or logged.
+    let borrowed = console::borrow(&args);
+    // A shell that doesn't wait for this program has the keyboard: ask for
+    // something there only when told it does wait (`start /wait`). A code can
+    // come down a pipe or from a file; a password is read from the keyboard.
+    let ask = !borrowed.console || args.iter().any(|a| a == "--ask");
+    let ask_code = ask || borrowed.input_given;
+    if args.first().is_some_and(|a| a == "login") {
+        args.retain(|a| a != "--ask");
+    }
     let shown = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,pulseaudio::client::reactor=off".into());
+    let mut lines = tracing_subscriber::fmt::layer();
+    // What doesn't take colour codes would show them as they are.
+    if !console::colours() {
+        lines = lines.with_ansi(false);
+    }
     tracing_subscriber::registry()
-        .with(tracing_subscriber::fmt::layer().with_filter(shown))
+        .with(lines.with_filter(shown))
         // Heard whatever the log shows: a window that can't be drawn.
         .with(screens::Watch.with_filter(tracing_subscriber::filter::LevelFilter::ERROR))
         .init();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     // Not for people: what a session changed starts it, to undo that should
     // this program be killed.
     if args.first().map(String::as_str) == Some("undo-watch") {
@@ -408,13 +427,14 @@ pub fn run() -> Result<()> {
                 let code = match code {
                     Some(c) => c,
                     None => match core.email_sign_in(&email, None, None).await? {
-                        LoginResult::NeedEmailCode { to } => prompt(&format!("Code sent to {to}: "))?,
+                        LoginResult::NeedEmailCode { to } if ask_code => prompt(&format!("Code sent to {to}: "))?,
+                        LoginResult::NeedEmailCode { to } => bail!("a code was emailed to {to}; run again with --code"),
                         LoginResult::Failed(e) => bail!("{e}"),
                         _ => bail!("unexpected answer from the server"),
                     },
                 };
                 let mut r = core.email_sign_in(&email, Some(&code), totp.as_deref()).await?;
-                if totp.is_none() && matches!(r, LoginResult::NeedCode) {
+                if ask_code && totp.is_none() && matches!(r, LoginResult::NeedCode) {
                     let t = prompt("Two-step verification code: ")?;
                     r = core.email_sign_in(&email, Some(&code), Some(&t)).await?;
                 }
@@ -435,14 +455,20 @@ pub fn run() -> Result<()> {
             let code = flag(&args, "--code").map(str::to_string);
             let password = match std::env::var("ORBITDESK_PASSWORD") {
                 Ok(p) if !p.is_empty() => p,
-                _ => rpassword::prompt_password(format!("Password for {user}: "))?,
+                _ if ask => rpassword::prompt_password(format!("Password for {user}: "))?,
+                _ => bail!(
+                    "a password typed now would go to the command prompt, which doesn't wait for orbitdesk, and show there. \
+                     Have it wait:\n  start /wait \"\" orbitdesk login {user} --ask\n\
+                     in PowerShell:\n  Start-Process -Wait -NoNewWindow orbitdesk -ArgumentList login,{user},--ask\n\
+                     or set ORBITDESK_PASSWORD first."
+                ),
             };
             let core = core::Core::start(settings()?, rt.handle().clone());
             rt.block_on(async {
                 wait_online(&core).await?;
                 use orbitdesk_proto::rendezvous::LoginResult;
                 let mut r = core.login(&user, &password, code.as_deref()).await?;
-                if code.is_none() {
+                if ask_code && code.is_none() {
                     match &r {
                         LoginResult::NeedCode => {
                             let c = prompt("Two-step verification code: ")?;

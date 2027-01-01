@@ -365,7 +365,11 @@ fn elevate() -> Result<()> {
         bail!("Orbitdesk already runs with administrator rights on that computer");
     }
     let exe = std::env::current_exe()?;
-    let args: Vec<String> = std::env::args().skip(1).map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a }).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a }).collect();
+    // A host typed in a terminal: the one with rights doesn't take it over.
+    if args.first().is_some_and(|a| a == "host") {
+        args.push(crate::console::RELAUNCHED.into());
+    }
     let (file, params, verb) = (HSTRING::from(exe.as_os_str()), HSTRING::from(args.join(" ")), HSTRING::from("runas"));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,

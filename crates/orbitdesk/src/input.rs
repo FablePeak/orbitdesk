@@ -295,11 +295,22 @@ impl Held {
         }
     }
 
-    /// The messages that let go of everything held (forgotten after).
+    /// The messages that let go of everything held (forgotten after): mouse
+    /// buttons, then modifiers, then other keys, then letters, the last pressed
+    /// of each first. Letters go last because letting one go may look it up in
+    /// the keyboard layout, and on a Mac whose main thread is busy that never
+    /// returns: everything else is up by then.
     pub(crate) fn releases(&mut self) -> Vec<Msg> {
-        let buttons = std::mem::take(&mut self.buttons).into_iter().map(|button| Msg::MouseButton { button, down: false });
-        let keys = std::mem::take(&mut self.keys).into_iter().rev().map(|key| Msg::Key { key, down: false });
-        buttons.chain(keys).collect()
+        let buttons = std::mem::take(&mut self.buttons).into_iter().rev().map(|button| Msg::MouseButton { button, down: false });
+        let mut keys = std::mem::take(&mut self.keys);
+        keys.reverse();
+        // Stable: each group stays in that order.
+        keys.sort_by_key(|key| match key {
+            Key::Shift | Key::Control | Key::Alt | Key::Meta => 0,
+            Key::Char(_) => 2,
+            _ => 1,
+        });
+        buttons.chain(keys.into_iter().map(|key| Msg::Key { key, down: false })).collect()
     }
 }
 
@@ -516,6 +527,25 @@ mod tests {
             )
         );
         assert!(h.releases().is_empty(), "forgotten once let go");
+
+        let key = |key, down| Msg::Key { key, down };
+        let button = |button, down| Msg::MouseButton { button, down };
+        for k in [Key::Meta, Key::Char('q'), Key::Tab, Key::Shift, Key::Char('w'), Key::F(1)] {
+            h.note(&key(k, true));
+        }
+        h.note(&button(MouseButton::Left, true));
+        h.note(&button(MouseButton::Right, true));
+        let ups = [
+            button(MouseButton::Right, false),
+            button(MouseButton::Left, false),
+            key(Key::Shift, false),
+            key(Key::Meta, false),
+            key(Key::F(1), false),
+            key(Key::Tab, false),
+            key(Key::Char('w'), false),
+            key(Key::Char('q'), false),
+        ];
+        assert_eq!(h.releases(), ups);
     }
 
     #[test]
@@ -556,6 +586,8 @@ mod tests {
         log: Arc<Mutex<Vec<String>>>,
         /// How long letting go takes.
         slow: Duration,
+        /// Whether letting a letter go never returns.
+        hangs: bool,
     }
 
     impl Sink for Written {
@@ -569,7 +601,12 @@ mod tests {
             if !ups.is_empty() {
                 std::thread::sleep(self.slow);
             }
-            self.log.lock().unwrap().extend(ups.iter().map(|m| format!("{m:?}")));
+            for m in &ups {
+                if self.hangs && matches!(m, Msg::Key { key: Key::Char(_), .. }) {
+                    std::thread::sleep(Duration::from_secs(3600));
+                }
+                self.log.lock().unwrap().push(format!("{m:?}"));
+            }
             !ups.is_empty()
         }
 
@@ -580,7 +617,7 @@ mod tests {
 
     fn written(injectors: &Injectors, slow: Duration) -> (Injector, Arc<Mutex<Vec<String>>>) {
         let log = Arc::new(Mutex::new(Vec::new()));
-        let mut sink = Written { held: Held::default(), log: log.clone(), slow };
+        let mut sink = Written { held: Held::default(), log: log.clone(), slow, hangs: false };
         let injector = Injector::start(injectors, Arc::default(), move |rx, injectors| serve(rx, &injectors, &mut sink));
         (injector, log)
     }
@@ -644,6 +681,24 @@ mod tests {
         runtime.block_on(injectors.let_go());
         let took = began.elapsed();
         assert!(took >= LET_GO && took < Duration::from_secs(3), "{took:?}");
+    }
+
+    /// Cmd+Q pressed in Orbitdesk's own window on a Mac: letting Q go waits
+    /// for the main thread, which waits for this. Cmd is up by then.
+    #[test]
+    fn a_letter_that_never_goes_leaves_no_modifier_held() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let injectors = Injectors::default();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut sink = Written { held: Held::default(), log: log.clone(), slow: Duration::ZERO, hangs: true };
+        let stuck = Injector::start(&injectors, Arc::default(), move |rx, injectors| serve(rx, &injectors, &mut sink));
+        stuck.send(Msg::Key { key: Key::Meta, down: true });
+        stuck.send(Msg::Key { key: Key::Char('q'), down: true });
+        lines(&log, 2);
+        let began = Instant::now();
+        runtime.block_on(injectors.let_go());
+        assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+        assert_eq!(log.lock().unwrap()[2..], [said(Msg::Key { key: Key::Meta, down: false })]);
     }
 
     /// The list of injectors doesn't keep one going after its session.
