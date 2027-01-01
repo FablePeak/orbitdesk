@@ -194,6 +194,14 @@
   {
    "name": "lin-knock",
    "run": "python3 tools/live/lin_knock.py"
+  },
+  {
+   "name": "lin-console-chrome",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && python3 tools/live/web_console.py +chrome"
+  },
+  {
+   "name": "lin-console-firefox",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && python3 tools/live/web_console.py +firefox"
   }
  ],
  "windows": [
@@ -309,6 +317,10 @@
   {
    "name": "win-again",
    "run": "python tools/live/win_again.py"
+  },
+  {
+   "name": "win-again-old",
+   "run": "python tools/live/win_again.py +old"
   }
  ],
  "macos": [
@@ -495,6 +507,10 @@
    "name": "mac-pointer-buttons-window-15",
    "run": "python3 tools/live/mac_pointer.py +buttons-window",
    "os": "macos-15"
+  },
+  {
+   "name": "mac-console-safari",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && python3 tools/live/web_console.py +safari"
   }
  ],
  "bench": [

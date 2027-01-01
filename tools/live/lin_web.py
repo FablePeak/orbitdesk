@@ -5,88 +5,11 @@ from live import *
 import x11
 from x11 import *
 from admin import *
+from webdriver import Browser
 
 live.PARTS.clear()
 packages(*BASE, "iproute2")
 H = {}
-KEY = "element-6066-11e4-a52e-4f735466cecf"
-
-
-class Browser:
-    """A real browser, told what to do over WebDriver."""
-
-    def __init__(self, kind):
-        self.kind, self.down = kind, WORK / f"down-{kind}"
-        self.down.mkdir(exist_ok=True)
-        port = 21951 if kind == "chrome" else 21952
-        d = os.environ.get("CHROMEWEBDRIVER" if kind == "chrome" else "GECKOWEBDRIVER", "/usr/bin")
-        self.p = Proc([f"{d}/{'chromedriver' if kind == 'chrome' else 'geckodriver'}", f"--port={port}"], f"driver-{kind}", dict(os.environ, DISPLAY=H["vd"]))
-        self.base = f"http://127.0.0.1:{port}"
-        time.sleep(2)
-        if kind == "chrome":
-            more = {"goog:chromeOptions": {"args": ["--no-sandbox", "--window-size=1500,950"], "prefs": {"download.default_directory": str(self.down), "profile.content_settings.exceptions.clipboard": {"*": {"setting": 1}}}}}
-        else:
-            more = {"moz:firefoxOptions": {"args": [], "prefs": {"browser.download.folderList": 2, "browser.download.dir": str(self.down), "browser.helperApps.neverAsk.saveToDisk": "application/octet-stream,application/zip,text/plain"}}}
-        r = self.call("POST", "/session", dict(capabilities=dict(alwaysMatch=dict(browserName=kind, **more))))
-        self.s = f"/session/{r['sessionId']}"
-        note(f"{kind}: version", r["capabilities"].get("browserVersion"))
-
-    def call(self, how, path, body=None):
-        q = urllib.request.Request(self.base + path, json.dumps(body if body is not None else {}).encode() if how == "POST" else None, {"Content-Type": "application/json"}, method=how)
-        try:
-            return json.loads(urllib.request.urlopen(q, timeout=60).read())["value"]
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{path}: {e.read()[:300]}")
-
-    def go(self, u):
-        self.call("POST", self.s + "/url", dict(url=u))
-
-    def js(self, s, *a):
-        return self.call("POST", self.s + "/execute/sync", dict(script=s, args=list(a)))
-
-    def el(self, css):
-        return self.call("POST", self.s + "/element", {"using": "css selector", "value": css})[KEY]
-
-    def click(self, css):
-        self.call("POST", f"{self.s}/element/{self.el(css)}/click")
-
-    def type(self, css, t):
-        self.call("POST", f"{self.s}/element/{self.el(css)}/value", dict(text=t))
-
-    def text(self, css):
-        return self.js("const e=document.querySelector(arguments[0]);return e&&!e.hidden?e.textContent:null", css) or ""
-
-    def keys(self, t):
-        a = []
-        for c in t:
-            # A person holds Shift for a large letter.
-            s = c.isupper() or c in ">~"
-            a += [dict(type="keyDown", value="\ue008")] * s + [dict(type="keyDown", value=c), dict(type="keyUp", value=c)] + [dict(type="keyUp", value="\ue008")] * s
-        self.call("POST", self.s + "/actions", dict(actions=[dict(type="key", id="k", actions=a)]))
-
-    def press(self, css, fx, fy):
-        """A click at a place of an element, in parts of its width and height."""
-        r = self.js("const r=document.querySelector(arguments[0]).getBoundingClientRect();return [r.left,r.top,r.width,r.height]", css)
-        x, y = int(r[0] + r[2] * fx), int(r[1] + r[3] * fy)
-        self.call("POST", self.s + "/actions", dict(actions=[dict(type="pointer", id="m", parameters=dict(pointerType="mouse"), actions=[dict(type="pointerMove", duration=0, x=x, y=y), dict(type="pointerDown", button=0), dict(type="pause", duration=60), dict(type="pointerUp", button=0)])]))
-
-    def shot(self, name):
-        f = OUT / f"{name}.png"
-        f.write_bytes(base64.b64decode(self.call("GET", self.s + "/screenshot")))
-        return f
-
-    def canvas(self, name):
-        """The picture the page has of the other computer."""
-        t = self.js("return document.getElementById('w-canvas').toDataURL('image/png')")
-        f = OUT / f"{name}.png"
-        f.write_bytes(base64.b64decode(t.split(",", 1)[1]))
-        return f
-
-    def end(self):
-        try:
-            self.call("DELETE", self.s)
-        finally:
-            self.p.kill()
 
 
 @part
@@ -104,7 +27,7 @@ def begin():
 
 
 def by(kind):
-    a, b = H["a"], Browser(kind)
+    a, b = H["a"], Browser(kind, H["vd"])
     b.go(a.base + "/login")
     b.type("input[name=username]", "admin")
     b.type("input[name=password]", "live-admin-pass-10" + "\ue007")

@@ -1,5 +1,2 @@
-lin-knock
-lin-misc
-lin-scaled-beside
-win-actions
-win-misc
+lin-console-chrome
+lin-console-firefox
