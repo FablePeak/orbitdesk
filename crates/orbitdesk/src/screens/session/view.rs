@@ -494,7 +494,14 @@ fn chat_box(session: Session) -> View {
                     .placeholder(t!("session.typeMessage"))
                     .auto_focus(true)
                     .test_id("chat-message")
-                    .on_submit(move |_: &str| send()),
+                    .on_submit(move |_: &str| send())
+                    // The chat stays, and the keyboard is the screen's again.
+                    .on_key_press(move |key: &str| {
+                        if key == "Escape" {
+                            session.chatting.replace(false);
+                            session.keys_back();
+                        }
+                    }),
             ),
         )
 }
