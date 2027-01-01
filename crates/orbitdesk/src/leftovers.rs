@@ -474,6 +474,17 @@ mod tests {
     const SMALL: (u32, u32) = (1280, 720);
     const LESS: (u32, u32) = (1024, 768);
 
+    /// The size there is once a writer that is gone has been seen to: what it
+    /// was, or on macOS, which puts sizes back itself as a program ends (the
+    /// stand-in doesn't), what was left.
+    fn after_undo(was: (u32, u32), left: (u32, u32)) -> (u32, u32) {
+        if cfg!(target_os = "macos") {
+            left
+        } else {
+            was
+        }
+    }
+
     #[test]
     fn keys_are_let_go_once_their_writer_is_gone() {
         let dir = folder("keys");
@@ -505,7 +516,7 @@ mod tests {
         assert_eq!(pc.now(), SMALL);
         drop(first);
         next.undo(&pc, None).unwrap();
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, SMALL));
         assert!(!dir.join("undo.json").exists() && !dir.join("undo-1.lock").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -537,9 +548,10 @@ mod tests {
         pc.refuses = false;
         drop(first);
         writer(&dir, 2).undo(&pc, None).unwrap();
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, LESS));
 
         // And one the session put back itself is crossed out.
+        *pc.size.lock().unwrap() = Some(BIG);
         let again = writer(&dir, 3);
         again.resize(&pc, "one", SMALL).unwrap();
         again.resized("one", BIG);
@@ -561,7 +573,7 @@ mod tests {
             *pc.size.lock().unwrap() = Some(there);
             drop(first);
             writer(&dir, 2).undo(&pc, None).unwrap();
-            assert_eq!(pc.now(), BIG, "killed at {there:?}");
+            assert_eq!(pc.now(), after_undo(BIG, there), "killed at {there:?}");
         }
         // And on the way back to how it was.
         let pc = Fake::at(BIG);
@@ -570,7 +582,7 @@ mod tests {
         first.write(Change::Size { display: "one".into(), was: SMALL, from: SMALL, now: BIG }).unwrap();
         drop(first);
         writer(&dir, 4).undo(&pc, None).unwrap();
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, SMALL));
         assert!(!dir.join("undo.json").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -621,7 +633,7 @@ mod tests {
             drop(watched);
             ended.recv_timeout(std::time::Duration::from_secs(5)).expect("it waits still");
         });
-        assert_eq!(pc.now(), BIG);
+        assert_eq!(pc.now(), after_undo(BIG, SMALL));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
