@@ -139,6 +139,23 @@ mod tests {
         sources
     }
 
+    /// Words handed over as read keep that language: nsh changes the language
+    /// after a page is built, at the start and when another is chosen. A page
+    /// takes them in a closure, which reads them again.
+    #[test]
+    fn no_page_reads_its_words_once() {
+        let mut once = Vec::new();
+        for (path, source) in screen_sources() {
+            let code: String = source.split_whitespace().collect();
+            for taker in [".placeholder(t!(", ".label(t!(", ".accessibility_label(t!(", "text(t!(", "title(t!(", "note(t!("] {
+                if code.contains(taker) {
+                    once.push(format!("{}: {taker}", path.display()));
+                }
+            }
+        }
+        assert!(once.is_empty(), "words read once: {once:#?}");
+    }
+
     /// Every `t!("key", ..)` gives each placeholder its words have.
     #[test]
     fn every_placeholder_is_given() {
