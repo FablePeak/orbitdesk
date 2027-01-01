@@ -416,10 +416,10 @@ Not done or not tested, by system:
   allowed by the SoftwareSASGeneration policy the install sets); otherwise the keys
   are sent, which Windows ignores. Privacy mode uses
   `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 or later).
-- macOS: never built or run here. Privacy mode is a black window that screen
-  capture skips (sharing type none), made by a small JavaScript for
-  Automation script through `osascript`; macOS 15 and later may capture it
-  anyway or refuse. Sound capture needs macOS 14.6 or later (CoreAudio
+- macOS: never built or run here. Privacy mode is a black window made by a
+  small JavaScript for Automation script through `osascript`, and the visitor
+  gets what lies under it (`CGWindowListCreateImage`, which Apple calls
+  deprecated; macOS 15 and later capture the window itself otherwise). Sound capture needs macOS 14.6 or later (CoreAudio
   process tap) and asks for permission once. Lock is the Ctrl+Cmd+Q
   shortcut through System Events, which needs the Accessibility permission.
 - Linux: privacy mode needs X11 with the Composite, XFixes and Shape
