@@ -2029,17 +2029,27 @@ mod shared_file_tests {
                 read
             }
         });
+        // Two that do nothing but save are not given turns: on a slow disk one
+        // can miss every gap the other leaves for all of TO_WRITE. It is told
+        // so and keeps its change. No program saves like that, so here it tries
+        // again, within a limit on the whole.
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let save = move |cfg: &mut Config| {
+            while let Err(e) = cfg.save() {
+                assert!(format!("{e:#}").contains("holding the settings") && std::time::Instant::now() < until, "{e:#}");
+            }
+        };
         let host = std::thread::spawn(move || {
             for i in 0..40 {
                 running.peers.entry(format!("host-{i}")).or_default();
-                running.save().unwrap();
+                save(&mut running);
                 running.reread();
             }
             running
         });
         for i in 0..40 {
             command.book_add(&format!("command-{i}"), None, &[]);
-            command.save().unwrap();
+            save(&mut command);
         }
         let mut running = host.join().unwrap();
         over.store(true, Ordering::Relaxed);
