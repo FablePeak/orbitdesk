@@ -14,15 +14,17 @@
 //! From the command line (all optional, any order, any case):
 //!
 //! ```text
-//! orbitdesk-<version>-windows-x86_64-setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/D=folder]
+//! orbitdesk-<version>-windows-x86_64-setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/TRAY] [/D=folder]
 //! uninstall.exe [/S]
 //! ```
 //!
 //! `/S` installs or removes without any window (exit code 0 when it worked),
 //! `/ALLUSERS` installs for everyone (run it as administrator), `/SERVICE`
 //! also installs the service (implies `/ALLUSERS`), `/DESKTOP` adds the
-//! desktop shortcut, `/NORUN` doesn't open Orbitdesk when the window closes and
-//! `/D=` picks another folder.
+//! desktop shortcut and `/D=` picks another folder. Orbitdesk opens when the
+//! install is done, also after `/S` and also when it failed (what was there runs
+//! again), unless `/NORUN` says not to; `/TRAY` opens it in the tray, which is
+//! what the app asks for when it updates itself from there.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -103,8 +105,10 @@ pub struct Install {
     pub service: bool,
     pub dir: Option<PathBuf>,
     pub silent: bool,
-    /// Open Orbitdesk when the window closes.
+    /// Open Orbitdesk when the install is done.
     pub open: bool,
+    /// ... in the tray, without its window.
+    pub tray: bool,
     /// Set on the copy started as administrator: write any error to this
     /// file for the window that started it.
     pub result: Option<PathBuf>,
@@ -137,6 +141,7 @@ pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
                 install.all_users = true;
             }
             "/NORUN" => install.open = false,
+            "/TRAY" => install.tray = true,
             "/UNINSTALL" => uninstall = true,
             _ => {
                 if let Some(d) = value("/D=") {
@@ -158,7 +163,14 @@ pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
     Ok(Action::Install(install))
 }
 
-pub const USAGE: &str = "setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/D=folder]\nuninstall.exe [/S]";
+pub const USAGE: &str = "setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/TRAY] [/D=folder]\nuninstall.exe [/S]";
+
+/// Whether a silent install opens Orbitdesk itself. The copy started as
+/// administrator leaves that to the window that started it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn opens_after(i: &Install) -> bool {
+    i.open && i.result.is_none()
+}
 
 /// The command line for the copy started as administrator.
 pub fn elevated_args(i: &Install, result: &std::path::Path, installer: bool) -> String {
@@ -197,10 +209,18 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match parse(&args, IS_INSTALLER) {
-        Ok(Action::Install(i)) if i.silent => match ops::install(&i) {
-            Ok(()) => 0,
-            Err(e) => ops::report(i.result.as_deref(), &e),
-        },
+        Ok(Action::Install(i)) if i.silent => {
+            let done = ops::install(&i);
+            // Also after a failure: the app quit for its update, and the one
+            // that was there should be running again rather than none.
+            if opens_after(&i) {
+                ops::open(&i);
+            }
+            match done {
+                Ok(()) => 0,
+                Err(e) => ops::report(i.result.as_deref(), &e),
+            }
+        }
         Ok(Action::Install(i)) => ui::run(i),
         Ok(Action::Uninstall { silent, result }) => ops::uninstall_main(silent, result),
         Err(e) => {
@@ -244,6 +264,23 @@ mod tests {
         let parsed: Vec<String> = vec!["/S".into(), "/ALLUSERS".into(), "/DESKTOP".into(), "/D=C:\\My Apps\\Orbitdesk".into()];
         let Ok(Action::Install(back)) = parse(&parsed, true) else { panic!() };
         assert_eq!(back.dir, i.dir);
+    }
+
+    #[test]
+    fn opens_once_after_a_silent_install() {
+        // What 0.1.2 and later start a new installer with.
+        for line in [&["/S"][..], &["/S", "/ALLUSERS"]] {
+            let Ok(Action::Install(i)) = parse(&args(line), true) else { panic!() };
+            assert!(i.silent && opens_after(&i) && !i.tray);
+        }
+        let Ok(Action::Install(i)) = parse(&args(&["/S", "/TRAY"]), true) else { panic!() };
+        assert!(opens_after(&i) && i.tray);
+        let Ok(Action::Install(i)) = parse(&args(&["/S", "/NORUN"]), true) else { panic!() };
+        assert!(!opens_after(&i));
+        // The administrator copy an install window starts.
+        let line = elevated_args(&Install { open: true, ..Install::default() }, std::path::Path::new("C:\\r.txt"), true);
+        let Ok(Action::Install(i)) = parse(&line.split(' ').map(String::from).collect::<Vec<_>>(), true) else { panic!() };
+        assert!(!opens_after(&i));
     }
 
     #[test]

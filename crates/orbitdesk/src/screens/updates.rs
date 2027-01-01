@@ -50,7 +50,9 @@ pub fn install(store: Store) {
         return;
     }
     store.updating.set(true);
-    store.jobs().run(&store.core(), async move { update::install(&release).await }, move |answer| {
+    // Put away in the tray, it is to come back there.
+    let hidden = super::tray::out_of_sight();
+    store.jobs().run(&store.core(), async move { update::install(&release, hidden).await }, move |answer| {
         store.updating.set(false);
         match answer {
             // The installer replaces this copy and opens the new one.

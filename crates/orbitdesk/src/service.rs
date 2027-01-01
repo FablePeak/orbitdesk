@@ -22,6 +22,7 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(not(windows))]
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 pub const USAGE: &str = "usage: orbitdesk service install [--system [--user <name>]] [--print] | uninstall | start | stop | status";
 
@@ -292,6 +293,101 @@ pub fn launchd_plist(exe: &std::path::Path, config_dir: Option<&std::path::Path>
     )
 }
 
+/// What has become of the file a running program was started from.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, PartialEq)]
+pub enum Own {
+    Same,
+    /// Gone from there for half a minute: the app was removed.
+    Removed,
+    /// Another file has been there for ten seconds: the app was upgraded.
+    Replaced,
+}
+
+/// macOS has no uninstaller: dragging the app to the Trash leaves its
+/// LaunchAgent starting a program that is gone, and leaves the one that runs
+/// running, as replacing the app leaves the old one. The service's host
+/// watches for both. `T` tells one file from another.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct OwnFile<T> {
+    started: T,
+    missing_since: Option<Instant>,
+    new: Option<(T, Instant)>,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl<T: PartialEq> OwnFile<T> {
+    pub fn new(started: T) -> OwnFile<T> {
+        OwnFile { started, missing_since: None, new: None }
+    }
+
+    /// `there` is what is at the program's path now.
+    pub fn look(&mut self, there: Option<T>, now: Instant) -> Own {
+        let Some(file) = there else {
+            self.new = None;
+            let since = *self.missing_since.get_or_insert(now);
+            return if now.duration_since(since) >= Duration::from_secs(30) { Own::Removed } else { Own::Same };
+        };
+        self.missing_since = None;
+        if file == self.started {
+            self.new = None;
+            return Own::Same;
+        }
+        match &self.new {
+            // Still being copied, it keeps changing.
+            Some((seen, since)) if *seen == file => {
+                if now.duration_since(*since) >= Duration::from_secs(10) {
+                    Own::Replaced
+                } else {
+                    Own::Same
+                }
+            }
+            _ => {
+                self.new = Some((file, now));
+                Own::Same
+            }
+        }
+    }
+}
+
+/// The running program's own file, watched (macOS).
+#[cfg(target_os = "macos")]
+pub struct Itself {
+    path: PathBuf,
+    file: OwnFile<(u64, u64, i64)>,
+}
+
+#[cfg(target_os = "macos")]
+impl Itself {
+    fn at(path: &Path) -> Option<(u64, u64, i64)> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|m| (m.ino(), m.len(), m.mtime()))
+    }
+
+    pub fn new() -> Option<Itself> {
+        let path = exe().ok()?;
+        let file = OwnFile::new(Itself::at(&path)?);
+        Some(Itself { path, file })
+    }
+
+    pub fn look(&mut self) -> Own {
+        // A disk that isn't there now says nothing about the app on it.
+        let mut parts = self.path.strip_prefix("/Volumes").ok().map(|p| p.components());
+        if let Some(disk) = parts.as_mut().and_then(Iterator::next) {
+            if !Path::new("/Volumes").join(disk).exists() {
+                return Own::Same;
+            }
+        }
+        self.file.look(Itself::at(&self.path), Instant::now())
+    }
+
+    /// Takes away the LaunchAgent that starts this copy, if one does, and
+    /// unloads it, which ends this process.
+    pub fn forget(&self) {
+        mac::forget(&self.path);
+    }
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const LINUX_UNIT: &str = "orbitdesk.service";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -435,6 +531,20 @@ mod mac {
         let _ = run("launchctl", &["bootout", &format!("{d}/{MAC_LABEL}")]);
         run("launchctl", &["bootstrap", &d, &path.display().to_string()])?;
         Ok(format!("installed {} and started it; it starts whenever you log in", path.display()))
+    }
+
+    /// The app at `exe` was removed: so is the LaunchAgent, if it is the one
+    /// that starts it. The file first: unloading ends this process.
+    pub fn forget(exe: &Path) {
+        let path = plist_path();
+        let started = format!("<string>{}</string>", xml_escape(&exe.display().to_string()));
+        if !std::fs::read_to_string(&path).is_ok_and(|plist| plist.contains(&started)) {
+            return;
+        }
+        let _ = std::fs::remove_file(&path);
+        if let Ok(domain) = domain() {
+            let _ = run("launchctl", &["bootout", &format!("{domain}/{MAC_LABEL}")]);
+        }
     }
 
     pub fn uninstall() -> Result<String> {
@@ -722,6 +832,25 @@ pub mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_that_the_app_was_removed_or_replaced() {
+        let t = Instant::now();
+        let at = |s: u64| t + Duration::from_secs(s);
+        let mut own = OwnFile::new(1);
+        assert_eq!(own.look(Some(1), at(0)), Own::Same);
+        // Gone and back again: a copy in progress, say.
+        assert_eq!(own.look(None, at(1)), Own::Same);
+        assert_eq!(own.look(None, at(20)), Own::Same);
+        assert_eq!(own.look(Some(1), at(21)), Own::Same);
+        assert_eq!(own.look(None, at(40)), Own::Same);
+        assert_eq!(own.look(None, at(70)), Own::Removed);
+        // Another file that still changes, then stays.
+        assert_eq!(own.look(Some(2), at(80)), Own::Same);
+        assert_eq!(own.look(Some(3), at(85)), Own::Same);
+        assert_eq!(own.look(Some(3), at(94)), Own::Same);
+        assert_eq!(own.look(Some(3), at(95)), Own::Replaced);
+    }
 
     #[test]
     fn unit_and_plist() {

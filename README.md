@@ -102,8 +102,10 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
 - Windows: `orbitdesk-<version>-windows-x86_64-setup.exe` (installer, with an
   uninstaller under Settings › Apps) or the `.zip` with just `orbitdesk.exe`.
   Install just for you, or for everyone with the service for unattended
-  access. `/S` installs without a window; add `/ALLUSERS`, `/DESKTOP` or
-  `/SERVICE` (as administrator) and `/D=folder` as needed.
+  access. `/S` installs without a window and opens Orbitdesk when done, as the
+  person at the computer; add `/ALLUSERS`, `/DESKTOP` or `/SERVICE` (as
+  administrator), `/D=folder` and `/NORUN` (don't open it: for deployment
+  tools) as needed.
   For deploying to many computers there is also
   `orbitdesk-<version>-windows-x86_64.msi`, which installs for everyone with the
   service (`msiexec /i orbitdesk-<version>-windows-x86_64.msi /qn`; add
@@ -123,6 +125,24 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
   `orbitdeskd-<version>-linux-x86_64.tar.gz` binary.
 
 `SHA256SUMS.txt` lists a checksum for every file.
+
+### Removing it
+
+- Windows: Settings › Apps (or `uninstall.exe /S`) removes the program, its
+  service and its printer. With the `.zip`, turn the service off first, then
+  delete the program.
+- macOS: drag Orbitdesk to the Trash. Its service notices within half a minute,
+  removes its LaunchAgent and ends.
+- Linux: `apt remove orbitdesk` or `dnf remove orbitdesk` stops and disables
+  the services set up from that package, the system's and every user's, and
+  ends the program. An upgrade restarts a running service instead. From one of
+  Orbitdesk's own sessions (a remote terminal), that happens once the package
+  manager is done.
+
+Settings stay (`~/.config/orbitdesk`, `%APPDATA%\orbitdesk`,
+`~/Library/Application Support/orbitdesk`), so installing again keeps this
+computer's ID. `apt purge orbitdesk` deletes them for every user; elsewhere
+delete the folder yourself. Recordings and received files are never removed.
 
 With Rust installed, both can also be built straight from this repository
 (the app's crate is named `orbitdesk-desktop`; the program is `orbitdesk`):

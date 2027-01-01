@@ -5,12 +5,30 @@
 //! On Linux it is a StatusNotifierItem; desktops without a tray don't show it,
 //! and there the window is minimised rather than hidden.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::{MenuItem, WindowRef, on_reopen, quit, set_tray, tray};
 use nsh_core::prelude::*;
 
 use super::{brand, store::Store};
 use crate::ui;
+
+/// Started with `--tray` (by the installer, after an update asked for from the
+/// tray): the main window is not shown.
+static OPEN_HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Whether the main window is hidden or minimized now.
+static OUT_OF_SIGHT: AtomicBool = AtomicBool::new(false);
+
+pub fn open_hidden() {
+    OPEN_HIDDEN.store(true, Ordering::Relaxed);
+}
+
+/// Whether the person has the window put away, for an update to open the app
+/// the same way.
+pub fn out_of_sight() -> bool {
+    OUT_OF_SIGHT.load(Ordering::Relaxed)
+}
 
 /// A custom client (`hide-tray`) or this variable turns the icon off.
 fn wanted(store: Store) -> bool {
@@ -79,6 +97,13 @@ pub fn attach(store: Store, window: WindowRef) {
             }
         }
     });
+    // Hidden before it has ever shown. Without a tray there would be no way
+    // back to it, so then it shows.
+    if OPEN_HIDDEN.swap(false, Ordering::Relaxed) && untracked(|| wanted(store)) && tray_shown() {
+        window.hide();
+    }
+    let seen = window.clone();
+    effect(move || OUT_OF_SIGHT.store(seen.state().is_some_and(|s| !s.visible), Ordering::Relaxed));
     // The other computer asked to switch sides: the window it is shown in may
     // be hidden.
     let asked = window.clone();

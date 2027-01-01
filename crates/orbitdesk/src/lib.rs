@@ -114,7 +114,10 @@ pub fn run() -> Result<()> {
     audio::find_sound_server();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(4).build()?;
     match args.first().map(String::as_str) {
-        None => {
+        None | Some("--tray") => {
+            if !args.is_empty() {
+                screens::open_hidden();
+            }
             // Share this computer from the app, unless a host that can't
             // step aside now (it's in a session) already does.
             let lock = hostlock::take_over(Duration::from_secs(6));
@@ -507,7 +510,27 @@ fn assign_args(args: &[String]) -> Result<orbitdesk_proto::rendezvous::Assign> {
 async fn headless_host(core: core::CoreRef, service: bool) -> Result<()> {
     let mut shown = (None, String::new());
     let mut tick = 0u32;
+    // macOS: dragging the app to the Trash, or a newer one over it, is all
+    // there is to removing or upgrading it.
+    #[cfg(target_os = "macos")]
+    let mut itself = service.then(service::Itself::new).flatten();
     loop {
+        #[cfg(target_os = "macos")]
+        match itself.as_mut().map(|itself| itself.look()) {
+            Some(service::Own::Removed) => {
+                println!("Orbitdesk was removed; its service goes with it");
+                if let Some(itself) = &itself {
+                    itself.forget();
+                }
+                std::process::exit(0);
+            }
+            // Between sessions; launchd starts the new one.
+            Some(service::Own::Replaced) if core.state.lock().unwrap().incoming.is_empty() => {
+                println!("Orbitdesk was upgraded; starting the new version");
+                std::process::exit(0);
+            }
+            _ => {}
+        }
         // Started by the service: the app opened, so it shares the screen
         // now. Step aside between sessions; the service starts us again and
         // we wait until the app is closed.

@@ -139,9 +139,9 @@ fn verify(file: &Asset, data: &[u8]) -> Result<()> {
 }
 
 /// Download the installer, check it against the manifest, and run it
-/// silently. The installer opens the app again when it's done, so the caller
-/// quits right after.
-pub async fn install(release: &Release) -> Result<()> {
+/// silently. The installer opens the app again when it's done (in the tray
+/// when `in_tray`), so the caller quits right after.
+pub async fn install(release: &Release, in_tray: bool) -> Result<()> {
     let file = installer(release).context("this copy can't update itself; download the new version instead")?;
     let data = get(&file.url, 512 << 20).await?;
     verify(file, &data)?;
@@ -149,11 +149,18 @@ pub async fn install(release: &Release) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("orbitdesk-{}-setup.exe", release.version));
     std::fs::write(&path, &data)?;
+    run_installer(&path, &installer_args(installed_for_everyone(), in_tray))
+}
+
+fn installer_args(for_everyone: bool, in_tray: bool) -> Vec<String> {
     let mut args = vec!["/S".to_string()];
-    if installed_for_everyone() {
+    if for_everyone {
         args.push("/ALLUSERS".into());
     }
-    run_installer(&path, &args)
+    if in_tray {
+        args.push("/TRAY".into());
+    }
+    args
 }
 
 #[cfg(windows)]
@@ -330,6 +337,15 @@ fn unchunk(mut b: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.1.2 knows no `/TRAY`, and a newer app passes it only when its window
+    /// is put away: a newer installer must take every one of these lines.
+    #[test]
+    fn what_the_installer_is_started_with() {
+        assert_eq!(installer_args(false, false), ["/S"]);
+        assert_eq!(installer_args(true, false), ["/S", "/ALLUSERS"]);
+        assert_eq!(installer_args(true, true), ["/S", "/ALLUSERS", "/TRAY"]);
+    }
 
     #[test]
     fn versions() {
