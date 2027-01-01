@@ -329,6 +329,7 @@ const SAID: &[(&str, &str)] = &[
     ("couldn't sign in to that Linux account", "error.host.linuxSignInFailed"),
     ("this computer has no camera", "error.host.noCamera"),
     ("the screen didn't lock", "error.host.notLocked"),
+    ("the computer was asked to lock but doesn't say whether it did", "error.host.lockUnknown"),
     ("switching sides needs control of this computer", "error.switch.needsControl"),
     ("nobody is at the other computer to see the switched session", "error.switch.nobodyThere"),
     ("this session came straight over the network, without an ID to connect back to", "error.switch.noId"),

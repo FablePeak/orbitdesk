@@ -92,25 +92,71 @@ fn cmd(prog: &str, args: &[&str]) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn lock() -> Result<()> {
+    // This process's session, or else the one in front: a system unit has none.
+    let session = std::env::var("XDG_SESSION_ID")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| loginctl(&["show-seat", "seat0", "-p", "ActiveSession", "--value"]));
+    let mut own = vec!["lock-session"];
+    own.extend(session.as_deref());
     // The session's own lock first, then what desktops offer.
-    let session = std::env::var("XDG_SESSION_ID").ok();
-    let tries: Vec<(&str, Vec<&str>)> = vec![
-        ("loginctl", session.as_deref().map(|s| vec!["lock-session", s]).unwrap_or_else(|| vec!["lock-session"])),
-        ("xdg-screensaver", vec!["lock"]),
-        ("dm-tool", vec!["lock"]),
-        ("loginctl", vec!["lock-sessions"]),
-    ];
+    let ways = [("loginctl", own), ("xdg-screensaver", vec!["lock"]), ("dm-tool", vec!["lock"]), ("loginctl", vec![LOCK_EVERYONE])];
+    // What the locker says of itself, if it does.
+    let hint = || match loginctl(&["show-session", session.as_deref()?, "-p", "LockedHint", "--value"])?.as_str() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    };
+    lock_by(&ways, cmd, hint, std::time::Duration::from_secs(3))
+}
+
+/// What `loginctl` answers, if it does.
+#[cfg(target_os = "linux")]
+fn loginctl(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("loginctl").args(args).output().ok()?;
+    let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !said.is_empty()).then_some(said)
+}
+
+/// Locks every session of the computer: for one that can't be asked by itself.
+#[cfg(any(target_os = "linux", test))]
+const LOCK_EVERYONE: &str = "lock-sessions";
+
+/// Each way of locking in turn, until the session says it is locked. A command
+/// that ends well only asked: where no locker listens, nothing locks. And not
+/// every locker says so, which is why neither is claimed then.
+#[cfg(any(target_os = "linux", test))]
+fn lock_by(
+    ways: &[(&str, Vec<&str>)],
+    ask: impl Fn(&str, &[&str]) -> Result<()>,
+    locked: impl Fn() -> Option<bool>,
+    within: std::time::Duration,
+) -> Result<()> {
+    let mut asked = false;
     let mut first = None;
-    for (p, a) in tries {
-        match cmd(p, &a) {
-            Ok(()) => {
-                info!("locked the screen with {p}");
-                return Ok(());
-            }
-            Err(e) => {
-                first.get_or_insert(e);
+    for (program, args) in ways {
+        if asked && args.contains(&LOCK_EVERYONE) {
+            continue;
+        }
+        if let Err(e) = ask(program, args) {
+            first.get_or_insert(e);
+            continue;
+        }
+        asked = true;
+        let until = std::time::Instant::now() + within;
+        loop {
+            match locked() {
+                Some(true) => {
+                    info!("locked the screen with {program}");
+                    return Ok(());
+                }
+                Some(false) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(100)),
+                _ => break,
             }
         }
+    }
+    if asked {
+        bail!("the computer was asked to lock but doesn't say whether it did");
     }
     Err(anyhow!("can't lock the screen ({})", first.map(|e| e.to_string()).unwrap_or_default()))
 }
@@ -363,6 +409,55 @@ mod tests {
         assert_eq!(super::until_locked(|| Some(false), short).unwrap_err().to_string(), "the screen didn't lock");
         // A session that can't be read is not a failure.
         assert!(super::until_locked(|| None, short).is_ok());
+    }
+
+    /// On Linux a command that ends well says nothing of the screen: the
+    /// session's own word does.
+    #[test]
+    fn linux_says_done_only_when_the_session_says_it_is_locked() {
+        use std::cell::{Cell, RefCell};
+        let ways = [("loginctl", vec!["lock-session", "2"]), ("xdg-screensaver", vec!["lock"]), ("dm-tool", vec!["lock"]), ("loginctl", vec![super::LOCK_EVERYONE])];
+        // `there`: the programs that end well. `by`: after which the session
+        // says it is locked. `hint`: whether it says anything at all.
+        let run = |there: &[&str], by: &str, hint: bool| {
+            let asked = RefCell::new(Vec::new());
+            let locked = Cell::new(false);
+            let ask = |program: &str, args: &[&str]| {
+                let way = if args.contains(&super::LOCK_EVERYONE) { "everyone" } else { program };
+                asked.borrow_mut().push(way.to_string());
+                if !there.contains(&way) {
+                    anyhow::bail!("{way}: not there");
+                }
+                locked.set(locked.get() || way == by);
+                Ok(())
+            };
+            let began = std::time::Instant::now();
+            let said = super::lock_by(&ways, ask, || hint.then(|| locked.get()), Duration::from_millis(200));
+            let asked = asked.into_inner().join(" ");
+            (asked, said.map_err(|e| e.to_string()), began.elapsed())
+        };
+        let all = ["loginctl", "xdg-screensaver", "dm-tool", "everyone"];
+        let unknown = Err("the computer was asked to lock but doesn't say whether it did".to_string());
+
+        let (asked, said, _) = run(&all, "loginctl", true);
+        assert_eq!((asked.as_str(), said), ("loginctl", Ok(())));
+        // No locker listens to logind: the next way does it.
+        let (asked, said, _) = run(&all, "xdg-screensaver", true);
+        assert_eq!((asked.as_str(), said), ("loginctl xdg-screensaver", Ok(())));
+        // None says so. The one for everyone isn't tried: this session was asked.
+        let (asked, said, took) = run(&all, "none", true);
+        assert_eq!((asked.as_str(), said), ("loginctl xdg-screensaver dm-tool", unknown.clone()));
+        assert!(took >= Duration::from_millis(600), "{took:?}");
+        // Only the one for everyone can ask.
+        let (asked, said, _) = run(&["everyone"], "everyone", true);
+        assert_eq!((asked.as_str(), said), ("loginctl xdg-screensaver dm-tool everyone", Ok(())));
+        // Nothing to read: asked, and no waiting for an answer that can't come.
+        let (asked, said, took) = run(&all, "loginctl", false);
+        assert_eq!((asked.as_str(), said), ("loginctl xdg-screensaver dm-tool", unknown));
+        assert!(took < Duration::from_millis(200), "{took:?}");
+        // Nothing could even ask.
+        let (_, said, _) = run(&[], "none", true);
+        assert_eq!(said, Err("can't lock the screen (loginctl: not there)".to_string()));
     }
 
     /// The read that says when a lock has taken hold. The value depends on the

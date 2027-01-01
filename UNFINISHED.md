@@ -443,8 +443,10 @@ Not done or not tested, by system:
   extensions; it covers the screen but doesn't block the local keyboard and
   mouse, and it doesn't work on Wayland. Sound needs a PulseAudio server
   (or PipeWire's pipewire-pulse); plain ALSA isn't captured. Lock needs
-  logind, xdg-screensaver or dm-tool. A system unit only works for a
-  computer that logs in to X11 by itself.
+  logind, xdg-screensaver or dm-tool, and says done only where the session's
+  `LockedHint` turns yes; a locker that doesn't set it gets "asked, but it
+  doesn't say whether it did". A system unit only works for a computer that
+  logs in to X11 by itself.
 - Recordings play and export picture only: the player and the AVI have no
   sound yet, though the file holds it. Recordings stay on the computer that
   made them (no upload to the server, no viewing in the web console).

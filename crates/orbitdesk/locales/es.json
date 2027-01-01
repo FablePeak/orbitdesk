@@ -67,6 +67,7 @@
   "error.host.managedNoIncoming": "Ese equipo no acepta sesiones entrantes (lo gestiona su organización)",
   "error.host.noCamera": "Ese equipo no tiene cámara",
   "error.host.notLocked": "La pantalla de ese equipo no se bloqueó",
+  "error.host.lockUnknown": "Se pidió a ese equipo que se bloqueara, pero no dice si lo hizo",
   "error.host.noLinuxAccount": "No se indicó ninguna cuenta de Linux",
   "error.host.nobodyThere": "No hay nadie en ese equipo para aceptar",
   "error.host.notAccepted": "La otra persona no aceptó",

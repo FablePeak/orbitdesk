@@ -67,6 +67,7 @@
   "error.host.managedNoIncoming": "That computer doesn't accept incoming sessions (managed by its organization)",
   "error.host.noCamera": "That computer has no camera",
   "error.host.notLocked": "The screen there didn't lock",
+  "error.host.lockUnknown": "That computer was asked to lock but doesn't say whether it did",
   "error.host.noLinuxAccount": "No Linux account was given",
   "error.host.nobodyThere": "Nobody is at that computer to accept",
   "error.host.notAccepted": "The other person didn't accept",
