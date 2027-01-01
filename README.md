@@ -118,8 +118,11 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
   ([how to read and set them](#a-service-set-up-by-system)).
 - macOS: `orbitdesk-<version>-macos-aarch64.dmg` (Apple silicon) or
   `-x86_64.dmg` (Intel); open it and drag Orbitdesk to Applications. The same
-  app also comes as a `.zip`. Builds are not notarized yet, so the first
-  time, right-click Orbitdesk.app and choose Open.
+  app also comes as a `.zip`. Builds are not notarized yet, so macOS
+  refuses to open Orbitdesk the first time ("Apple could not verify…"). Click
+  **Done**, go to System Settings › Privacy & Security, scroll down to Security,
+  click **Open Anyway** (it is there for about an hour after you tried),
+  confirm, and give an administrator's password.
 - Linux: `orbitdesk_<version>_amd64.deb` for Debian and Ubuntu
   (`sudo apt install ./orbitdesk_<version>_amd64.deb`, which also installs what
   it needs), `orbitdesk-<version>-1.x86_64.rpm` for Fedora, RHEL and openSUSE
@@ -619,7 +622,9 @@ clients folder (`ORBITDESK_CLIENT_DIR`, default `<data>/clients`). Without them
 the download is the configuration with instructions. On Windows the
 installer next to `orbitdesk.cfg` installs the app under its own name with
 those settings. The macOS app isn't
-re-signed after the change: right-click it and choose Open the first time.
+signed anew after the change, so macOS calls a downloaded one damaged. Move it to
+Applications and run
+`xattr -dr com.apple.quarantine "/Applications/<name>.app"` once in Terminal.
 
 ## Web client
 
@@ -792,6 +797,21 @@ orbitdesk connect <id> --password <pw> [--record] [--privacy] [--wait seconds]
 orbitdesk recordings              list session recordings
 orbitdesk recordings export <file.orbitdesk-rec> [out.avi] [--fps n]   turn one into a video
 ```
+
+On Windows, `cmd` and PowerShell don't wait for Orbitdesk: the prompt is back
+before the answer is there, and Ctrl+C still ends `orbitdesk host`. To have them
+wait:
+
+```
+start /wait "" orbitdesk get-id                                          in cmd
+Start-Process -Wait -NoNewWindow orbitdesk -ArgumentList get-id          in PowerShell
+```
+
+A batch file waits by itself. `login` asks for a password or a code there only
+with `--ask`, which says that the prompt is waiting
+(`start /wait "" orbitdesk login <user> --ask`); otherwise it would be typed into
+the prompt and show. To read an answer in PowerShell, pipe it:
+`orbitdesk get-id | Out-String`.
 
 What `set-password`, `direct-access`, `set-server`, `--config` and `book`
 write counts at once in an app or service that is running; there is nothing to

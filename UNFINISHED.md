@@ -6,11 +6,13 @@ full feature list and rounds.
 ## Not tested yet
 
 - macOS and Linux with the 0.2.0 interface on real computers. Its functions were
-  run there on virtual machines only (Ubuntu 24.04 with X11, macOS 15 and 26). It was
+  run there on virtual machines only (Ubuntu 24.04 with X11 and with GNOME
+  on Wayland, macOS 15 and 26). It was
   tried by hand on Windows 10, with one display; docs/design/PARITY.md says
   which functions.
-- Wayland on a real desktop (GNOME, KDE, sway with a GPU). Only the
-  PipeWire picture and the portal's questions were tried; see round 9.
+- Wayland on KDE and sway, and on a real screen anywhere. On GNOME 46, on a
+  virtual machine without one, a session was tried: the portal's question, the
+  picture, keys, mouse buttons and the wheel.
 - "Follow remote cursor" and "follow remote window" under Wayland read
   XWayland, not the portal: on a scaled desktop they can pick the wrong
   display.
@@ -104,22 +106,26 @@ Not tested yet:
 
 - The console behind a real HTTPS proxy or Cloudflare tunnel (the Secure
   cookie flag was only checked with a faked `X-Forwarded-Proto`).
-- The console in Chrome, Firefox and Safari (screenshots were taken with
-  WebKitGTK).
-- The app's account features on macOS and Windows.
+- The console in Safari. In Chrome and Firefox it was tried on Linux.
+- The app's account features on macOS.
 
 Gaps:
 
-- No email: a user who forgets their password needs an admin to reset it.
+- Without email set up on the server (Settings › Email), a user who forgets
+  their password needs an admin to reset it.
 - Admins can't see or revoke another user's API tokens or app logins from the
   console (disabling the user stops them all).
 - The API has no endpoints to create users or tokens; that is console only.
 - `orbitdesk login`, `logout` and `change-id` connect as this computer for a
   moment. While the app or `orbitdesk host` is running with the same settings
-  folder they briefly take over its server connection, and the running app
-  may later save its settings over the new login. Use the app's Settings
-  while it's open.
+  folder they briefly take over its server connection: the computer can't be
+  reached by its ID for about a second, and for up to half a minute when
+  several such commands follow each other. What they did stays (seen beside
+  `orbitdesk host` on Linux). Use the app's Settings while it's open.
 - Console times are shown in UTC.
+- In a low window (1280x800) the console's rail starts at its top on every page,
+  so the marked place can be below the edge until you scroll.
+- Settings, "Ways to sign in": a label on two lines runs out of its pill.
 - Lockout and rate-limit counters live in memory, so a server restart clears
   them.
 - A disabled device is refused when it registers, but it can still reach other
@@ -538,7 +544,7 @@ Not done or not tested:
   none of these either); clipboard is text only, no images. The screen
   picker was only tested by unit tests (the test X server had one screen).
   Rename and delete aren't offered from the browser. Downloads are kept in
-  memory, up to 1 GB each. Tested in WebKitGTK only, not in Chrome, Firefox or Safari, and
+  memory, up to 1 GB each. Tested in WebKitGTK, Chrome and Firefox, not in Safari, and
   never over HTTPS (it needs `wss://` behind HTTPS like the app). Input was
   tested with events from a script, not a person; IME, dead keys and other
   keyboard layouts weren't tried. A host's changed key can be accepted with
@@ -549,11 +555,11 @@ Not done or not tested:
 - Relays: a node killed without warning can still be picked for up to 30 s,
   and its sessions drop (the apps reconnect, through another relay). No
   relay-to-relay traffic. Bandwidth limits per node aren't there.
-- Custom clients: the macOS app isn't re-signed after the rename, so
-  Gatekeeper asks once; the Windows package holds the release's setup.exe,
+- Custom clients: the server can't sign the macOS app again after its change, so
+  macOS calls it damaged until the line in its README.txt is run; the Windows package holds the release's setup.exe,
   which installs under the custom name with the signed settings beside it
   (no installer is built per client); packages need the release files in the
-  clients folder. Only Linux was run.
+  clients folder.
 
 ## Round 7, RustDesk only
 
@@ -769,8 +775,9 @@ Kept though RustDesk lacks them: the login lockout after wrong passwords
       the person says no, the other side is told so. Tested: reading a
       PipeWire video stream (right colours, stride), and the portal session
       on headless sway up to the start, where sway's portal needs a GPU
-      this test machine doesn't have. Not tested on a real GNOME, KDE or
-      sway desktop, so the RemoteDesktop input path hasn't run. The login
+      this test machine doesn't have. On GNOME 46 the
+      RemoteDesktop path ran for 0.2.0, on a virtual machine; KDE and sway
+      haven't been tried. The login
       screen isn't reachable on Wayland (round 12 has DRM capture).
 - [x] Languages (RustDesk's "Language"): Settings › General › Language,
       following the system by default, with 15 translations: Indonesian,
@@ -961,19 +968,13 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   naming the new copy "name (1)").
 - A headless host (`orbitdesk host`) logs chat messages but can't reply.
 - A headless host (`orbitdesk host`) has no window, so it only takes passwords, never "click to accept".
-- Image clipboard and file clipboard (copy a file, paste on the other side)
-  aren't planned for round 2; text only.
-- The logo is a placeholder (the word "orbitdesk") until there's a real one.
-- Peer cards: no online/offline dot yet, and the OS icon only shows after a
-  first connection.
+- Peer cards: the OS icon only shows after a first connection.
 - Port forwarding: the list of forwards isn't saved, so you add them again
   each session. TCP only, no UDP.
 - Anyone the host lets open a tunnel can reach any address and port the host
   can reach, as in RustDesk. There's no list of allowed targets yet; the
   host's "TCP tunnel" switch in the connection window turns it off for that
   session.
-- Text boxes have no cursor you can move: you type and delete at the end,
-  and Ctrl/Cmd+A selects everything.
 - While anyone's voice is played in a call, nobody connected is sent the
   computer's sound, as the recording of the speakers would carry that voice.
   Keeping the sound would take leaving Orbitdesk's own playing out of the
@@ -987,12 +988,13 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   settings no longer steer the service.
 - A service set up by SYSTEM keeps its settings in SYSTEM's profile, and moves
   them there from the Default or Public profile when it is set up again or
-  upgraded (see SECURITY.md). The choice of folder and the move are tested on
-  folders; neither the `.msi` nor the installer was run over such a service.
+  upgraded (see SECURITY.md). The `.msi` and the installer were run over such a
+  service of 0.1.2 on Windows Server 2022: the settings moved, the ID and password stayed.
   There the app and the service have IDs of their own, and both accept
   connections while the app is open. The app's Settings don't warn where the
   move failed: `orbitdesk service status` does, the installer says so, and the
-  `.msi` can only leave code 3 in its log. Settings found in the Default
+  `.msi` can only leave code 3 in its log: it ends as if all went well, and the
+  move isn't tried again by itself. Settings found in the Default
   profile with no service to use them are moved at the next setup by SYSTEM,
   unless SYSTEM has settings already; uninstalling leaves them.
 - Accounts that Windows made from the Default profile while the settings lay
@@ -1012,7 +1014,7 @@ computer is the graphics driver and the system libraries, not orbitdesk.
 - Upgrading with the `.msi` removes the service with the old version and
   registers it again with the same settings folder. Between the two nobody can
   connect through it, and there is no service if registering fails or the
-  upgrade is rolled back after the removal. Repairing with it leaves the
+  upgrade is rolled back after the removal (neither was tried). Repairing with it leaves the
   service as it is: one that is gone is turned on again in Settings.
 - A command that writes settings (`set-password`, `direct-access`,
   `set-server`, `--config`, `book`) counts in a running app or host within a
@@ -1042,16 +1044,29 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   and not in a window (feh, xsetroot) is black for the visitor. Windows are shown.
 - `orbitdesk discover` doesn't keep a computer's network card address, so Wake
   by ID can't use what it found.
+- Wayland (GNOME): a letter that the controlled computer's keyboard layout doesn't
+  have is lost: "Tiếng Việt" typed on the other side arrives as "Ting Vit" on a US
+  layout, and nobody is told. Copied and pasted it arrives whole, where the desktop
+  has XWayland, as GNOME usually does.
+- Linux, X11: in a long text sent at once, a few letters that the layout there
+  doesn't have, such as Vietnamese ones, can come wrong or get lost, and the mouse
+  can be stuck for up to a minute after it. Typed by hand they came right.
 - Commands such as `orbitdesk get-id` write log lines to standard output as
   well. `RUST_LOG=off` leaves the answer alone.
+- Windows: piped through PowerShell, letters beyond ASCII in a command's answer come
+  out wrong, as PowerShell reads them in the old code page. In its window they
+  are right.
 - A damaged `config.json`: the app opens nothing and says why on standard error
   only, and a service starts its host again and again. Mend the file, or move it
   away to start anew, with a new ID.
+- macOS: a program on the controlled Mac that reads how far the mouse moved, and
+  not where it is (games, some 3D tools), gets that distance reversed. The
+  pointer itself goes where it should.
+- macOS: a turn of the wheel sent at the same moment as a move can scroll what was
+  under the pointer before it.
 - macOS: a host opened as an app without a window (`open … --args host`) holds up
   a restart until somebody answers macOS's question, while the visitor reads that
   it is done. The app with its window and the service don't.
-- "Remember password" for a computer isn't there yet; you type it each time
-  unless the other side clicks Accept.
 
 ## Release round
 
@@ -1066,14 +1081,15 @@ Still open:
 
 - The Windows files aren't signed: that needs a code signing certificate and
   a signing step in the workflow.
-- macOS builds are not signed or notarized (needs an Apple Developer account),
-  so the first launch needs right-click › Open.
+- macOS builds are signed ad hoc only, not with a certificate, and not notarized
+  (needs an Apple Developer account), so the first launch needs System Settings ›
+  Privacy & Security › Open Anyway and an administrator's password.
 - No app icon yet ("logo later"): the installer, .exe and Orbitdesk.app use the
   default icons.
 - The server image is built for x86_64 only, not arm64.
 - The first image pushed to ghcr.io may start out private; if so, set the
   `orbitdeskd` package to public under the GitHub profile's Packages tab.
-- Linux ships as a tar.gz and a .deb (no AppImage, Flatpak or .rpm).
+- Linux ships as a .deb, an .rpm, an AppImage and a tar.gz (no Flatpak).
 - The Windows installer is Orbitdesk's own Rust program (crates/orbitdesk-setup,
   built by `cargo xtask windows-installer`), replacing Inno Setup. It installs
   for this user or for everyone, adds Start menu and desktop shortcuts, can
@@ -1081,5 +1097,5 @@ Still open:
   takes /S, /ALLUSERS, /DESKTOP, /SERVICE, /NORUN and /D= for silent installs.
   It was cross-built on Linux (Wine crashes on this cloud machine, so it
   wasn't run here); CI runs a silent install and uninstall on Windows. Its
-  window hasn't been seen on a real Windows desktop. It isn't signed,
+  window was used on Windows Server 2022 and 2025. It isn't signed,
   so SmartScreen warns.
