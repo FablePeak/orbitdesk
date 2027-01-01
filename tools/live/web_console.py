@@ -28,7 +28,7 @@ def begin():
         sh("sudo safaridriver --enable", quiet=True)
         H["p"], H["id"] = host("host")
     else:
-        H["d"], H["vd"] = xvfb(71, "1280x800"), xvfb(72, "1600x1000")
+        H["d"], H["vd"] = xvfb(71, "1280x800"), xvfb(72, "1600x1320")
         H["p"], H["id"] = host("host", DISPLAY=H["d"])
     b = H["b"] = Browser(KIND, H.get("vd"))
     b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=1400, height=900))
@@ -88,6 +88,7 @@ def every_page():
     check(len(seen) > 20 and not wrong, f"{len(seen)} pages: each has its title and its rail, no word is cut off", wrong[:6])
     note("the pages", sorted(seen))
     check(not wide, "none is wider than the window of 1400", wide)
+    short()
     narrow(names, sorted(seen))
     e = [x for x in b.errors() if "favicon" not in x]
     check(not e, "the pages' own programs complain of nothing", e[:5])
@@ -109,20 +110,65 @@ def sized(width, height=800, phone=False):
         on(H["vd"], f"xdotool windowactivate --sync {w}; xdotool key --delay 120 ctrl+0" + (" ctrl+plus" * 6 if k == 2 else ""))
         time.sleep(1)
         H["zoom"] = k
-    b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=width * k, height=min(height * k, 980)))
-    for _ in range(3):
+    b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=width * k, height=min(height * k, 1310)))
+    for _ in range(4):
         # The window's frame isn't the page's.
-        n = b.js("return innerWidth")
-        if n == width:
+        n, m = b.js("return [innerWidth,innerHeight]")
+        if n == width and (m == height or k == 2):
             return True
         r = b.call("GET", b.s + "/window/rect")
-        b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=r["width"] + (width - n) * k, height=min(height * k, 980)))
+        b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=r["width"] + (width - n) * k, height=min(r["height"] + (height - m) * k, 1310)))
         time.sleep(0.5)
     return b.js("return innerWidth") == width
 
 
 REACH = """const out=[];for(const q of ['nav a[href="/settings"]','nav a[href="/account"]','form[action="/logout"] button']){const e=document.querySelector(q);if(!e){out.push([q,'not there']);continue}
 e.scrollIntoView({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(!h||!e.contains(h))out.push([q,Math.round(r.left),Math.round(r.top),innerWidth,innerHeight])}return out"""
+
+
+OUT_BUTTON = 'form[action="/logout"] button'
+SEEN = """const e=document.querySelector(arguments[0]),r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+return [!!h&&e.contains(h)&&r.top>=0&&r.bottom<=innerHeight,Math.round(r.top),Math.round(r.bottom),innerHeight,Math.round(scrollY),document.activeElement===e]"""
+
+
+def short():
+    """The rail in a window that is wide but low: every place and Log out by the wheel over it, and by Tab."""
+    b, a = H["b"], H["a"]
+    for height in (800, 600, 1100):
+        what = f"at 1280x{height}"
+        ok = sized(1280, height)
+        b.go(a.base + "/settings")
+        size = b.js("return [innerWidth,innerHeight]")
+        check(ok and size == [1280, height], f"{what} (the check itself works)", size)
+        r = b.js("const r=document.querySelector('.rail'),d=document.documentElement;return [r.scrollHeight-r.clientHeight,r.offsetWidth,r.offsetWidth-r.clientWidth,d.scrollWidth-d.clientWidth,Math.round(document.querySelector('.rail .dest').getBoundingClientRect().width),d.scrollHeight]")
+        note(f"{what}: the rail: more than fits, its width, its bar; the page: wider by, a place's width, its height", r)
+        b.shot(f"console-1280x{height}")
+        first = b.js(SEEN, OUT_BUTTON)
+        note(f"{what}: Log out is in sight at once", first)
+        if height == 1100:
+            check(first[0] and r[0] <= 0 and r[2] == 0, f"{what}: everything fits, and the rail has no bar", (first, r))
+            continue
+        check(r[3] <= 1 and r[1] == 88, f"{what}: the rail is as wide as before and the page no wider than the window", r)
+        # Firefox glides for a moment.
+        b.call("POST", b.s + "/actions", dict(actions=[dict(type="wheel", id="w", actions=[dict(type="scroll", duration=0, origin="viewport", x=40, y=300, deltaX=0, deltaY=1500)])]))
+        time.sleep(1.5)
+        r = b.js(SEEN, OUT_BUTTON)
+        b.shot(f"console-1280x{height}-wheel")
+        check(r[0], f"{what}: the wheel over the rail brings Log out into sight", r)
+        b.go(a.base + "/settings")
+        b.js("document.activeElement.blur();window.focus()")
+        n = 0
+        lost = []
+        while n < 40 and not b.js(SEEN, OUT_BUTTON)[5]:
+            b.keys("\ue004")
+            n += 1
+            v = b.js("const e=document.activeElement;if(!e||!e.closest('.rail'))return null;const r=e.getBoundingClientRect();return [(e.title||e.textContent).trim(),r.top>=-1&&r.bottom<=innerHeight+1]")
+            if v and not v[1]:
+                lost.append(v[0])
+        r = b.js(SEEN, OUT_BUTTON)
+        b.shot(f"console-1280x{height}-tab")
+        check(r[5] and r[0], f"{what}: Tab comes to Log out, and it is in sight", (n, r))
+        check(not lost, f"{what}: each place Tab comes to is in sight", lost)
 
 
 def narrow(names, pages):

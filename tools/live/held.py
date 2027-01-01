@@ -137,7 +137,12 @@ def terminal():
     until(listening, 40, 0.5)
     time.sleep(2)
     if MAC:
-        dismiss(3)
+        # macOS asks about the terminal's own look at the screen once somebody looks, and its question takes the keys.
+        h = Hands()
+        dismiss(6)
+        h.do("bye", wait=2)
+        h.p.kill()
+        dismiss(2)
         sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "Terminal" to true'], 20, quiet=True)
     elif WIN:
         t = until(lambda: next((w for w in windows() if "held-terminal" in w[3]), None), 10, 0.5)
@@ -225,6 +230,51 @@ def quit_in_its_window():
         case("window", "Command+Q by the visitor in Orbitdesk's own window", ["key cmd down", "key q down"], None)
     elif WIN:
         case("window", "Quit in the icon's menu while the visitor holds Shift", ["key shift down"], lambda h: sh([sys.executable, str(ROOT / "tools/live/hand.py"), "quit", str(H["pid"])], 40))
+
+
+def own(*a):
+    """The program with the usual settings folder, as the service uses it."""
+    e = dict(os.environ)
+    e.pop("ORBITDESK_CONFIG_DIR", None)
+    return sh([app(), *a], 60, e)
+
+
+def service_runs():
+    if WIN:
+        return "--service" in ps("Get-CimInstance Win32_Process -Filter \"Name='orbitdesk.exe'\" | % CommandLine", quiet=True)[1]
+    return bool(sh("pgrep -f 'host --servic[e]'", quiet=True)[1].strip())
+
+
+def by_service():
+    if WIN:
+        sh("sc start Orbitdesk", quiet=True)
+    until(service_runs, 20, 0.5)
+    H["pid"], H["alive"] = None, service_runs
+
+
+@part
+def the_service_stopped():
+    """The host that a service started, stopped with it. Linux: lin_ends.py."""
+    if not (WIN or MAC):
+        return
+    if WIN:
+        d = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk live"
+        d.mkdir(exist_ok=True)
+        shutil.copy(app(), d / "orbitdesk.exe")
+        sh(["icacls", str(d), "/setowner", "*S-1-5-32-544", "/T"], quiet=True)
+        sh(["icacls", str(d), "/reset", "/T"], quiet=True)
+        live.APP = str(d / "orbitdesk.exe")
+    own("set-password", PW)
+    f = pathlib.Path(os.environ["APPDATA"]) / "orbitdesk/config.json" if WIN else next(x for x in (pathlib.Path.home() / "Library/Application Support/orbitdesk/config.json", *(pathlib.Path.home() / "Library/Application Support").glob("*rbitdesk*/config.json"), pathlib.Path.home() / ".config/orbitdesk/config.json") if x.exists())
+    c = json.loads(f.read_text(encoding="utf-8"))
+    c.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=True, direct_port=PORT, check_updates=False, language="en")
+    f.write_text(json.dumps(c), encoding="utf-8")
+    c, out = own("service", "install")
+    if not check(c == 0 and until(service_runs, 20, 1), "the service runs (the check itself works)", out):
+        return
+    stop = "sc stop Orbitdesk" if WIN else f"launchctl bootout gui/{os.getuid()}/app.orbitdesk.host"
+    case("by_service", "the service stopped", BOTH, lambda h: sh(stop, 60), 30)
+    own("service", "uninstall")
 
 
 if __name__ == "__main__":

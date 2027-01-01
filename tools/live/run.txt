@@ -1,1 +1,14 @@
-win-terminal
+win-again-old
+lin-console-chrome
+lin-console-firefox
+lin-input
+win-input
+mac-input
+lin-held
+win-held
+mac-held
+win-ends-quit
+win-ends-service
+mac-ends-quit
+lin-ends-host
+mac-pointer-buttons

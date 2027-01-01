@@ -1,0 +1,227 @@
+"""An ordinary round of a visitor's input on each system: keys, a long text with Vietnamese in it, one whose visitor goes in the middle and one whose host quits in the middle, clicks, the wheel, and control taken away by the person at the host and given back. On a Mac the clicks and the wheel are mac_pointer.py's."""
+import live
+import held as HE
+from held import *
+live.PARTS.clear()
+VN = "Tiếng Việt đủ dấu: ắ ằ ẳ ẵ ặ ấ ầ ẩ ẫ ậ ế ề ể ễ ệ ố ồ ổ ỗ ộ ớ ờ ở ỡ ợ ứ ừ ử ữ ự ý ỳ ỷ ỹ ỵ, Đường Nguyễn Huệ 12/3 @home #1 $5 {x} [y]. "
+T = WORK / "typed.txt"
+LOG = WORK / "typed.log"
+AT = (1040, 60, 500, 420)
+
+
+def box():
+    time.sleep(0.4)
+    return T.read_text(encoding="utf-8") if T.exists() else ""
+
+
+def target():
+    if H.get("t"):
+        H["t"].kill()
+        time.sleep(1)
+    T.unlink(missing_ok=True)
+    if MAC:
+        sh(f"clang -fobjc-arc -framework Cocoa {ROOT}/tools/live/typed.m -o {WORK}/typed")
+        H["t"] = Proc([WORK / "typed", T], "typed")
+    else:
+        x, y, w, h = AT
+        H["t"] = Proc([sys.executable, ROOT / "tools/live/target_tk.py", f"{w}x{h}+{x}+{y}", T, LOG], "typed", dict(os.environ) if WIN else dict(os.environ, DISPLAY=HE.H["d"], LC_ALL="C.UTF-8"))
+    time.sleep(4)
+
+
+def front():
+    """The text box in front; the person's click where there is room beside Orbitdesk."""
+    if MAC:
+        sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
+        time.sleep(1)
+    elif WIN:
+        click_at(AT[0] + 200, AT[1] + 300)
+    else:
+        on(HE.H["d"], f"xdotool mousemove {AT[0] + 200} {AT[1] + 300} click 1")
+        time.sleep(0.5)
+
+
+def empty():
+    if MAC:
+        target()
+    else:
+        pathlib.Path(str(T) + ".empty").write_text("")
+        time.sleep(0.5)
+    front()
+
+
+def key_(h, *names):
+    for n in names:
+        h.do(f"key {n} down", f"key {n} up", wait=0.05)
+
+
+def still(t=60):
+    """Until nothing more comes into the box: what is in it then."""
+    last, since = box(), time.time()
+    end = time.time() + t
+    while time.time() < end:
+        now = box()
+        if now != last:
+            last, since = now, time.time()
+        elif time.time() - since > 2:
+            break
+    return last
+
+
+def start():
+    window()
+    if MAC:
+        # macOS asks once somebody looks at the screen, and its question takes the keys.
+        h = Hands()
+        dismiss(6)
+        h.do("bye", wait=2)
+        h.p.kill()
+
+
+@part
+def begin_round():
+    if not WIN and not MAC:
+        packages("python3-tk")
+    HE.begin()
+    start()
+    target()
+
+
+@part
+def keys_and_text():
+    h = H["h"] = Hands()
+    front()
+    shot("input-round") if WIN or MAC else shot("input-round", HE.H["d"])
+    key_(h, *"hello")
+    h.do("key shift down", wait=0.05)
+    key_(h, "a")
+    h.do("key shift up", wait=0.05)
+    key_(h, "enter", *"xyz", "backspace", "left", "b")
+    got = still(8)
+    check(got in ("helloA\nxby", "helloa\nxby"), "keys: letters, Shift, Enter, Backspace and an arrow arrive in their order", repr(got))
+    note("a letter with Shift held", got[5:6])
+    empty()
+    text = VN * 8
+    t0 = time.time()
+    h.do("text " + text)
+    got = still(90)
+    check(got == text, f"a text of {len(text)} letters with Vietnamese in it arrives letter by letter the same", (len(got), round(time.time() - t0), next(((i, got[max(0, i - 8):i + 12], text[max(0, i - 8):i + 12]) for i in range(len(text)) if got[i:i + 1] != text[i]), None)))
+    empty()
+    key_(h, *"after")
+    check(still(6) == "after", "and keys after it", repr(box()))
+    check(not held(), "nothing is held then", sorted(held()))
+
+
+@part
+def clicks_and_wheel():
+    if MAC:
+        return skip("clicks and wheel", "mac-pointer-buttons does them")
+    h = H["h"]
+    empty()
+    LOG_AT = lambda: LOG.read_text(encoding="utf-8").splitlines()
+    n = len(LOG_AT())
+    x, y = AT[0] + 250, AT[1] + 200
+    h.do(f"move {x} {y}", wait=0.3)
+    for b in ("left", "right", "middle"):
+        h.do(f"down {b}", f"up {b}", wait=0.5)
+    h.do("down left", "up left", "down left", "up left", wait=0.5)
+    h.do("down left", f"move {x + 60} {y + 30}", "up left", wait=0.6)
+    h.do(f"move {x} {y}", "scroll 3", wait=0.6)
+    h.do("scroll -2", wait=0.6)
+    got = LOG_AT()[n:]
+    say(got)
+    near = lambda l, a, b: abs(int(l.split()[2]) - a) <= 2 and abs(int(l.split()[3]) - b) <= 2
+    press = [l for l in got if l[:2] in ("do", "up")]
+    want = [f"{d} {b}" for b in (1, 3, 2) for d in ("down", "up")] + ["down 1", "up 1"] * 3
+    check([" ".join(l.split()[:2]) for l in press] == want, "clicks: left, right, middle, a double one and a drag, each down and up", press)
+    check(press and all(near(l, x, y) for l in press[:-1]) and near(press[-1], x + 60, y + 30), "each where the pointer was, the drag let go at its end", press[-2:])
+    w = [int(l.split()[1]) for l in got if l.startswith("wheel")]
+    check(sum(1 for v in w if v) and abs(sum(v for v in w if v < 0)) == 360 and sum(v for v in w if v > 0) == 240 or abs(sum(w)) == 120 and len(w) >= 2, "the wheel: three one way, two the other", w)
+    check(not held(), "nothing is held then", sorted(held()))
+
+
+def switch():
+    """The person's click on the permission in the window of Orbitdesk."""
+    w = HE.H["w"]
+    w.front()
+    if MAC:
+        w.click_text("Incoming")
+    else:
+        w.click(36, 274, wait=1)
+    f = shot("input-incoming") if WIN or MAC else shot("input-incoming", HE.H["d"])
+    p = where(f, "Keyboard & mouse") or where(f, "mouse") or where(f, "Keyboard")
+    say("the switch is at", p, text_of(f)[:500] if not p else "")
+    if not p:
+        raise RuntimeError("no switch for keyboard and mouse: " + text_of(f)[:500])
+    click_at(*p) if WIN or MAC else w.at(*p)
+    shot("input-incoming-after") if WIN or MAC else shot("input-incoming-after", HE.H["d"])
+
+
+@part
+def control_taken_and_given_back():
+    h = H["h"]
+    empty()
+    key_(h, *"one")
+    check(still(6) == "one", "before: what the visitor types arrives", repr(box()))
+    h.do("key shift down", "down left", wait=0.6)
+    a = held()
+    check({"shift"} <= a, "the visitor holds Shift and the left button (the check itself works)", sorted(a))
+    # The person's own click lets the button go; Shift is the visitor's alone.
+    switch()
+    check(until(lambda: "shift" not in held(), 4, 0.3), "control taken away: what the visitor held is let go", sorted(held()))
+    front()
+    h.do("key shift up", "up left", wait=0.2)
+    key_(h, *"two")
+    h.do("text three")
+    check(still(6) == "one", "and nothing of theirs arrives any more", repr(box()))
+    switch()
+    front()
+    key_(h, *"four")
+    h.do("text năm")
+    check(still(8) == "onefournăm", "given back: keys and text arrive again", repr(box()))
+    check(not held(), "nothing is held then", sorted(held()))
+
+
+@part
+def a_text_cut_off():
+    """A text takes a while: the visitor goes, and then the host quits, in the middle of one."""
+    h = H["h"]
+    long = VN * 25
+    empty()
+    h.do("text " + long, wait=0)
+    if not check(until(lambda: len(box()) > 60, 20, 0.1), "a text is being typed (the check itself works)", len(box())):
+        return
+    h.do("gone", wait=0)
+    time.sleep(1.5)
+    a = len(still(90))
+    note("the visitor goes in the middle of a text: letters typed of those sent", (a, len(long)))
+    check(box() == long[:a], "what was typed is the beginning of the text, nothing mixed up", repr(box()[-30:]))
+    if WIN:
+        check(a < len(long), "and the rest isn't typed once the visitor has gone", a)
+    check(not held(), "nothing is held then", sorted(held()))
+    h.p.kill()
+    time.sleep(2)
+    h = H["h"] = Hands()
+    empty()
+    h.do("key shift down", wait=0.4)
+    h.do("text " + long, wait=0)
+    until(lambda: len(box()) > 60, 20, 0.1)
+    n = len(box())
+    t0 = time.time()
+    if WIN:
+        sh([sys.executable, str(ROOT / "tools/live/hand.py"), "quit", str(HE.H["pid"])], 40)
+    else:
+        os.kill(HE.H["pid"], signal.SIGTERM)
+    gone = until(lambda: not HE.H["alive"](), 15, 0.1)
+    check(gone, "told to quit in the middle of a text: the host quits", round(time.time() - t0, 1))
+    b = len(still(20))
+    note("letters typed when it was told, at the end, and sent", (n, b, len(long)))
+    check(until(lambda: not held(), 4, 0.3), "and nothing stays pressed", sorted(held()))
+    shot("input-quit") if WIN or MAC else shot("input-quit", HE.H["d"])
+    # A letter left down would repeat itself.
+    time.sleep(3)
+    check(len(box()) == b, "no letter goes on by itself", (b, len(box()), repr(box()[-20:])))
+    h.p.kill()
+
+
+if __name__ == "__main__":
+    main()

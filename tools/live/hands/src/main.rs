@@ -1,6 +1,6 @@
 //! hands <ip:port> <password>
 //!
-//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt|<letter> down|up | scroll n | show n |
+//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt|enter|backspace|left|<letter> down|up | text <words> | scroll n | show n |
 //! res n w h | follow on|off | block on|off | bye | gone (the connection is cut without a word)
 //! It prints a line for whatever is new: picture, cursor, displays, follow, action, ended.
 use anyhow::{bail, Result};
@@ -74,9 +74,10 @@ async fn main() -> Result<()> {
                         down: d == "down",
                     },
                     Some("key") => Msg::Key {
-                        key: match w.get(1).copied() { Some("cmd") => Key::Meta, Some("shift") => Key::Shift, Some("ctrl") => Key::Control, Some(c) if c.chars().count() == 1 => Key::Char(c.chars().next().unwrap()), _ => Key::Alt },
+                        key: match w.get(1).copied() { Some("cmd") => Key::Meta, Some("shift") => Key::Shift, Some("ctrl") => Key::Control, Some("enter") => Key::Enter, Some("backspace") => Key::Backspace, Some("left") => Key::Left, Some(c) if c.chars().count() == 1 => Key::Char(c.chars().next().unwrap()), _ => Key::Alt },
                         down: w.get(2) == Some(&"down"),
                     },
+                    Some("text") => Msg::Text(l["text ".len()..].to_string()),
                     Some("scroll") => Msg::Scroll { dx: 0, dy: n(1) },
                     Some("show") => Msg::SelectDisplay(n(1) as u8),
                     Some("res") => Msg::SetResolution { display: n(1) as u8, width: n(2) as u32, height: n(3) as u32 },

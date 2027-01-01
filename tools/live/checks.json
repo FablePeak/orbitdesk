@@ -206,6 +206,10 @@
   {
    "name": "lin-held",
    "run": "python3 tools/live/held.py"
+  },
+  {
+   "name": "lin-input",
+   "run": "python3 tools/live/input_round.py"
   }
  ],
  "windows": [
@@ -333,6 +337,10 @@
   {
    "name": "win-terminal",
    "run": "python tools/live/win_terminal.py"
+  },
+  {
+   "name": "win-input",
+   "run": "python tools/live/input_round.py"
   }
  ],
  "macos": [
@@ -544,6 +552,10 @@
    "name": "mac-safari-look-15",
    "run": "python3 tools/live/safari_look.py",
    "os": "macos-15"
+  },
+  {
+   "name": "mac-input",
+   "run": "python3 tools/live/input_round.py"
   }
  ],
  "bench": [
