@@ -216,6 +216,45 @@ def restart_and_wait():
 
 
 @part
+def camera():
+    """A made-up camera with a moving, colourful picture, seen in the window; then one that another program holds, or that can't be opened: is the visitor told?"""
+    sh("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends v4l2loopback-dkms ffmpeg 2>&1 | tail -1; sudo modprobe v4l2loopback exclusive_caps=1 card_label=made-up; sudo udevadm settle; sleep 2; sudo chmod 666 /dev/video*; ls -l /dev/video*", 400)
+    ff = Proc(["ffmpeg", "-re", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-pix_fmt", "yuyv422", "-f", "v4l2", "/dev/video0"], "camera")
+    time.sleep(3)
+    v = H["v"]
+
+    def colours(f):
+        x, y, w, h = v.geo()
+        im = image(f).crop((x + 80, y + 130, x + w - 8, y + h - 8)).resize((64, 36))
+        return len({tuple(c // 64 for c in p) for p in im.getdata()})
+
+    def view(name):
+        v.tool("disconnect", ("displays", "picture", "keyboard", "call", "sound", "record", "privacy", "actions", "chat", "files", "pin"), wait=1)
+        v.home()
+        v.enter(H["id"])
+        v.more_ways()
+        since = len(v.p.text())
+        v.click_text("View camera", wait=1)
+        v.password(since)
+        time.sleep(7)
+        return v.shot(name)
+    f = view("seen-camera")
+    check(colours(f) > 14, "View camera: the camera's picture is in the window", (colours(f), text_of(f)[:200], H["p"].text()[-300:]))
+    a = image(f)
+    time.sleep(1.5)
+    from PIL import ImageChops
+    check(ImageChops.difference(a, image(v.shot("seen-camera-2"))).getbbox() is not None, "and it moves")
+    v.key("ctrl+w")
+    ff.stop()
+    sh("sudo chmod 600 /dev/video*", quiet=True)
+    f = view("seen-camera-shut")
+    time.sleep(8)
+    f = v.shot("seen-camera-shut-later")
+    t = text_of(f)
+    check(re.search(r"camera", t, re.I), "a camera that can't be opened: the visitor is told after 15 seconds", (t[:400], [l for l in H["p"].text().splitlines() if "camera" in l][-1:]))
+
+
+@part
 def switch_sides():
     """Each has a window and a screen in a colour of its own; afterwards the host looks at the visitor's."""
     v = H["v"]

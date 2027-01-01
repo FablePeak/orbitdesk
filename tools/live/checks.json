@@ -158,10 +158,6 @@
  ],
  "macos": [
   {
-   "name": "mac-restart-alone",
-   "run": "python3 tools/live/mac_restart.py +alone"
-  },
-  {
    "name": "mac-lock-menu",
    "run": "python3 tools/live/mac_lock.py +menu"
   },
@@ -362,6 +358,12 @@
   {
    "name": "win-msi-from-outside",
    "run": "tools/live/win_everyone.py msi +watched_new"
+  }
+ ],
+ "watchedmac": [
+  {
+   "name": "mac-restart-watched",
+   "run": "python3 tools/live/mac_restart.py +alone"
   }
  ]
 }
