@@ -1,3 +1,8 @@
-win-again
-win-ends-two
-win-everyone
+mac-pointer-command
+mac-pointer-window
+mac-pointer-buttons
+mac-pointer-buttons-window
+mac-pointer-command-15
+mac-pointer-window-15
+mac-pointer-buttons-15
+mac-pointer-buttons-window-15
