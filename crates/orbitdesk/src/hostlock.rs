@@ -69,21 +69,26 @@ pub fn yield_requested() -> bool {
 /// may hold it). `waiting` is called once if it has to wait.
 pub fn acquire_blocking(mut waiting: impl FnMut()) -> HostLock {
     let mut told = false;
+    let mut tried: Option<Instant> = None;
     loop {
-        // Asked to quit while it waits: nothing is under way here.
+        // Asked to quit while it waits: nothing is under way here. Heard soon,
+        // as the service waits for this process to go.
         if crate::service::quit_asked() {
             std::process::exit(0);
         }
-        if !yield_requested() {
-            if let Some(l) = try_acquire() {
-                return l;
+        if tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
+            tried = Some(Instant::now());
+            if !yield_requested() {
+                if let Some(l) = try_acquire() {
+                    return l;
+                }
+            }
+            if !told {
+                told = true;
+                waiting();
             }
         }
-        if !told {
-            told = true;
-            waiting();
-        }
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 

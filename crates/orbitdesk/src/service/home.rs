@@ -206,7 +206,7 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
 
 /// A file this program keeps in its settings folder.
 fn is_ours(name: &str) -> bool {
-    matches!(name, "config.json" | "config.tmp" | "host.lock" | "host.yield" | "undo.json" | "undo.json.new" | "undo.turn")
+    matches!(name, "config.json" | "config.tmp" | "config.lock" | "config.watch" | "host.lock" | "host.yield" | "undo.json" | "undo.json.new" | "undo.turn")
         || name.strip_prefix("undo-").and_then(|n| n.strip_suffix(".lock")).is_some_and(|pid| pid.parse::<u32>().is_ok())
 }
 
@@ -333,7 +333,7 @@ mod tests {
     fn the_old_files_go_once_the_service_is_on_the_new_ones() {
         let pc = Computer::new("move");
         let (old, new) = (pc.folder("Default", Some("the identity")), pc.profiles.system.clone());
-        for file in ["config.tmp", "host.lock", "host.yield", "undo.json", "undo.turn", "undo-12.lock", "mine.txt"] {
+        for file in ["config.tmp", "config.lock", "config.watch", "host.lock", "host.yield", "undo.json", "undo.turn", "undo-12.lock", "mine.txt"] {
             std::fs::write(old.join(file), file).unwrap();
         }
         std::fs::create_dir(old.join("undo.json.new")).unwrap();

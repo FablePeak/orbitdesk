@@ -1017,6 +1017,9 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   `set-server`, `--config`, `book`) counts in a running app or host within a
   second. One left running from 0.1.2 or earlier doesn't follow the file: the
   command says so and fails, but only where that program shares the computer.
+- A command writes the settings of the account that runs it. While a service of
+  another account shares the computer, `set-password` there succeeds and says
+  nothing: that service keeps its own password.
 - Wake-on-LAN only knows a computer's network card after it has been seen on
   the Discovered tab once, and it only reaches the same network (no relay
   through the server yet).

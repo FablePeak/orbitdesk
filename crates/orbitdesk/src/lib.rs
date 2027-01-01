@@ -111,6 +111,15 @@ fn in_effect() -> Result<()> {
     Ok(())
 }
 
+/// The settings, for a command. It makes no new ones beside a running
+/// Orbitdesk, which keeps to its own: nothing done with them would count.
+fn settings() -> Result<config::Config> {
+    if config::missing() && (hostlock::held() || config::watched()) {
+        bail!("not run: the settings file is gone while Orbitdesk is running. Close it, or stop its service, and run this again");
+    }
+    config::Config::load()
+}
+
 /// The `orbitdesk` program: the app, or one of its commands.
 pub fn run() -> Result<()> {
     use tracing_subscriber::prelude::*;
@@ -150,7 +159,11 @@ pub fn run() -> Result<()> {
                 leftovers::undo_left();
                 printer::clear_left();
             }
-            let core = core::Core::start_as(config::Config::load()?, rt.handle().clone(), lock.is_some());
+            let mut cfg = config::Config::load()?;
+            if lock.is_some() {
+                cfg.shares();
+            }
+            let core = core::Core::start_as(cfg, rt.handle().clone(), lock.is_some());
             let _ = core.graphics.set(looking.join().unwrap_or(graphics::Graphics::Card));
             rt.spawn(quit_when_told(core.clone()));
             let r = screens::run(core);
@@ -164,7 +177,9 @@ pub fn run() -> Result<()> {
             let lock = hostlock::acquire_blocking(|| eprintln!("waiting: the Orbitdesk app (or another host) is sharing this computer"));
             leftovers::undo_left();
             printer::clear_left();
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let mut cfg = config::Config::load()?;
+            cfg.shares();
+            let core = core::Core::start(cfg, rt.handle().clone());
             rt.spawn(quit_when_told(core.clone()));
             let r = rt.block_on(headless_host(core, service));
             drop(lock);
@@ -179,7 +194,7 @@ pub fn run() -> Result<()> {
         Some("--install-service" | "--silent-install") => service::cli(&["install".into(), "--system".into()]),
         Some("--uninstall-service") => service::cli(&["uninstall".into()]),
         Some("get-id" | "--get-id") => {
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             let _ = rt.block_on(wait_online(&core));
             let id = core.state.lock().unwrap().id.clone();
             println!("{}", id.context("no ID yet: the server can't be reached")?);
@@ -188,7 +203,7 @@ pub fn run() -> Result<()> {
         Some("--config" | "--import-config") => {
             let arg = args.get(1).context("usage: orbitdesk --config <server config> | --import-config <file>")?;
             let text = if args[0] == "--import-config" { std::fs::read_to_string(arg).with_context(|| format!("can't read {arg}"))? } else { arg.clone() };
-            let mut c = config::Config::load()?;
+            let mut c = settings()?;
             if c.cli_locked() {
                 bail!("the server is managed by your organization");
             }
@@ -199,12 +214,12 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("--export-config") => {
-            println!("{}", config::Config::load()?.server_config_string());
+            println!("{}", settings()?.server_config_string());
             Ok(())
         }
         Some("recordings") => recordings_cli(&args[1..]),
         Some("set-server") => {
-            let mut c = config::Config::load()?;
+            let mut c = settings()?;
             c.server = args.get(1).context("usage: orbitdesk set-server <url>")?.clone();
             c.save()?;
             in_effect()?;
@@ -212,7 +227,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("set-password" | "--password") => {
-            let mut c = config::Config::load()?;
+            let mut c = settings()?;
             let pw = args.get(1).context("usage: orbitdesk set-password <password>")?;
             if c.permanent_managed || c.flag("disable-change-permanent-password") {
                 bail!("the permanent password is managed by your organization");
@@ -224,7 +239,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("direct-access") => {
-            let mut c = config::Config::load()?;
+            let mut c = settings()?;
             if c.cli_locked() || c.managed.allow_direct.is_some() {
                 bail!("direct access is managed by your organization");
             }
@@ -239,7 +254,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("discover") => {
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             let found = rt.block_on(lan::discover(&core, Duration::from_secs(2)));
             if found.is_empty() {
                 println!("no orbitdesk computers answered on this network");
@@ -258,7 +273,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("wake") => {
-            let c = config::Config::load()?;
+            let c = settings()?;
             let who = args.get(1).context("usage: orbitdesk wake <id or MAC address>")?;
             let (macs, ip) = if orbitdesk_proto::lan::parse_mac(who).is_some() {
                 (vec![who.clone()], None)
@@ -275,7 +290,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("book") => {
-            let mut c = config::Config::load()?;
+            let mut c = settings()?;
             let usage = "usage: orbitdesk book [add <id or IP> [--name n] [--tag t]... | remove <id> | tag <id> <tag,tag>]";
             let target = |s: Option<&String>| -> Result<String> {
                 let s = s.context(usage)?;
@@ -336,13 +351,13 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("books") => {
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             rt.block_on(server_books(core, &args[1..]))
         }
         Some("login") if args.iter().any(|a| a == "--sso") => {
             // `orbitdesk login --sso [provider]`: sign in through the browser.
             let provider = flag(&args, "--sso").filter(|p| !p.starts_with("--")).map(str::to_string);
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             rt.block_on(async {
                 wait_online(&core).await?;
                 use orbitdesk_proto::rendezvous::LoginResult;
@@ -383,7 +398,7 @@ pub fn run() -> Result<()> {
             // `orbitdesk login --email <address>`: a code by email, no password.
             let email = flag(&args, "--email").filter(|e| !e.starts_with("--")).context("usage: orbitdesk login --email <address> [--code 123456] [--totp 123456]")?.to_string();
             let (code, totp) = (flag(&args, "--code").map(str::to_string), flag(&args, "--totp").map(str::to_string));
-            let cfg = config::Config::load()?;
+            let cfg = settings()?;
             i18n::set(&cfg.language);
             let core = core::Core::start(cfg, rt.handle().clone());
             rt.block_on(async {
@@ -421,7 +436,7 @@ pub fn run() -> Result<()> {
                 Ok(p) if !p.is_empty() => p,
                 _ => rpassword::prompt_password(format!("Password for {user}: "))?,
             };
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             rt.block_on(async {
                 wait_online(&core).await?;
                 use orbitdesk_proto::rendezvous::LoginResult;
@@ -451,7 +466,7 @@ pub fn run() -> Result<()> {
             })
         }
         Some("logout") => {
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             if core.cfg().account_token.is_none() {
                 println!("not logged in");
                 return Ok(());
@@ -464,7 +479,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("whoami") => {
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             let online = rt.block_on(wait_online(&core)).is_ok();
             let (id, account, server) = {
                 let st = core.state.lock().unwrap();
@@ -477,7 +492,7 @@ pub fn run() -> Result<()> {
         }
         Some("change-id" | "--set-id") => {
             let new_id = args.get(1).context("usage: orbitdesk change-id <new id>")?.clone();
-            let cfg = config::Config::load()?;
+            let cfg = settings()?;
             if cfg.flag("disable-change-id") {
                 bail!("this computer's ID can't be changed (your organization's setting)");
             }
@@ -491,7 +506,7 @@ pub fn run() -> Result<()> {
         }
         Some("assign") | Some("--assign") => {
             let a = assign_args(&args[1..])?;
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             let done = rt.block_on(async {
                 wait_online(&core).await?;
                 core.assign(a).await
@@ -500,7 +515,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Some("connect") => {
-            let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            let core = core::Core::start(settings()?, rt.handle().clone());
             rt.block_on(headless_connect(core, &args[1..]))
         }
         Some("-h" | "--help" | "help") => {

@@ -1825,6 +1825,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
+    /// A password changed while somebody is signed in, by a command or in the
+    /// window, is for the next one: the session that is up stays up.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_that_is_up_stays_up_when_the_password_is_changed() {
+        let folder = std::env::temp_dir().join(format!("orbitdesk-stays-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let file = folder.join("config.json");
+        let mut cfg = crate::config::Config::load_at(file.clone()).unwrap();
+        cfg.set_permanent(Some("first"));
+        cfg.server = "ws://127.0.0.1:9".into();
+        cfg.save().unwrap();
+        let core = crate::core::Core::start_as(cfg, tokio::runtime::Handle::current(), false);
+
+        // Signed in to send files: neither the screen nor the clipboard.
+        let (host, mut visitor) = linked(64 << 10).await;
+        let (to_server, _heard) = mpsc::unbounded_channel();
+        let serving = tokio::spawn({
+            let core = core.clone();
+            async move {
+                let who = Controller { id: None, name: "test".into(), user: None, ip: "127.0.0.1".into() };
+                let _ = serve(&core, &to_server, "s", &who, None, (Permissions::ALL, Permissions::NONE), host, true).await;
+            }
+        });
+        let hello = Msg::Hello { kind: SessionKind::FileTransfer, name: "test".into(), from_id: None, user: None, version: "0".into() };
+        visitor.tx.send(&hello).await.unwrap();
+        let Ok(Some(Msg::Challenge { salt, .. })) = visitor.rx.recv().await else { panic!("no challenge") };
+        let proof = crypto::password_proof(&crypto::password_verifier(&salt, "first"), &visitor.handshake_hash);
+        visitor.tx.send(&Msg::Auth { proof: Some(proof.to_vec()), ask_approval: false }).await.unwrap();
+        assert!(matches!(visitor.rx.recv().await, Ok(Some(Msg::AuthResult { ok: true, .. }))));
+
+        let mut command = crate::config::Config::load_at(file).unwrap();
+        command.set_permanent(Some("second"));
+        command.save().unwrap();
+        core.reread_cfg();
+        assert_eq!(core.cfg().permanent, command.permanent);
+        // Past the watcher's next look, it still answers.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        visitor.tx.send(&Msg::Ping(7)).await.unwrap();
+        let answered = async {
+            loop {
+                match visitor.rx.recv().await {
+                    Ok(Some(Msg::Pong(7))) => break true,
+                    Ok(Some(Msg::Bye(_))) | Ok(None) | Err(_) => break false,
+                    Ok(Some(_)) => {}
+                }
+            }
+        };
+        assert!(tokio::time::timeout(Duration::from_secs(5), answered).await.unwrap(), "the session ended");
+        serving.abort();
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
     /// With nobody reading, the goodbye is given its time and the link is then
     /// dropped without it.
     #[tokio::test]

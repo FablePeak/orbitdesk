@@ -33,13 +33,43 @@ fn a_command_beside_a_running_program() {
     let first = password();
     assert!(first.is_array());
 
+    // Every command that writes leaves what the others wrote.
+    let line = folder.join("server.txt");
+    std::fs::write(&line, "ws://127.0.0.1:11").unwrap();
+    let line = line.display().to_string();
+    let writing: [&[&str]; 8] = [
+        &["set-server", "ws://127.0.0.1:9"],
+        &["--config", "ws://127.0.0.1:10"],
+        &["--import-config", &line],
+        &["direct-access", "on"],
+        &["direct-access", "off"],
+        &["book", "add", "123456789", "--tag", "work"],
+        &["book", "tag", "123456789", "home"],
+        &["book", "remove", "123456789"],
+    ];
+    for args in writing {
+        let (ok, said) = orbitdesk(&folder, args);
+        assert!(ok, "{args:?}: {said}");
+        assert_eq!(password(), first, "{args:?}");
+    }
+
     // One that shares the computer, and watches nothing: a version from before.
     let sharing = held(&folder.join("host.lock"));
     sharing.lock().unwrap();
-    for args in [&["set-password", "second"][..], &["direct-access", "off"], &["set-server", "ws://127.0.0.1:9"]] {
+    let beside: [&[&str]; 6] = [
+        &["set-password", "second"],
+        &["direct-access", "off"],
+        &["set-server", "ws://127.0.0.1:9"],
+        &["--config", "ws://127.0.0.1:9"],
+        &["--import-config", &line],
+        &["book", "add", "123456789"],
+    ];
+    for args in beside {
         let (ok, said) = orbitdesk(&folder, args);
-        assert!(!ok && said.contains("not in effect"), "{args:?}: {said}");
+        assert!(!ok && said.contains("older version"), "{args:?}: {said}");
     }
+    // Asking makes no mark that one of this version is running.
+    assert!(!folder.join("config.watch").exists());
 
     // One of this version watches.
     let watching = held(&folder.join("config.watch"));
@@ -50,6 +80,12 @@ fn a_command_beside_a_running_program() {
     let (ok, said) = orbitdesk(&folder, &["set-password", ""]);
     assert!(ok && said.contains("permanent password removed"), "{said}");
     assert!(password().is_null());
+
+    // Gone beside one that runs: a command makes no new computer.
+    std::fs::remove_file(folder.join("config.json")).unwrap();
+    let (ok, said) = orbitdesk(&folder, &["set-password", "fourth"]);
+    assert!(!ok && said.contains("settings file is gone"), "{said}");
+    assert!(!folder.join("config.json").exists());
 
     drop((sharing, watching));
     let _ = std::fs::remove_dir_all(folder);
