@@ -1,6 +1,10 @@
-lin-punch
-lin-proxy
+win-ends-one
+win-ends-two
+mac-session
+mac-scaled
+mac-ends-off
+mac-ends-restart
+mac-ends-oldvisitor
 lin-books
+lin-old
 lin-docker
-lin-cargo
-lin-beside

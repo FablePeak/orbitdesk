@@ -28,6 +28,7 @@ def sound_with_gaps():
     ps = {s: f"unix:{WORK}/pulse-{s}/native" for s in ("host", "vis")}
     for which in ("0.1.2", "this version"):
         os.environ["LIVE_HOST_012"] = "1" if which == "0.1.2" else ""
+        live.APP = H["new"]
         p, i = host(f"host-{which}", DISPLAY=H["d"], PULSE_SERVER=ps["host"])
         play = Proc(["pacat", "-d", "spk", "--format=s16le", "--rate=48000", "--channels=1", "--raw", WORK / "tone440.raw"], "tone-spk", dict(os.environ, PULSE_SERVER=ps["host"]))
         live.APP = old_program() if which == "0.1.2" else H["new"]
@@ -74,18 +75,21 @@ def the_visitor_hangs():
     live.APP = H["new"]
     time.sleep(3)
     w.shot("old-window")
-    for hangs in (False, True):
+    (WORK / "big.bin").write_bytes(os.urandom(64 << 20) * 8)
+    (WORK / "got").mkdir()
+    for hangs, what in ((False, ""), (True, ""), (False, "file"), (True, "file")):
         Proc(["xterm", "-e", "while :; do head -c 3000 /dev/urandom | base64; done"], "busy", dict(os.environ, DISPLAY=H["d"]))
-        v = visitor("v", i, "--wait", "90", log=f"v-hangs-{hangs}")
+        v = visitor("v", i, "--wait", "90", *(["--get", WORK / "big.bin", "--into", WORK / "got"] if what else []), log=f"v-hangs-{hangs}{what}")
         v.wait_for("connected;", 20)
-        time.sleep(3)
+        time.sleep(0.4 if what else 3)
         if hangs:
             os.kill(v.pid, signal.SIGSTOP)
             time.sleep(6)
         c = w.find("Connection")
         if c:
             on(H["d"], ["xdotool", "windowactivate", "--sync", c])
-        f = w.shot(f"old-connection-{hangs}")
+        f = w.shot(f"old-connection-{hangs}{what}")
+        part = [(x.name, x.stat().st_size) for x in (WORK / "got").iterdir()]
         n, t0 = len(w.p.text()), time.time()
         # White words on red aren't read: the button is the red field low in the window for connections.
         ok = False
@@ -99,8 +103,10 @@ def the_visitor_hangs():
             w.at(x, y)
         end = until(lambda: re.search(r"session from .* ended", w.p.text()[n:]), 60, 0.1)
         took = round(time.time() - t0, 1)
-        w.shot(f"old-disconnected-{hangs}")
-        note(f"0.1.2, Disconnect in its window, the visitor {'stands still' if hangs else 'is well'}: seconds until the session has ended", (took if end else f"not in {took}", "pressed" if ok else "the button wasn't found"))
+        w.shot(f"old-disconnected-{hangs}{what}")
+        note(f"0.1.2, Disconnect in its window, the visitor {'stands still' if hangs else 'is well'}{', a large file on its way' if what else ''}: seconds until the session has ended", (took if end else f"not in {took}", "pressed" if ok else "the button wasn't found", part, v.text()[-200:]))
+        shutil.rmtree(WORK / "got")
+        (WORK / "got").mkdir()
         if hangs:
             os.kill(v.pid, signal.SIGCONT)
         v.kill()

@@ -42,6 +42,17 @@ def the_service():
             time.sleep(6)
         time.sleep(4)
         beside("the service", lambda *a: S.own(*a), f, again, H["a"], H["second"])
+
+        def stop():
+            sh("sc stop Orbitdesk", quiet=True)
+            until(lambda: "STOPPED" in sh("sc query Orbitdesk", quiet=True)[1], 40, 0.5)
+
+        def broken():
+            sh("sc start Orbitdesk", quiet=True)
+            time.sleep(10)
+            logs = [p for p in [*pathlib.Path(os.environ["ProgramData"]).glob("Orbitdesk/**/*.log"), *f.parent.glob("**/*.log")]]
+            return S.procs(), sh("sc query Orbitdesk", quiet=True)[1][-200:], [p.read_text(encoding="utf-8", errors="replace")[-600:] for p in logs]
+        edges("the service", lambda *a: S.own(*a), f, stop, again, broken, H["a"])
         S.own("service", "uninstall")
     finally:
         live.APP = old
@@ -55,10 +66,26 @@ def the_window():
         if H["p"]:
             H["p"].p.kill()
             time.sleep(1)
-        H["p"] = Win("b-window")
+        H["p"] = Win("b-window", ORBITDESK_SERVER=None)
         time.sleep(3)
+
+    def stop():
+        H["p"].p.kill()
+        time.sleep(1)
+
+    def broken():
+        p = Proc([app()], "b-window-broken", env_of("b-window", ORBITDESK_SERVER=None))
+        time.sleep(7)
+        said = p.text()[-900:] + (" (still runs)" if p.alive() else f" (ended, {p.p.poll()})")
+        shot("b-window-broken")
+        said += " | windows: " + str([w[3] for w in windows(p.pid)])
+        p.kill()
+        return said
+    quiet_config("b-window")
     start()
-    beside("the window", lambda *a: cli("b-window", *a), WORK / "b-window/config.json", start, H["a"], H["second"])
+    run = lambda *a: cli("b-window", *a, ORBITDESK_SERVER=None)
+    beside("the window", run, WORK / "b-window/config.json", start, H["a"], H["second"])
+    edges("the window", run, WORK / "b-window/config.json", stop, start, broken, H["a"])
 
 
 if __name__ == "__main__":

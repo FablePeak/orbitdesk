@@ -33,13 +33,23 @@ def without_a_service():
         def start():
             if H["p"]:
                 H["p"].stop()
+            # Without the server in its surroundings, which would count more than the settings.
             if kind == "the command":
-                H["p"], _ = host(name, DISPLAY=H["d"])
+                H["p"], _ = host(name, DISPLAY=H["d"], ORBITDESK_SERVER=None)
             else:
-                H["p"] = Win(name, H["d"], **BUS).p
+                H["p"] = Win(name, H["d"], ORBITDESK_SERVER=None, **BUS).p
             time.sleep(3)
+
+        def broken():
+            p = H["p"] = Proc([app()] + (["host"] if kind == "the command" else []), f"{name}-broken", env_of(name, DISPLAY=H["d"], ORBITDESK_SERVER=None, **BUS))
+            time.sleep(6)
+            shot(f"{name}-broken", H["d"])
+            return p.text()[-900:] + (" (still runs)" if p.alive() else f" (ended, {p.p.poll()})")
+        quiet_config(name)
         start()
-        beside(kind, lambda *a: cli(name, *a), WORK / name / "config.json", start, H["a"], H["second"])
+        run = lambda *a: cli(name, *a, ORBITDESK_SERVER=None)
+        beside(kind, run, WORK / name / "config.json", start, H["a"], H["second"])
+        edges(kind, run, WORK / name / "config.json", lambda: H["p"].stop(), start, broken, H["a"])
         H["p"].stop()
 
 
@@ -69,6 +79,13 @@ def as_a_service():
             time.sleep(6)
         time.sleep(6)
         beside(what, own, CFG, again, H["a"], H["second"])
+        ctl = "sudo systemctl" if system else "systemctl --user"
+
+        def broken():
+            sh(f"{ctl} start orbitdesk", 60, e, True)
+            time.sleep(8)
+            return sh(f"{ctl} status orbitdesk --no-pager -n 12; sudo journalctl --no-pager -n 30 | grep -i orbitdesk", 30, e, True)[1][-1500:]
+        edges(what, own, CFG, lambda: sh(f"{ctl} stop orbitdesk", 60, e, True), again, broken, H["a"])
         sh((["sudo", app()] if system else [app()]) + ["service", "uninstall"] + (["--system"] if system else []), 60, e)
 
 
@@ -104,14 +121,30 @@ def an_older_one_left_running():
     (WORK / n).mkdir()
     quiet_config(n)
     c0 = (WORK / n / "config.json").read_text()
-    for first in ("with settings there", "with none there"):
-        if first == "with none there":
+    for first in ("with settings there", "with none there", "with settings there, umask 077", "with none there, umask 077", "beside a running one, umask 077"):
+        if "none" in first:
             shutil.rmtree(WORK / n)
             (WORK / n).mkdir()
-        c, out = sh(["sudo", "env", f"ORBITDESK_CONFIG_DIR={WORK / n}", f"ORBITDESK_SERVER=ws://{SERVER}", new, "set-password", "Another-long-pass-8"], 30)
+        elif "umask" in first:
+            sh(["sudo", "chown", "-R", str(os.getuid()), WORK / n], quiet=True)
+            shutil.rmtree(WORK / n)
+            quiet_config(n)
+        up = None
+        if "beside" in first:
+            # As it was before there were such files: root's command makes them.
+            up, j = host(n, log=f"{n}-beside", DISPLAY=H["d"])
+            time.sleep(2)
+        c, out = sh(["sudo", "sh", "-c", ("umask 077; " if "umask" in first else "") + f"ORBITDESK_CONFIG_DIR={WORK / n} ORBITDESK_SERVER=ws://{SERVER} {new} set-password Another-long-pass-8"], 30)
+        mine = [f.name for f in (WORK / n).iterdir() if f.is_file() and f.stat().st_uid != os.getuid()]
+        check(c == 0 and not mine, f"sudo orbitdesk set-password, {first}: all its files belong to the person", (c, out[-200:], mine))
+        if up:
+            v = visitor("v", j, "--wait", "1", log=f"v-{n}", pw="Another-long-pass-8")
+            v.done(25)
+            check("connected;" in v.text(), f"sudo orbitdesk set-password, {first}: the running one takes it", v.text()[-200:])
+            up.stop()
         st = {f.name: (f.stat().st_uid, oct(f.stat().st_mode & 0o777)) for f in (WORK / n).iterdir() if f.is_file()}
         note(f"sudo orbitdesk set-password first, {first}: what it leaves", (c, out[-200:], st))
-        p = Proc([new, "host"], f"{n}-{first[:9].strip()}", env_of(n, DISPLAY=H["d"]))
+        p = Proc([new, "host"], f"{n}-{re.sub('[^a-z0-9]+', '-', first)}", env_of(n, DISPLAY=H["d"]))
         ok = until(lambda: re.search(r"ID: ([\d ]+\d)", p.text()), 20)
         i = ok and ok.group(1).replace(" ", "")
         if check(ok, f"sudo orbitdesk set-password first, {first}: then the person's own program starts", p.text()[-400:]):

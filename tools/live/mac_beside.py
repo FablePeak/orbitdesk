@@ -28,10 +28,24 @@ def without_a_service():
             if H["p"]:
                 H["p"].kill()
                 time.sleep(1)
-            H["p"] = host(name)[0] if kind == "the command" else Win(name).p
+            # Without the server in its surroundings, which would count more than the settings.
+            H["p"] = host(name, ORBITDESK_SERVER=None)[0] if kind == "the command" else Win(name, ORBITDESK_SERVER=None).p
             time.sleep(3)
+
+        def stop():
+            H["p"].kill()
+            time.sleep(1)
+
+        def broken():
+            p = H["p"] = Proc([app()] + (["host"] if kind == "the command" else []), f"{name}-broken", env_of(name, ORBITDESK_SERVER=None))
+            time.sleep(7)
+            shot(f"{name}-broken")
+            return p.text()[-900:] + (" (still runs)" if p.alive() else f" (ended, {p.p.poll()})")
+        quiet_config(name)
         start()
-        beside(kind, lambda *a: cli(name, *a), WORK / name / "config.json", start, H["a"], H["second"])
+        run = lambda *a: cli(name, *a, ORBITDESK_SERVER=None)
+        beside(kind, run, WORK / name / "config.json", start, H["a"], H["second"])
+        edges(kind, run, WORK / name / "config.json", stop, start, broken, H["a"])
         H["p"].kill()
 
 
@@ -59,7 +73,39 @@ def as_a_service():
         time.sleep(6)
     time.sleep(6)
     beside("the service", own, f, again, H["a"], H["second"])
+
+    def stop():
+        own("service", "stop")
+        time.sleep(2)
+
+    def start():
+        own("service", "start")
+        time.sleep(6)
+
+    def broken():
+        start()
+        logs = sorted((pathlib.Path.home() / "Library/Logs").glob("*rbitdesk*/**/*.log")) + sorted(d.glob("**/*.log"))
+        return sh("launchctl print gui/$(id -u)/app.orbitdesk.host | grep -i 'state\\|exit'", quiet=True)[1][-300:], [p.read_text(errors="replace")[-600:] for p in logs]
+    edges("the service", own, f, stop, start, broken, H["a"])
     own("service", "uninstall")
+    # As root for the person, before the program was ever started and beside a running one.
+    for first in ("with none there", "beside a running one"):
+        n = "root-" + first.split()[0]
+        (WORK / n).mkdir(exist_ok=True)
+        p = None
+        if first.startswith("beside"):
+            quiet_config(n)
+            p, i = host(n)
+            time.sleep(2)
+        c, out = sh(["sudo", "sh", "-c", f"umask 077; ORBITDESK_CONFIG_DIR={WORK / n} ORBITDESK_SERVER=ws://{SERVER} {app()} set-password Another-long-pass-8"], 30)
+        mine = [x.name for x in (WORK / n).iterdir() if x.is_file() and x.stat().st_uid != os.getuid()]
+        check(c == 0 and not mine, f"sudo orbitdesk set-password, umask 077, {first}: all its files belong to the person", (c, out[-200:], mine))
+        if not p:
+            p, i = host(n)
+        v = visitor("v", i, "--wait", "1", log=f"v-{n}", pw="Another-long-pass-8")
+        v.done(25)
+        check("connected;" in v.text(), f"sudo orbitdesk set-password, umask 077, {first}: the person's program runs with it", v.text()[-200:])
+        p.kill()
 
 
 if __name__ == "__main__":

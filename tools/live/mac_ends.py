@@ -79,7 +79,8 @@ def open_menu(w, phrase="when the session ends"):
         click_at(*H["nth"](2 if phrase == "when the session ends" else 7), wait=0.8)
         if w.find(phrase, t=1.5 + turn):
             return
-        key("esc", 0.5)
+        # No Escape: this Mac looks at itself, and a key sent there comes back here, again and again.
+        shot(f"ends-no-menu-{turn}")
     raise RuntimeError(f"no menu with {phrase!r}: {w.words()[:400]}")
 
 
@@ -90,7 +91,8 @@ def tick(w, on_=True):
         shot("ends-menu")
         w.click_text("when the session ends", wait=1.2)
         said = re.findall(r"lock at the end (on|off)", H["p"].text()[n:])
-        key("esc", 0.4)
+        if w.find("when the session ends", t=0.5):
+            click_at(*H["nth"](2), wait=0.6)
         if WAY == "oldhost" or said and said[-1] == ("on" if on_ else "off"):
             return
     raise RuntimeError(f"the line can't be set to {on_}: {H['p'].text()[n:][-300:]}")
@@ -109,7 +111,12 @@ def visitor_window(name="visitor", ticked=True):
 def hang_up(w):
     w.front()
     find_bar(w)
+    n = len(H["p"].text())
     click_at(*H["last"], 0.2)
+    if w.name.startswith("old-v") and not until(lambda: "ended" in H["p"].text()[n:], 4, 0.2):
+        shot("ends-pressed-once")
+        find_bar(w)
+        click_at(*H["last"], 0.2)
 
 
 def case(what, do, t=20, locks=1, line=True):

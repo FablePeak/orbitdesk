@@ -146,10 +146,16 @@ def incoming_only():
     sv = Win("sv", d2, **BUS)
     if check(sv.connect(i), "incoming only: a visitor with a window gets in", sv.p.text()[-300:]):
         n = len(w.p.text())
-        sv.menu("actions", "Switch sides")
-        time.sleep(2)
-        t = says(w, "custom-incoming-switch")
-        sv.shot("custom-incoming-switch-visitor")
+        sv.menu("actions", "Switch sides", wait=0.1)
+        # Said for two and a half seconds: pictures first, then reading.
+        fs = []
+        for k in range(8):
+            fs.append((w.shot(f"custom-incoming-switch-{k}"), sv.shot(f"custom-incoming-switch-visitor-{k}")))
+            time.sleep(0.3)
+        t = next((t for f, _ in fs for t in [re.sub(r"\s+", " ", text_of(f))] if says_dark(f, "only takes incoming sessions")), None) or ""
+        t = t and "only takes incoming sessions " + t
+        time.sleep(29)
+        note("incoming only, asked to switch sides: what the one who asks reads after 30 s", re.sub(r"\s+", " ", text_of(sv.shot("custom-incoming-switch-visitor-end")))[:500])
         check("connected to" not in w.p.text()[n:] and has(t, "only takes incoming sessions"), "incoming only, asked to switch sides: it refuses and says why", (t[:300], w.p.text()[n:][-300:]))
     sv.p.kill()
     w.p.kill()

@@ -198,15 +198,12 @@ def shared_books():
     w = Win("ana", d)
     time.sleep(3)
     w.click_text("Address book", wait=1.5)
-    t = w.shot("books-first")
+    w.at(1076, 117, wait=1)
+    w.shot("books-first")
     # The picker of the books is at the left end of the line above the list.
-    def choose(name):
-        p = where(w.shot("look"), "My address book") or where(w.shot("look"), "On this computer") or where(w.shot("look"), "Shop tills")
-        if p:
-            w.at(p[0], p[1], wait=1)
-        w.shot(f"books-choices-{name}")
-        return w.click_text("Shop tills", wait=1.5, must=False, t=4)
-    check(choose("read"), "the window offers the shared book", text_of(OUT / "look.png")[:400])
+    w.at(525, 175, wait=1.2)
+    w.shot("books-choices")
+    check(w.click_text("Shop tills", wait=1.5, must=False, t=4), "the window offers the shared book", text_of(OUT / "look.png")[:400])
     f = w.shot("books-read")
     t = re.sub(r"\s+", " ", text_of(f))
     check("Till one" in t and "Till two" in t and re.search("read.only", t, re.I), "read-only: its computers are shown, and that it is read-only", t[:500])
@@ -270,8 +267,14 @@ def docker_image():
     check(until(lambda: "healthy" in dc("ps")[1] and "unhealthy" not in dc("ps")[1], 90, 3), "docker calls it healthy", dc("ps")[1][-300:])
     c, out = dc("exec", "-T", "orbitdeskd", "orbitdeskd", "doctor")
     check("FAIL" not in out.upper().replace("FAILED 0", "") and out.strip(), "doctor inside finds nothing wrong", out[-600:])
-    st = sh("curl -s -o /dev/null -w '%{http_code} %{content_type}' http://localhost:21800/web/", quiet=True)[1]
-    check(st.startswith("200 text/html"), "the image serves the web client", st)
+    st = sh("curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}' http://localhost:21800/web/assets/web-client.js", quiet=True)[1]
+    check(st.startswith("200 text/javascript"), "the image has the web client", st)
+    first_pw = re.search(r"with the password (\S+)", log)
+    b = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    csrf = re.search(r'name="csrf" value="([^"]+)"', b.open("http://localhost:21800/login").read().decode()).group(1)
+    r = b.open("http://localhost:21800/login", urllib.parse.urlencode(dict(username="admin", password=first_pw.group(1) if first_pw else "", csrf=csrf)).encode())
+    t = r.read().decode()
+    check("/account/password" in r.geturl() + t, "that password lets in, and has to be changed first", (r.geturl(), re.sub(r"<[^>]+>|\s+", " ", t)[-200:]))
     d = xvfb(73)
     on(d, "xsetroot -solid '#a05030'")
     p, i = host("host", DISPLAY=d)
