@@ -12,9 +12,13 @@ def code(c):
     return None if c is None else hex(c & 0xFFFFFFFF)
 
 
+# As on a computer with nothing but Windows: other programs' folders are in this machine's PATH, with a C runtime in some.
+BARE = {**os.environ, "PATH": f"{SYS};{SYS.parent};{SYS}\\Wbem;{SYS}\\WindowsPowerShell\\v1.0"}
+
+
 def run(args, name, t=90):
     """Starts a program as by a double click; a picture of what stands there when it doesn't end by itself."""
-    p = subprocess.Popen([str(a) for a in args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p = subprocess.Popen([str(a) for a in args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=BARE)
     try:
         out = p.communicate(timeout=t)[0]
     except subprocess.TimeoutExpired:
@@ -70,6 +74,14 @@ def without_it():
             os.rename(f, to)
             away.append((f, to))
         note("taken away", [f.name for f, _ in away])
+        # What a person sees: by Explorer, which has an error box for it.
+        for n in ("old", "new"):
+            sh(f'explorer.exe "{H[n]}"', 10, quiet=True)
+            time.sleep(5)
+            shot(f"clean-seen-{n}")
+            note(f"{n}, double-clicked: the windows then", [(x[3], x[2]) for x in windows() if x[3]])
+            sh(f'taskkill /F /IM "{pathlib.Path(H[n]).name}"', quiet=True)
+            keys("esc")
         for n, v in (("old", "0.1.2"), ("new", "this version")):
             c, out = run([H[n], "/S", "/CURRENTUSER", "/NORUN"], f"{n}-setup", 40)
             check(c == 0 and MINE.exists(), f"without the C runtime: {v} is installed", (code(c), out))

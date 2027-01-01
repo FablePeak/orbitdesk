@@ -1,10 +1,8 @@
 win-everyone
 win-everyone-msi
-win-p13
-win-actions
 win-service
 win-update
 win-update-012
 win-update-012-all
-lin-clip
-mac-all
+win-clean
+lin-small

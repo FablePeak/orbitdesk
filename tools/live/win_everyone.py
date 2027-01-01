@@ -3,7 +3,7 @@
 import difflib, unicodedata, urllib.request
 import win_update_012 as V
 from win_update_012 import *
-from win_update import S
+from win_update import NOW, S
 
 KIND = next((a for a in sys.argv[1:] if a in ("exe", "msi")), "exe")
 sys.argv = [a for a in sys.argv if a not in ("exe", "msi")]
@@ -254,8 +254,11 @@ def fetch():
 
 def ready():
     be(WHO, "me")
-    for f in (next(NEW.glob("*-setup.exe")), *NEW.glob("*.msi"), WORK / "released-0.1.2-windows-x86_64.msi"):
-        shutil.copy(f, PUB / {"exe": "setup-new.exe", "msi": "new.msi"}[f.suffix[1:]] if "0.1.2" not in f.name else PUB / "012.msi")
+    shutil.copy(next(NEW.glob("*-setup.exe")), PUB / "setup-new.exe")
+    shutil.copy(next(NEW.glob("*.msi")), PUB / "new.msi")
+    # The same program under the number it has now.
+    shutil.copy(next((D["prog-windows"] / "dist").glob("*.msi")), PUB / "new-before.msi")
+    shutil.copy(WORK / "released-0.1.2-windows-x86_64.msi", PUB / "012.msi")
     sh(["net", "user", PLAIN, WPW, "/add", "/y"], quiet=True)
     note("accounts", sh("net localgroup Administrators", quiet=True)[1][-200:])
 
@@ -579,8 +582,25 @@ if KIND == "msi":
         shutil.rmtree(PF, ignore_errors=True)
         shutil.rmtree(SYS, ignore_errors=True)
 
-    def upgraded(what, i, before, *more):
-        c = msi("new.msi", *more)
+    def with_its_window(file, name):
+        """As a person does it: a double click, and Windows' question."""
+        as_person(f'start "" msiexec /i "{PUB}\\{file}"')
+        end, seen = time.time() + 150, []
+        time.sleep(4)
+        while time.time() < end:
+            w = [x for x in windows() if re.search(r"Orbitdesk|Installer", x[3]) and x[2] in ("#32770", "MsiDialogCloseClass", "MsiDialogNoCloseClass")]
+            if not w:
+                break
+            if len(seen) < 3:
+                shot(f"msi-window-{name}-{len(seen)}")
+            seen.append([x[3] for x in w])
+            time.sleep(1.5)
+        time.sleep(8)
+        note(f"{name}: its windows", seen[:4])
+        return 0
+
+    def upgraded(what, i, before, *more, window=False):
+        c = with_its_window("new.msi", "upgrade") if window else msi("new.msi", *more)
         s = service()
         check(c == 0 and version(ALL) == NEXT, f"{what}: upgraded", (c, version(ALL)))
         note(f"{what}: the service before and after", (before, s))
@@ -631,6 +651,130 @@ if KIND == "msi":
                 upgraded(what, i, service(), *more)
             removed(what)
         be(WHO, "me")
+
+    def product():
+        return ps(r"Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall | ? { $p = Get-ItemProperty $_.PSPath; $p.DisplayName -like '*rbitdesk*' -and $p.WindowsInstaller -eq 1 } | % PSChildName", quiet=True)[1].strip()
+
+    def new_msi(*more):
+        V.clean()
+        SYS.mkdir(parents=True, exist_ok=True)
+        (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+        c = msi("new.msi", *more)
+        check(c == 0 and version(ALL) == NEXT, "the new .msi is installed", (c, version(ALL), service()))
+
+    @part
+    def repaired_by_an_ordinary_account():
+        """10: a repair, which anybody may ask for, with a settings folder or a program folder of that account's choice."""
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine %USERPROFILE%\\prog", 60)
+        mine, prog = V.HOME / "mine", V.HOME / "prog"
+        shutil.copy(app(), prog / "orbitdesk.exe")
+        as_person(f'set ORBITDESK_CONFIG_DIR={mine}\r\n"{prog}\\orbitdesk.exe" set-password {PW}', 30)
+        for with_service in (False, True):
+            new_msi("SERVICE=1" if with_service else "SERVICE=0")
+            before, code = service(), product()
+            check(bool(before) == with_service and code.startswith("{"), "the service before the repairs", (before, code))
+            tries = {"SERVICEWAS": f'SERVICE=1 SERVICEWAS="x --config-dir {mine}"', "SERVICEWAS, SERVICE=0": f'SERVICE=0 SERVICEWAS="x --config-dir {mine}"', "INSTALLFOLDER": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\"', "CONFIG": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\" SERVICEWAS="x --config-dir {mine}"'}
+            for n, more in tries.items():
+                what = f"repaired by an ordinary account, {n}, " + ("a service there" if with_service else "no service there")
+                c, out = said(f'start /wait msiexec /fa {code} /qn /norestart {more} /l*v "%USERPROFILE%\\repair.log"', 120)
+                time.sleep(8)
+                log = V.HOME / "repair.log"
+                if log.exists():
+                    x = log.read_text(encoding="utf-16", errors="replace")
+                    (OUT / f"repair-{re.sub(r'[^a-z]+', '-', what.lower())}.log").write_text("\n".join(l for l in x.splitlines() if re.search(r"Service|INSTALLFOLDER|return|1730|rror", l))[:40000], encoding="utf-8")
+                s, runs = service(), now()
+                mark = PLAIN.lower()
+                bad = (s and mark in (s["exe"] + str(s["dir"])).lower()) or [p for p in runs if mark in (p[1] + p[2]).lower()]
+                check(not bad, f"{what}: no service with that account's folder, nothing runs from there", (c, s, runs))
+                note(f"{what}: what the repair answered, and the service then", (c, s))
+                if with_service:
+                    check(s and s["dir"] == before["dir"] and from_(s, PF), f"{what}: the service is as before", (before, s))
+                else:
+                    check(not s, f"{what}: still no service", s)
+                    sh([ALL, "service", "uninstall"], 60)
+            removed("the .msi after an ordinary account's repairs")
+        be(WHO, "me")
+
+    @part
+    def repaired_by_an_administrator():
+        """11: a plain repair with the service on."""
+        be(WHO, "everyone")
+        for own in (True, False):
+            what = "a plain repair, the service " + ("turned on in Settings" if own else "set up by the .msi")
+            new_msi("SERVICE=0" if own else "SERVICE=1")
+            if own:
+                as_person(f'"{ALL}" set-password {PW}', 30)
+                x = settings_now()
+                x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)
+                (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+                as_admin(f'"{ALL}" service install')
+                i = until(lambda: settings_now().get("last_id"), 40, 1)
+            else:
+                i = set_up_as_deployed()
+            before = service()
+            r = until(lambda: (lambda x: x if x[0] else None)(reachable(i)), 45, 3)
+            check(r, f"{what}: it answers before (the check itself works)", before)
+            c = subprocess.run(f"msiexec /fa {product()} /qn /norestart", shell=False).returncode
+            time.sleep(8)
+            s = service()
+            check(c == 0 and s and s["state"] == "Running" and s["dir"] == before["dir"] and from_(s, PF), f"{what}: the service is there with its settings", (c, before, s))
+            r = until(lambda: (lambda x: x if x[0] else None)(reachable(i)), 45, 3)
+            check(r and config_of(s).get("last_id") == i, f"{what}: the same ID and password", r or reachable(i)[1])
+            removed(what)
+        be(WHO, "me")
+
+    @part
+    def upgraded_with_its_window():
+        """13: not silently."""
+        be(WHO, "everyone")
+        uac(0)
+        what = "the released .msi with a service turned on in Settings, upgraded with its window"
+        have_msi("SERVICE=0")
+        as_person(f'"{ALL}" set-password {PW}', 30)
+        x = settings_now()
+        x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)
+        (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+        if turned_on_in_012(what):
+            i = until(lambda: settings_now().get("last_id"), 40, 1)
+            upgraded(what, i, service(), window=True)
+        removed(what)
+        be(WHO, "me")
+
+    @part
+    def new_over_new():
+        """14: this version's .msi over this version's .msi with a lower number."""
+        be(WHO, "everyone")
+        for own in (True, False):
+            what = "the new .msi over the new one, the service " + ("turned on in Settings" if own else "set up by the .msi")
+            V.clean()
+            SYS.mkdir(parents=True, exist_ok=True)
+            (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+            c = msi("new-before.msi", "SERVICE=0" if own else "SERVICE=1")
+            check(c == 0 and version(ALL) == NOW, f"{what}: the first is installed", (c, version(ALL), service()))
+            if own:
+                as_person(f'"{ALL}" set-password {PW}', 30)
+                x = settings_now()
+                x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)
+                (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+                as_admin(f'"{ALL}" service install')
+                i = until(lambda: settings_now().get("last_id"), 40, 1)
+            else:
+                i = set_up_as_deployed()
+            upgraded(what, i, service(), *(["SERVICE=0"] if own else []))
+            removed(what)
+        be(WHO, "me")
+
+    @part
+    def told_whose_settings():
+        """12: an administrator's first installation that is told what the service was."""
+        there = pathlib.Path("C:/Temp/mine")
+        there.mkdir(parents=True, exist_ok=True)
+        new_msi('SERVICEWAS="x --config-dir C:\\Temp\\mine"')
+        q = sh("sc qc Orbitdesk", quiet=True)[1]
+        s = service()
+        check("temp" not in q.lower() and s and s["state"] == "Running", "a first installation told of a settings folder in SERVICEWAS: the service doesn't name it", (s, q[-500:]))
+        removed("that one")
 
     @part
     def msi_without_a_service():

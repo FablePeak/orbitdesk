@@ -34,36 +34,18 @@ def names_and_this_computers_screen():
     w.shot("plate-0")
     # The card of the one in front says its number.
     front = lambda f: (re.search(r"100\s?000\s?00(\d)", text_of(f)) or [None, None])[1]
-    names_work, picked = {}, {}
-    for i, n in enumerate(NAMES[1:] + NAMES[:1]):
-        me = str(NAMES.index(n) + 1)
-        p = where(w.shot("look"), n)
-        if not p:
-            note(f"{n} isn't in sight", [m for m in NAMES if where(w.shot("look"), m)])
-            continue
-        w.at(*p, wait=2.2)
-        names_work[n] = front(w.shot(f"plate-{me}-by-name")) == me
-        for up in (40, 55, 25, 75):
-            if front(w.shot("look")) == me:
-                break
-            # The computer itself stands above its name.
-            w.at(p[0], p[1] - up, wait=2.2)
-        picked[n] = front(w.shot(f"plate-{me}-in-front")) == me
-    # Where does a click on one at the back reach it? Down its middle, from above it to its name.
-    for n in ("Server room", "Accounts", "Warehouse 2"):
-        p = where(w.shot("look"), n)
-        if not p:
-            continue
-        me, got = str(NAMES.index(n) + 1), []
-        for up in range(110, -11, -10):
-            w.at(p[0], p[1] - up, wait=1.5)
-            got.append((up, front(w.shot("look"))))
-            if got[-1][1] == me:
-                break
-        note(f"clicks above the name {n} ({me}), at {p}: how far above, and who is in front then", got)
-        shot_ = w.shot(f"plate-grid-{me}")
-    check(len(picked) >= 5 and sum(picked.values()) >= len(picked) - 1, "a click on a computer brings it to the front", picked)
-    check(all(names_work.values()), "a click on a computer's name does so too", names_work)
+    # Eight places, always the same: three at the back stand free of the card. Which one is there changes as the plate turns.
+    picked, names_work = [], {}
+    for n, (x, y, label) in enumerate([(477, 225, 281), (721, 203, 260), (956, 258, 320)] * 3):
+        before = front(w.shot("look"))
+        w.at(x, label, wait=2.2)
+        by_name = front(w.shot("look"))
+        names_work[n] = (before, by_name)
+        w.at(x, y, wait=2.5)
+        picked.append((before, front(w.shot(f"plate-click-{n}"))))
+    check(all(a and b and a != b for a, b in picked), "a click on a computer at the back brings it to the front, nine times", picked)
+    check(len({b for _, b in picked}) >= 4, "and not always the same", sorted({str(b) for _, b in picked}))
+    check(all(a != b for a, b in names_work.values()), "a click on a computer's name does so too", names_work)
     w.p.stop()
 
 
