@@ -8,6 +8,7 @@ from x11 import *
 from scaled import *
 
 live.PARTS.clear()
+packages("python3-tk")
 H = {}
 LAYOUTS = {
     "beside": [(0, "1920x1080", "0x0"), (1, "1280x1024", "1920x0")],

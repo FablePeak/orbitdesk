@@ -1,10 +1,7 @@
-win-ends-one
-win-ends-two
-win-ends-service
-win-ends-quit
-win-ends-black
-win-scaled
-lin-ends-old
-lin-cli
-lin-flags
-lin-rules
+lin-scaled-beside
+lin-scaled-above
+lin-scaled-left
+lin-screens
+lin-privacy
+lin-cover
+bench-screen
