@@ -14,6 +14,21 @@
    "name": "probe-linux",
    "os": "ubuntu-24.04",
    "run": "bash tools/live/probe_linux.sh"
+  },
+  {
+   "name": "probe-layouts",
+   "os": "macos-latest",
+   "run": "python3 tools/live/mac_layouts.py"
+  },
+  {
+   "name": "probe-layouts-15",
+   "os": "macos-15",
+   "run": "python3 tools/live/mac_layouts.py"
+  },
+  {
+   "name": "probe-layouts-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py"
   }
  ],
  "linux": [

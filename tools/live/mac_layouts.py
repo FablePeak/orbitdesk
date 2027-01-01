@@ -1,0 +1,57 @@
+"""What macOS itself does with keys and single letters under other keyboard layouts, without Orbitdesk: the measure for what a visitor's keys do there."""
+from live import *
+live_ = WORK / "typed.txt"
+L, P = WORK / "layout", WORK / "press"
+H = {}
+
+
+@part
+def begin():
+    note("macOS", sh(["sw_vers", "-productVersion"], quiet=True)[1].strip())
+    for f, out, fw in (("typed.m", WORK / "typed", "-framework Cocoa"), ("layout.m", L, "-framework Carbon -framework Foundation"), ("press.m", P, "-framework Carbon -framework Cocoa")):
+        c, o = sh(f"clang -fobjc-arc {fw} {ROOT}/tools/live/{f} -o {out}")
+        check(c == 0, f"{f} is built", o[-400:])
+    H["us"] = sh([str(L)], quiet=True)[1].strip()
+
+
+def got(*what):
+    """What is in an empty text box after these keys."""
+    if H.get("t"):
+        H["t"].kill()
+        time.sleep(0.7)
+    live_.unlink(missing_ok=True)
+    H["t"] = Proc([WORK / "typed", live_], "typed")
+    time.sleep(2.5)
+    sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
+    time.sleep(0.8)
+    sh([str(P), *what], 30, quiet=True)
+    time.sleep(0.8)
+    return live_.read_text(encoding="utf-8") if live_.exists() else None
+
+
+@part
+def each_layout():
+    for name in ("US", "French", "German", "Vietnamese", "Russian", "US"):
+        i = "com.apple.keylayout." + name
+        sh([str(L), i], quiet=True)
+        now = sh([str(L)], quiet=True)[1].strip()
+        if not check(now == i, f"{name}: the layout is chosen", now):
+            continue
+        note(f"{name}: the keys it has for these", sh([str(P), "table", "/+*=-.,1!@đă"], quiet=True)[1].strip().replace("\n", " | "))
+        a = "12" if name == "French" else "0"
+        note(f"{name}: one, Control+A, x, Control+E, y by this Mac's own keys", repr(got("=one", a + "+ctrl", "=x", "14+ctrl", "=y")))
+        note(f"{name}: Home and End's other keys, Control and Left, Right", repr(got("=one", "123+ctrl", "=x", "124+ctrl", "=y")))
+        note(f"{name}: letters one by one, each a text of its own", repr(got(*("=" + c for c in "ăđếệắộựỳĐẾ"))))
+        note(f"{name}: two letters a text", repr(got("=ếệ", "=ắộ", "=ựỳ")))
+        note(f"{name}: the same in one text", repr(got("=ếệắộựỳ")))
+        note(f"{name}: a text, then one letter", repr(got("=Ti", "=ế", "=ng")))
+        note(f"{name}: keys 44, 75, 77, 69, 70, without Shift", [repr(got(k)) for k in ("44", "75", "77", "69", "70")])
+        note(f"{name}: and with it", [repr(got(k + "+shift")) for k in ("44", "75", "77", "69", "70")])
+        if name == "Vietnamese":
+            note("Vietnamese: as a person types them there: the letter's key and the mark's", [repr(got(*k)) for k in (("20", "28"), ("20", "25"), ("18", "28"), ("21", "25"), ("33", "25"), ("16", "23"))])
+            shot("vietnamese")
+    sh([str(L), H["us"]], quiet=True)
+
+
+if __name__ == "__main__":
+    main()

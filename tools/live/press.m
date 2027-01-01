@@ -1,0 +1,57 @@
+// Keys pressed on this Mac by this check itself, without Orbitdesk: as from its own keyboard ("0", "0+ctrl", "0+shift": key codes), or a text given to a key event ("=ế"). With "table <signs>": which keys the layout in use has for them.
+#import <Carbon/Carbon.h>
+#import <Cocoa/Cocoa.h>
+
+static void post(CGEventSourceRef s, CGKeyCode k, bool down, CGEventFlags f) {
+    CGEventRef e = CGEventCreateKeyboardEvent(s, k, down);
+    CGEventSetFlags(e, f);
+    CGEventPost(kCGHIDEventTap, e);
+    CFRelease(e);
+    usleep(30000);
+}
+
+int main(int argc, const char **argv) {
+    @autoreleasepool {
+        if (argc > 2 && !strcmp(argv[1], "table")) {
+            NSData *d = (__bridge NSData *)TISGetInputSourceProperty(TISCopyCurrentKeyboardLayoutInputSource(), kTISPropertyUnicodeKeyLayoutData);
+            NSString *signs = [NSString stringWithUTF8String:argv[2]];
+            for (NSUInteger i = 0; i < signs.length; i++) {
+                printf("%s:", [[signs substringWithRange:NSMakeRange(i, 1)] UTF8String]);
+                for (int k = 0; k < 128; k++) for (int shift = 0; shift < 2; shift++) {
+                    UInt32 dead = 0; UniCharCount n = 0; UniChar out[4];
+                    if (!UCKeyTranslate(d.bytes, k, kUCKeyActionDisplay, shift ? 2 : 0, LMGetKbdType(), 0, &dead, 4, &n, out) && n == 1 && out[0] == [signs characterAtIndex:i]) printf(" %d%s", k, shift ? "+shift" : "");
+                }
+                puts("");
+            }
+            return 0;
+        }
+        CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+        for (int i = 1; i < argc; i++) {
+            NSString *a = [NSString stringWithUTF8String:argv[i]];
+            if ([a hasPrefix:@"="]) {
+                NSString *t = [a substringFromIndex:1];
+                UniChar u[20];
+                NSUInteger n = MIN(t.length, 20);
+                [t getCharacters:u range:NSMakeRange(0, n)];
+                CGEventRef e = CGEventCreateKeyboardEvent(s, 0, true);
+                CGEventKeyboardSetUnicodeString(e, n, u);
+                CGEventSetFlags(e, 0);
+                CGEventPost(kCGHIDEventTap, e);
+                CFRelease(e);
+                usleep(60000);
+                continue;
+            }
+            NSArray *p = [a componentsSeparatedByString:@"+"];
+            CGKeyCode k = [p[0] intValue], m = 0;
+            CGEventFlags f = 0;
+            if ([p containsObject:@"ctrl"]) { m = kVK_Control; f = kCGEventFlagMaskControl; }
+            if ([p containsObject:@"shift"]) { m = kVK_Shift; f = kCGEventFlagMaskShift; }
+            if (f) post(s, m, true, f);
+            post(s, k, true, f);
+            post(s, k, false, f);
+            if (f) post(s, m, false, 0);
+            usleep(60000);
+        }
+    }
+    return 0;
+}
