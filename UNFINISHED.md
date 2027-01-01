@@ -10,6 +10,9 @@ full feature list and rounds.
   but have never run.
 - Wayland on a real desktop (GNOME, KDE, sway with a GPU). Only the
   PipeWire picture and the portal's questions were tried; see round 9.
+- "Follow remote cursor" and "follow remote window" under Wayland read
+  XWayland, not the portal: on a scaled desktop they can pick the wrong
+  display.
 - Multiple monitors: the screen picker is built but was only seen with one
   display.
 - Quality presets (Fast, Balanced, Best): built, not tuned on a real network.

@@ -10,7 +10,7 @@ use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
 use x11rb::rust_connection::RustConnection;
 
 /// The X server's monitors (RandR): the outputs that show each, and its place
-/// in the screen's pixels. None when it can't be asked.
+/// in the screen's pixels. The list is empty when it can't be asked.
 pub fn monitors() -> Vec<(Vec<u32>, (i32, i32, u32, u32))> {
     use x11rb::protocol::randr::ConnectionExt as _;
     let ask = || {

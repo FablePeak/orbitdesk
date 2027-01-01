@@ -10,6 +10,23 @@
 //! Elsewhere this does nothing: macOS and Linux show their login screens
 //! through other means (see the service on Linux).
 
+/// Has Windows give this process the places and sizes of displays, pointer and
+/// windows in the screen's own pixels at any scale (per monitor, version 2), as
+/// the capture and the display modes have them. Without it a scaled display's
+/// come divided and the visitor's pointer lands elsewhere. A host without a
+/// window calls this before it asks for any of them; the app's window does it
+/// itself. Elsewhere there is nothing to do.
+pub fn see_real_pixels() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        // SAFETY: a setting of this process, made before any window.
+        if let Err(e) = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } {
+            tracing::warn!("Windows won't give this host the screen's real pixels ({e}): on a scaled display the pointer may land elsewhere");
+        }
+    }
+}
+
 /// Follows the input desktop on one thread.
 #[derive(Default)]
 pub struct Follow {
