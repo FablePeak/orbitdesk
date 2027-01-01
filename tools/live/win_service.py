@@ -47,6 +47,8 @@ def begin():
     d = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk live"
     d.mkdir(exist_ok=True)
     shutil.copy(app(), d / "orbitdesk.exe")
+    # What this program makes is its account's own, not Administrators' (see win_owner.py).
+    sh(["icacls", str(d), "/setowner", "*S-1-5-32-544", "/T"])
     live.APP = str(d / "orbitdesk.exe")
     own("set-password", PW, quiet=True)
     c = json.loads((cfgdir() / "config.json").read_text(encoding="utf-8"))

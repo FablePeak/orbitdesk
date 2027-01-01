@@ -1,4 +1,4 @@
-win-everyone
+win-owner
 win-service
-win-update
 win-p13
+mac-return

@@ -120,6 +120,10 @@
    "run": "python tools/live/win_p13.py"
   },
   {
+   "name": "win-owner",
+   "run": "python tools/live/win_owner.py"
+  },
+  {
    "name": "win-clean",
    "run": "python tools/live/win_clean.py"
   }
@@ -132,6 +136,10 @@
   {
    "name": "mac-all",
    "run": "python3 tools/live/mac_all.py"
+  },
+  {
+   "name": "mac-return",
+   "run": "python3 tools/live/mac_return.py"
   },
   {
    "name": "mac-cover",

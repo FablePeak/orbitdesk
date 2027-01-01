@@ -71,7 +71,7 @@ def typed_shows(pid, name):
     p = where(f, "Remote ID", box=(0, 40, 1100, 700))
     if not p:
         # Something is in the box already: it is above its button.
-        b = where(f, "Connect", box=(60, 150, 400, 150))
+        b = where(f, "Connect", box=(60, 150, 460, 330))
         p = (b[0], b[1] - 58) if b else None
     if p:
         click_at(*p, wait=0.5)
@@ -114,6 +114,8 @@ def copy(name, *args, **more):
 def round_(secs, n):
     """One go: everything set up, the adapter off for `secs`, on again, what there is a minute and a half later."""
     what = f"adapter off for {secs} s"
+    for p in programs():
+        sh(["taskkill", "/F", "/PID", str(p[0])], quiet=True)
     set_resolution(1920, 1080)
     P = {"open": copy(f"{n}-open"), "tray": copy(f"{n}-tray", "--tray"), "host": copy(f"{n}-host")}
     check(until(lambda: big(P["open"].pid) and big(P["host"].pid), 30), f"{what}: the windows are there")
