@@ -368,6 +368,24 @@ def display_driver_restarts():
         u.SetWindowPos(h, W.HWND(0), 0, 0, 1000, 640, 0)
     time.sleep(2)
     d = look("resized")
+    # A window that isn't drawn any more keeps its last picture: what is typed must show.
+    for n, h in hs.items():
+        u.ShowWindow(h, 9)
+        u.SetWindowPos(h, W.HWND(-1), 0, 0, 1100, 700, 0)
+        time.sleep(1)
+        u.SetForegroundWindow(h)
+        r = W.RECT()
+        u.GetWindowRect(h, C.byref(r))
+        b = (max(r.left, 0), max(r.top, 0) + 40, r.right - 10, r.bottom - 10)
+        p = where(shot("look"), "Remote ID", box=b)
+        seen = False
+        if p:
+            click_at(*p, wait=0.5)
+            type_text("123456789")
+            time.sleep(1.5)
+            seen = "123456789" in re.sub(r"\s", "", text_of(shot(f"drv-{n}-typed"), box=b))
+        check(seen, f"the display driver went and came back: {names[n]} shows what is typed into it", p)
+        u.SetWindowPos(h, W.HWND(1), 0, 0, 0, 0, 0x3)
     for n in names:
         note(f"{names[n]}: after minimising and showing it again, after resizing it", (c.get(n), d.get(n)))
         say("\n".join(l for l in ps_[n].text().splitlines() if re.search(r"lost|removed|swap|suspend", l))[-1200:])

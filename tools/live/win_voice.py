@@ -35,6 +35,14 @@ def words_of(box, name):
     return text_of(shot(name), box=box)
 
 
+def button(b, word):
+    """Where a button of the question is: its words on colour are missed by the reader of words, the question beside them isn't."""
+    f = shot("look")
+    p = where(f, word, box=b)
+    q = where(f, "Wants a", box=b)
+    return p or (q and (q[0] + (95 if word == "Answer" else 190), q[1] + 17))
+
+
 @part
 def refused():
     B = H["B"]
@@ -45,7 +53,7 @@ def refused():
     t = words_of(b, "winvoice-asked") if b else ""
     if not check(b and ("Decline" in t or "Answer" in t or "call" in t.lower()), "the person at the host is asked", t[:300] or [x[2:5] for x in windows(H["A"].p.pid)]):
         return
-    p = where(shot("look"), "Decline", box=b)
+    p = button(b, "Decline")
     check(p, "there is Decline", t[:300])
     if p:
         click_at(*p, wait=1)
@@ -62,7 +70,7 @@ def answered_without_devices():
     B.front()
     B.tool("call", wait=1.5)
     b = connection()
-    p = b and where(shot("look"), "Answer", box=b)
+    p = b and button(b, "Answer")
     if not check(p, "asked again, there is Answer", words_of(b, "winvoice-again") if b else "no window"):
         return
     click_at(*p, wait=1.2)
@@ -75,6 +83,7 @@ def answered_without_devices():
     say(H["A"].p.text()[-600:], H["B"].p.text()[-600:])
     time.sleep(1)
     b = connection()
+    shot("winvoice-on-host")
     p = b and where(shot("look"), "Hang up", box=b)
     note("the call is still shown as on at the host", bool(p))
     if p:

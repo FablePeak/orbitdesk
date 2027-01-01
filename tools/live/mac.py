@@ -208,13 +208,15 @@ class Win:
     def connect(self, hid, t=25):
         self.click_text("Home", wait=1.2)
         self.click_text("Enter Remote ID")
-        type_text(hid)
+        type_text(hid, wait=0.8)
         since = len(self.p.text())
-        key("return", 1)
+        key("return", 0.5)
+        shot(f"connect-{self.name}-0")
+        time.sleep(1)
+        shot(f"connect-{self.name}-1")
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.find("Password Required", t=8):
-            # The other computer's window may have come to the front meanwhile.
-            self.front()
             type_text(PW)
+            shot(f"connect-{self.name}-password")
             key("return", 1)
             got = until(lambda: re.search(r"connected to", self.p.text()[since:]), 6)
             check(got, "Enter in the password window sends the password")
@@ -224,6 +226,14 @@ class Win:
                 click_at(b[0] + 128, b[1] + 56, 2)
                 shot("mac-password-ok")
         dismiss(2)
+        if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 4) and not self.find("Password Required", t=1):
+            note(f"{self.name}: Return in the box for the ID did nothing, now the button", self.words()[:200])
+            b = self.box()
+            click_at(b[0] + 210, b[1] + 175, 2)
+            shot(f"connect-{self.name}-button")
+            if self.find("Password Required", t=4):
+                type_text(PW)
+                key("return", 1)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             shot("not-connected")
             raise RuntimeError(f"no session with {hid}; the window says: {self.words()[:400]}; the log: {self.p.text()[since:][-400:]}")

@@ -33,6 +33,7 @@ def names_and_this_computers_screen():
     time.sleep(2)
     last = image(w.shot("plate-0")).resize((240, 160))
     turned = seen = 0
+    names_work = []
     for i, n in enumerate(NAMES[1:] + NAMES[:1]):
         # A click on a computer, or its name, turns the plate so that it comes to the front. Names behind a card come into sight on the way.
         w.key("Escape", wait=0.5)
@@ -41,7 +42,14 @@ def names_and_this_computers_screen():
             note(f"{n} isn't in sight", [m for m in NAMES if where(w.shot("look"), m)])
             continue
         seen += 1
+        small = lambda f: image(f).resize((240, 160))
+        was = small(w.shot("look"))
         w.at(*p, wait=2.2)
+        by_name = sum(1 for p_, q in zip(small(w.shot(f"plate-{i + 1}-name")).getdata(), was.getdata()) if max(abs(x - y) for x, y in zip(p_, q)) > 24) / 38400 > 0.01
+        names_work.append(by_name)
+        if not by_name:
+            # The computer itself stands above its name.
+            w.at(p[0], p[1] - 55, wait=2.2)
         w.shot(f"plate-{i + 1}-card")
         w.key("Escape", wait=1)
         f = w.shot(f"plate-{i + 1}")
@@ -49,6 +57,7 @@ def names_and_this_computers_screen():
         turned += sum(1 for p, q in zip(im.getdata(), last.getdata()) if max(abs(x - y) for x, y in zip(p, q)) > 24) / 38400 > 0.01
         last = im
     check(seen >= 5 and turned == seen, "each computer picked turns the plate", (seen, turned))
+    check(all(names_work), "a click on a computer's name picks it, as one on the computer does", names_work)
     w.p.stop()
 
 

@@ -235,7 +235,7 @@ def end_of_session():
     # Ends with the program: with sound off the bar has other buttons.
     B.p.stop()
     time.sleep(2)
-    B = H["B"] = Win("visitor", B.d)
+    B = H["B"] = Win("visitor", B.d, PULSE_SERVER=H["ps"]["vis"])
     # Somebody else is in already, and their page is in front at the host.
     first = visitor("first", H["id"], "--wait", "600")
     first.wait_for("connected", 20)
@@ -251,7 +251,7 @@ def end_of_session():
     time.sleep(2)
     B.p.stop()
     time.sleep(2)
-    B = H["B"] = Win("visitor", B.d)
+    B = H["B"] = Win("visitor", B.d, PULSE_SERVER=H["ps"]["vis"])
     check(B.connect(H["id"]), "connected again")
     time.sleep(3)
     B.tool("call", wait=1)
@@ -260,8 +260,9 @@ def end_of_session():
     check(level(VIS, 440)[0] > 0.05, "a call in the new session")
     B.p.kill()
     time.sleep(20)
-    until(lambda: streams("host")[1] == "0", 120, 2)
-    check(streams("host")[1] == "0", "the visitor's program killed: the host's microphone is closed again", streams("host"))
+    # "1": the made-up microphone listens to its own source by a stream.
+    until(lambda: int(streams("host")[1]) <= 1, 120, 2)
+    check(int(streams("host")[1]) <= 1, "the visitor's program killed: the host's microphone is closed again", streams("host"))
 
 
 @part
@@ -277,7 +278,9 @@ def no_devices():
     time.sleep(3)
     B.tool("call", wait=1)
     press_host("Answer")
-    time.sleep(3)
+    for i in range(6):
+        B.shot(f"voice-no-devices-{i}")
+        time.sleep(0.4)
     B.shot("voice-no-devices")
     A.shot("voice-no-devices-host")
     note("no sound server on either side: what is said", (text_of(B.shot("look"))[:400], B.p.text()[-300:], A.p.text()[-300:]))

@@ -230,11 +230,14 @@ def switch_in_settings():
     w.click(36, w.size()[1] - 100, wait=1.5)
     f = shot("service-settings")
     check(where(f, "Start with the system", box=w.box()), "Settings has Start with the system", text_of(f, box=w.box())[:400])
-    w.click(884, 385, wait=9)
+    # Further down where a note says that there is no graphics card.
+    p = where(f, "Run as a service", box=w.box())
+    y = p[1] - w.origin()[1] if p else 385
+    w.click(884, y, wait=9)
     shot("service-settings-on")
     check("service: True" in leftovers(), "switched on: the service is there", leftovers())
     note("the page then", w.says()[:500])
-    w.click(884, 385, wait=9)
+    w.click(884, y, wait=9)
     shot("service-settings-off")
     check("service: False" in leftovers(), "switched off: the service is gone", leftovers())
     w.p.stop()

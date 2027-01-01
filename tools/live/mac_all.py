@@ -69,6 +69,39 @@ def session_from_this_mac():
 
 
 @part
+def password_window_and_another_program():
+    """The password is in another program: it comes to the front while the question is open, then Orbitdesk again."""
+    quiet_config("asker")
+    w = Win("asker")
+    w.click_text("Enter Remote ID")
+    type_text(H["id"], wait=0.8)
+    key("return", 1)
+    if not w.find("Password Required", t=10):
+        shot("mac-no-question")
+        w.p.stop()
+        return check(False, "the question for the password", w.words()[:300])
+    sh(["open", "-a", "Finder"], quiet=True)
+    time.sleep(1.5)
+    w.front()
+    f = shot("mac-question-again")
+    check(w.find("Password Required", t=2), "another program in front and back: the question is still there", text_of(f)[:300])
+    n = len(w.p.text())
+    type_text(PW)
+    shot("mac-question-typed")
+    key("return", 1)
+    got = until(lambda: re.search(r"connected to", w.p.text()[n:]), 8)
+    if not check(got, "and what is typed goes into its box, as before"):
+        p = w.find("Remember password", t=2)
+        if p:
+            click_at(p[0], p[1] - 40, 0.5)
+            type_text(PW)
+            shot("mac-question-typed-again")
+            key("return", 1)
+            check(until(lambda: re.search(r"connected to", w.p.text()[n:]), 8), "after a click into the box it does")
+    w.p.stop()
+
+
+@part
 def screenshot():
     w = H["w"]
     d = pathlib.Path.home() / "Pictures" / "Orbitdesk"
@@ -218,10 +251,7 @@ def rdp():
     w.click_text("Enter Remote ID", must=False)
     type_text(H["id"])
     b = w.box()
-    click_at(b[0] + 352, b[1] + 199, wait=1)
-    if not w.find("RDP", t=3):
-        note("the arrow beside Connect needs a second click", True)
-        click_at(b[0] + 352, b[1] + 199, wait=1)
+    click_at(b[0] + 354, b[1] + 175, wait=1)
     shot("mac-more-ways")
     if check(w.find("RDP", t=3), "More ways to connect has RDP", w.words()[:300]):
         w.click_text("RDP", wait=2)
@@ -257,11 +287,16 @@ def reduced_motion():
     t_ = int(time.time())
     peers = {str(100000001 + i): dict(alias=n, hostname=n, username="", os="macos", favorite=False, last=t_ - 60 * i) for i, n in enumerate(("Office PC", "Studio Mac", "Reception", "Warehouse", "Accounts"))}
     quiet_config("motion", recent=list(peers), peers=peers)
+    asks = lambda: sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('Cocoa'); $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion"], quiet=True)[1].strip()
+    note("these machines come with motion reduced", asks())
+    sh("defaults write com.apple.universalaccess reduceMotion -bool false; defaults read com.apple.universalaccess reduceMotion")
+    time.sleep(2)
+    note("and after switching it off", asks())
     w = Win("motion")
     a = moving(w, "mac-motion-on")
     sh("defaults write com.apple.universalaccess reduceMotion -bool true; defaults read com.apple.universalaccess reduceMotion")
     time.sleep(2)
-    say(sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('Cocoa'); $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion"], quiet=True)[1])
+    say(asks())
     b = moving(w, "mac-motion-off-live")
     w.p.stop()
     w = Win("motion")
@@ -378,10 +413,27 @@ def lock():
     asked = dismiss(6)
     note("macOS asks the person at the Mac before it locks for the first time", asked)
     v.done(40)
-    time.sleep(2)
-    c, out = sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('CoreGraphics'); ObjC.import('Foundation'); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGSessionCopyCurrentDictionary())))"])
-    check("CGSSessionScreenIsLocked" in out, "lock locks this Mac", (v.text()[-250:], out[:400]))
+    state = lambda: sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('CoreGraphics'); ObjC.import('Foundation'); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGSessionCopyCurrentDictionary())))"], quiet=True)[1]
+    locked = lambda t: until(lambda: "CGSSessionScreenIsLocked" in state(), t, 1)
+    said = lambda v: "\n".join(l for l in v.text().splitlines() if not l.startswith("frame"))[-300:]
+    first = locked(6)
     shot("mac-locked-screen")
+    note("the first lock, answered by the person at the Mac with Allow", (bool(first), said(v)))
+    ok = first
+    if not ok:
+        v = visitor("v", H["id"], "--action", "lock", "--wait", "4", "--snapshot", OUT / "mac-locked-2.png", log="v-lock-2")
+        v.done(40)
+        ok = locked(6)
+        shot("mac-locked-screen-2")
+    check(ok, "lock locks this Mac, at the latest when it is asked again", (said(v), state()[:300]))
+    if not ok:
+        # Can this machine be locked at all, and by the keys?
+        sh(["cliclick", "kd:ctrl,cmd", "t:q", "ku:ctrl,cmd"])
+        note("control: the same keys pressed by this script lock it", bool(locked(6)))
+        shot("mac-locked-control-keys")
+        sh([sys.executable, "-c", "import ctypes; ctypes.CDLL('/System/Library/PrivateFrameworks/login.framework/Versions/Current/login').SACLockScreenImmediate()"])
+        note("control: the system's own call locks it", bool(locked(6)))
+        shot("mac-locked-control-call")
 
 
 if __name__ == "__main__":

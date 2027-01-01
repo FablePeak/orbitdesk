@@ -104,13 +104,17 @@ def elevation():
     check(pid and elevated(pid) is False, "a host without administrator rights", pid)
     # The person says no: the question is closed for them.
     ps("Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System ConsentPromptBehaviorAdmin 5; Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System PromptOnSecureDesktop 0", quiet=True)
-    v = visitor("v", H["id"], "--action", "elevate", "--wait", "25")
+    v = visitor("v", H["id"], "--action", "elevate", "--wait", "60", log="v-elevate-refused")
     asked = until(lambda: "consent.exe" in sh("tasklist", quiet=True)[1], 20, 0.5)
+    time.sleep(3)
     shot("act-uac")
     check(asked, "Windows asks the person at the computer", v.text()[-300:])
     sh("taskkill /F /IM consent.exe")
-    check(v.wait_for("Elevate failed: .*didn't allow", 15), "refused: the visitor is told", v.text()[-300:])
-    v.done(60)
+    told = v.wait_for("failed: .*didn't allow", 40)
+    check(told, "refused: the visitor is told", "\n".join(l for l in v.text().splitlines() if not l.startswith("frame"))[-500:])
+    note("the question is gone", "consent.exe" not in sh("tasklist", quiet=True)[1])
+    shot("act-uac-after")
+    v.stop()
     check(pid in orbitdesks(), "refused: the host goes on as before")
     # And yes.
     ps("Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System ConsentPromptBehaviorAdmin 0", quiet=True)
@@ -142,10 +146,10 @@ def run_as_administrator_entry():
     # The three dots beside the ID.
     q = where(f, "Your Desktop", box=w.box())
     found = None
-    for dx in (200, 210, 190, 220, 180, 230):
-        if not p:
+    for dx in (184, 190, 178, 196, 172):
+        if not q:
             break
-        click_at(p[0] + dx, p[1], wait=0.8)
+        click_at(q[0] + dx, q[1] + 32, wait=0.8)
         if w.sees("Run with administrator rights", 1.2):
             found = True
             break
