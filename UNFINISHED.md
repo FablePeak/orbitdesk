@@ -434,8 +434,11 @@ Not done or not tested, by system:
   small JavaScript for Automation script through `osascript`, and the visitor
   gets what lies under it (`CGWindowListCreateImage`, which Apple calls
   deprecated; macOS 15 and later capture the window itself otherwise). Sound capture needs macOS 14.6 or later (CoreAudio
-  process tap) and asks for permission once. Lock is the Ctrl+Cmd+Q
-  shortcut through System Events, which needs the Accessibility permission.
+  process tap) and asks for permission once. Lock calls
+  `SACLockScreenImmediate`, which Apple doesn't publish; where it is gone it
+  types Ctrl+Cmd+Q through System Events, which needs the Accessibility
+  permission and locks nothing on macOS 26. Either way it says done only once
+  the session says the screen is locked.
 - Linux: privacy mode needs X11 with the Composite, XFixes and Shape
   extensions; it covers the screen but doesn't block the local keyboard and
   mouse, and it doesn't work on Wayland. Sound needs a PulseAudio server

@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Dieser Computer lässt nur an seinem Server angemeldete Personen zu",
   "error.host.managedNoIncoming": "Dieser Computer nimmt keine eingehenden Sitzungen an (von seiner Organisation verwaltet)",
   "error.host.noCamera": "Dieser Computer hat keine Kamera",
+  "error.host.notLocked": "Der Bildschirm dort wurde nicht gesperrt",
   "error.host.noLinuxAccount": "Es wurde kein Linux-Konto angegeben",
   "error.host.nobodyThere": "Niemand ist an diesem Computer, um anzunehmen",
   "error.host.notAccepted": "Die andere Person hat nicht angenommen",

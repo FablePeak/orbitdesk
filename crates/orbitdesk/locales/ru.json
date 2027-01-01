@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Тот компьютер пускает только вошедших на его сервер",
   "error.host.managedNoIncoming": "Тот компьютер не принимает входящие сеансы (управляется его организацией)",
   "error.host.noCamera": "На том компьютере нет камеры",
+  "error.host.notLocked": "Экран на том компьютере не заблокировался",
   "error.host.noLinuxAccount": "Не указана учётная запись Linux",
   "error.host.nobodyThere": "За тем компьютером никого нет, чтобы принять",
   "error.host.notAccepted": "Собеседник не принял запрос",

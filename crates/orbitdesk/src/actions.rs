@@ -127,8 +127,82 @@ fn ctrl_alt_del() -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn lock() -> Result<()> {
-    // Control+Command+Q, the system's own lock shortcut.
-    cmd("osascript", &["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"])
+    if !mac::lock_at_once() {
+        // Control+Command+Q, the system's own lock shortcut.
+        cmd("osascript", &["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"])?;
+    }
+    // Asked isn't locked: on macOS 26 the shortcut does nothing from here.
+    until_locked(mac::screen_locked, std::time::Duration::from_secs(3))
+}
+
+/// Done only once the screen is locked. Where the session can't be read at all, the asking has to do.
+#[cfg(any(target_os = "macos", test))]
+fn until_locked(locked: impl Fn() -> Option<bool>, within: std::time::Duration) -> Result<()> {
+    let until = std::time::Instant::now() + within;
+    while locked() == Some(false) {
+        if std::time::Instant::now() >= until {
+            bail!("the screen didn't lock");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::{c_char, c_void};
+
+    type Ref = *const c_void;
+    const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> Ref;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanFalse: Ref;
+        fn CFStringCreateWithCString(allocator: Ref, text: *const c_char, encoding: u32) -> Ref;
+        fn CFDictionaryGetValue(dictionary: Ref, key: Ref) -> Ref;
+        fn CFRelease(object: Ref);
+    }
+
+    /// Locks as the Apple menu's Lock Screen does. Apple doesn't publish that call, so it
+    /// is looked up when wanted; false where it isn't there. It asks nobody's permission.
+    pub fn lock_at_once() -> bool {
+        let login = c"/System/Library/PrivateFrameworks/login.framework/Versions/Current/login";
+        let library = unsafe { libc::dlopen(login.as_ptr(), libc::RTLD_NOW) };
+        if library.is_null() {
+            return false;
+        }
+        let found = unsafe { libc::dlsym(library, c"SACLockScreenImmediate".as_ptr()) };
+        if found.is_null() {
+            return false;
+        }
+        // SAFETY: it takes nothing, and what it may return isn't looked at.
+        let lock: unsafe extern "C" fn() = unsafe { std::mem::transmute(found) };
+        unsafe { lock() };
+        true
+    }
+
+    /// Whether the screen of this session is locked; None where the session can't be read.
+    pub fn screen_locked() -> Option<bool> {
+        // SAFETY: what is created or copied is released here; the value belongs to the dictionary.
+        unsafe {
+            let session = CGSessionCopyCurrentDictionary();
+            if session.is_null() {
+                return None;
+            }
+            let key = CFStringCreateWithCString(std::ptr::null(), c"CGSSessionScreenIsLocked".as_ptr(), UTF8);
+            let locked = (!key.is_null()).then(|| {
+                let value = CFDictionaryGetValue(session, key);
+                CFRelease(key);
+                !value.is_null() && value != kCFBooleanFalse
+            });
+            CFRelease(session);
+            locked
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -234,8 +308,26 @@ fn elevate() -> Result<()> {
     bail!("asking for administrator rights is only for Windows computers")
 }
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    #[test]
+    fn locking_is_done_when_the_session_says_so() {
+        let short = Duration::from_millis(250);
+        let looks = std::cell::Cell::new(0);
+        let a_moment_later = || {
+            looks.set(looks.get() + 1);
+            Some(looks.get() > 2)
+        };
+        assert!(super::until_locked(a_moment_later, Duration::from_secs(10)).is_ok());
+        assert_eq!(looks.get(), 3);
+        assert_eq!(super::until_locked(|| Some(false), short).unwrap_err().to_string(), "the screen didn't lock");
+        // A session that can't be read is not a failure.
+        assert!(super::until_locked(|| None, short).is_ok());
+    }
+
+    #[cfg(windows)]
     #[test]
     fn windows_own_programs_are_named_in_full() {
         for name in [r"WindowsPowerShell\v1.0\powershell.exe", "reg.exe", "rundll32.exe", r"..\explorer.exe"] {

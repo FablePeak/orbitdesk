@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Esse computador só admite quem iniciou sessão no servidor dele",
   "error.host.managedNoIncoming": "Esse computador não aceita sessões recebidas (gerido pela organização)",
   "error.host.noCamera": "Esse computador não tem câmera",
+  "error.host.notLocked": "A tela desse computador não foi bloqueada",
   "error.host.noLinuxAccount": "Nenhuma conta Linux foi informada",
   "error.host.nobodyThere": "Não há ninguém nesse computador para aceitar",
   "error.host.notAccepted": "A outra pessoa não aceitou",

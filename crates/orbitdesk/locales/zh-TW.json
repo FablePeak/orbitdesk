@@ -66,6 +66,7 @@
   "error.host.loginRequired": "那台電腦只允許已登入其伺服器的人進入",
   "error.host.managedNoIncoming": "那台電腦不接受連入的工作階段（由其組織管理）",
   "error.host.noCamera": "那台電腦沒有攝影機",
+  "error.host.notLocked": "對方螢幕沒有鎖定",
   "error.host.noLinuxAccount": "未提供 Linux 帳戶",
   "error.host.nobodyThere": "那台電腦前沒有人可以接受",
   "error.host.notAccepted": "對方沒有接受",
