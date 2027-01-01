@@ -89,7 +89,8 @@ def in_the_window():
     w.click_text("Settings", wait=1.2)
     w.click_text("Network", wait=1.2)
     f = w.shot("knock-network")
-    row = next((x for i, x in enumerate(ws := words(f)) if x[0] == "Enable" and i + 2 < len(ws) and ws[i + 1][0] == "direct"), None)
+    ws = words(f)
+    row = next((x for i, x in enumerate(ws) if x[0] == "Enable" and i + 2 < len(ws) and ws[i + 1][0] == "direct"), None)
     if not check(row, "Settings, Network: Enable direct IP access", text_of(f)[:400]):
         return
 
