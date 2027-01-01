@@ -382,14 +382,22 @@ fn appearance(page: Page) -> impl IntoElement {
             },
             || false,
         )))
-        .child(group(|| t!("settings.general.scene").into()).child(ui::choice(
-            scenes,
-            move || cfg.get().scene,
-            move |v| {
-                page.store.choose(|c| c.scene = v);
-            },
-            || false,
-        )))
+        .child(
+            group(|| t!("settings.general.scene").into())
+                .child(ui::choice(
+                    scenes,
+                    move || cfg.get().scene,
+                    move |v| {
+                        page.store.choose(|c| c.scene = v);
+                    },
+                    // The saved choice stays for a computer that can draw it.
+                    move || !page.store.graphics.get().plate(),
+                ))
+                .child(when(
+                    move || !page.store.graphics.get().plate(),
+                    || hint(|| t!("settings.general.sceneNoCard")).test_id("scene-no-card"),
+                )),
+        )
         .child(group(|| t!("settings.general.language").into()).child(ui::pick(
             || t!("settings.general.language").into(),
             languages,

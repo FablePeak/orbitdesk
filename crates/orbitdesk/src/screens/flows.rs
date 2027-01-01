@@ -1635,3 +1635,18 @@ fn one_time_passwords_an_organization_turned_off_cannot_be_made() {
         assert!(!app.screen().enabled(control).unwrap(), "{control}");
     }
 }
+
+/// Without a graphics card the plate is not started: Home is the list, and
+/// Settings says why without changing what was chosen.
+#[test]
+fn without_a_graphics_card_home_is_the_list() {
+    let core = core(NOWHERE, |_| {});
+    let _ = core.graphics.set(crate::graphics::Graphics::Nothing);
+    let mut app = start(core.clone());
+    app.settle();
+    assert!(app.screen().layout("label:en-US.home.orbit").unwrap().is_none(), "a way to the plate");
+    go(&mut app, "Settings");
+    app.wait_for("scene-no-card").unwrap();
+    assert!(app.press("text:Still").is_err(), "the plate can still be asked for");
+    assert_eq!(core.cfg().scene, crate::config::SceneMode::Full, "the saved choice changed");
+}

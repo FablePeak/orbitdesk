@@ -14,6 +14,7 @@ use crate::{
     books::Which,
     config::Config,
     core::{CoreRef, Link},
+    graphics::Graphics,
     ui::Toasts,
 };
 
@@ -73,6 +74,8 @@ pub struct Store {
     pub changes: Signal<u64>,
     /// Home shows the 3D scene rather than the list.
     pub orbit: Signal<bool>,
+    /// What there is to draw with; goes to `Nothing` when the card is lost.
+    pub graphics: Signal<Graphics>,
     /// A session sent the main window to full screen: nothing but the other
     /// computer's screen is shown.
     pub full_screen: Signal<bool>,
@@ -99,6 +102,7 @@ pub struct Store {
 impl Store {
     pub fn new(core: CoreRef, toasts: Toasts) -> Self {
         let cfg = core.cfg();
+        let graphics = core.graphics.get().copied().unwrap_or(Graphics::Card);
         let store = Store {
             core: stored(Handle(core)),
             place: signal(Place::Home),
@@ -113,6 +117,7 @@ impl Store {
             shut: signal(false),
             changes: signal(0),
             orbit: signal(true),
+            graphics: signal(graphics),
             full_screen: signal(false),
             on_top: signal(false),
             sessions: Sessions::new(),

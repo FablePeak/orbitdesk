@@ -415,6 +415,7 @@
   "settings.general.running": "Terpasang dan berjalan. Selama jendela ini terbuka, aplikasi yang berbagi layar; layanan mengambil alih lagi saat Anda menutupnya.",
   "settings.general.scene": "Tampilan 3D",
   "settings.general.sceneFull": "Penuh",
+  "settings.general.sceneNoCard": "Komputer ini tidak memiliki kartu grafis, jadi daftar ditampilkan sebagai pengganti piringan 3D.",
   "settings.general.sceneStill": "Diam",
   "settings.general.separateDisplays": "Tampilkan layar komputer lain di jendela terpisah",
   "settings.general.sessionNotes": "Catatan sesi",

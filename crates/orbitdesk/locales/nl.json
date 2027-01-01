@@ -415,6 +415,7 @@
   "settings.general.running": "Geïnstalleerd en actief. Zolang dit venster open is, deelt de app het scherm; de service neemt het over als het sluit.",
   "settings.general.scene": "3D-scène",
   "settings.general.sceneFull": "Volledig",
+  "settings.general.sceneNoCard": "Deze computer heeft geen grafische kaart, daarom wordt de lijst getoond in plaats van de 3D-schijf.",
   "settings.general.sceneStill": "Stilstaand",
   "settings.general.separateDisplays": "De schermen van de andere computer in aparte vensters tonen",
   "settings.general.sessionNotes": "Sessienotities",

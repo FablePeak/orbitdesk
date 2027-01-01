@@ -415,6 +415,7 @@
   "settings.general.running": "Zainstalowano i działa. Gdy to okno jest otwarte, aplikacja udostępnia ekran; po jego zamknięciu przejmuje usługa.",
   "settings.general.scene": "Scena 3D",
   "settings.general.sceneFull": "Pełna",
+  "settings.general.sceneNoCard": "Ten komputer nie ma karty graficznej, więc zamiast tarczy 3D wyświetlana jest lista.",
   "settings.general.sceneStill": "Nieruchoma",
   "settings.general.separateDisplays": "Pokazuj ekrany drugiego komputera w osobnych oknach",
   "settings.general.sessionNotes": "Notatki z sesji",

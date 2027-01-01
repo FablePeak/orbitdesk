@@ -415,6 +415,7 @@
   "settings.general.running": "Yüklü ve çalışıyor. Bu pencere açıkken ekranı uygulama paylaşır; kapanınca hizmet devralır.",
   "settings.general.scene": "3B sahne",
   "settings.general.sceneFull": "Tam",
+  "settings.general.sceneNoCard": "Bu bilgisayarda ekran kartı yok, bu yüzden 3B tabla yerine liste gösteriliyor.",
   "settings.general.sceneStill": "Durağan",
   "settings.general.separateDisplays": "Diğer bilgisayarın ekranlarını ayrı pencerelerde göster",
   "settings.general.sessionNotes": "Oturum notları",

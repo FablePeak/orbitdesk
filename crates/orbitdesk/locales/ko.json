@@ -415,6 +415,7 @@
   "settings.general.running": "설치되어 실행 중입니다. 이 창이 열려 있는 동안은 앱이 화면을 공유하고, 닫히면 서비스가 이어받습니다.",
   "settings.general.scene": "3D 장면",
   "settings.general.sceneFull": "전체",
+  "settings.general.sceneNoCard": "이 컴퓨터에는 그래픽 카드가 없어 3D 판 대신 목록이 표시됩니다.",
   "settings.general.sceneStill": "정지",
   "settings.general.separateDisplays": "상대 컴퓨터의 화면을 각각 별도 창에 표시",
   "settings.general.sessionNotes": "세션 메모",

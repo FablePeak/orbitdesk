@@ -9,6 +9,7 @@ mod input;
 mod model;
 pub(crate) mod picture;
 mod screen;
+pub(crate) mod soft;
 mod term;
 mod toolbar;
 mod tunnels;
@@ -947,6 +948,7 @@ mod tests {
     use nsh_testing::Headless;
 
     use super::*;
+    use crate::graphics::Graphics;
     use crate::screens::testing::{NOWHERE, core, desktop, start};
     use crate::ui;
 
@@ -1061,7 +1063,8 @@ mod tests {
                                 let dot = controller::Patch { x: 0, y: 0, w: 1, h: 1, rgba: vec![9, 9, 9, 255] };
                                 second.picture().paint((4, 4), &[dot]);
                             }))
-                            .child(ui::button(ui::Look::Soft, || "say-drawn", move || store.sessions.drawn())),
+                            .child(ui::button(ui::Look::Soft, || "say-drawn", move || store.sessions.drawn()))
+                            .child(ui::button(ui::Look::Soft, || "no-card", move || store.graphics.set(Graphics::Nothing)))
                     )
                     .child(sessions())
             });
@@ -1458,6 +1461,28 @@ mod tests {
         let mut app = desktop(Root::of::<Connected>());
         app.wait_for("text:ask-note").unwrap();
         app
+    }
+
+    /// Headless has no graphics card, so nothing draws on the card's surface:
+    /// the processor's way is seen whole.
+    #[test]
+    fn without_a_graphics_card_the_processor_draws_the_screen() {
+        let mut app = two_connected();
+        assert!(app.screen().layout("soft-picture").unwrap().is_none(), "drawn by the processor with a card");
+        app.press("text:no-card").unwrap();
+        app.wait_for("soft-picture").unwrap();
+        assert!(app.screen().layout("remote-picture").unwrap().is_none(), "asked the card");
+        app.press("text:ask-picture").unwrap();
+        // The picture goes up in one of the two images, over the screen's room.
+        let up = (0..100).any(|_| {
+            app.wait(Duration::from_millis(100)).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+            ["soft-below", "soft-above"].iter().any(|image| {
+                let at = app.screen().layout(image).unwrap();
+                at.is_some_and(|at| at.bounds.size.width > nsh_core::geometry::px(500.0))
+            })
+        });
+        assert!(up, "nothing was drawn");
     }
 
     #[test]

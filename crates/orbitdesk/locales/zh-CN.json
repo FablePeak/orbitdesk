@@ -415,6 +415,7 @@
   "settings.general.running": "已安装并在运行。此窗口打开时由应用共享屏幕；关闭后由服务接管。",
   "settings.general.scene": "3D 场景",
   "settings.general.sceneFull": "完整",
+  "settings.general.sceneNoCard": "此电脑没有显卡，因此显示列表，而不是 3D 圆盘。",
   "settings.general.sceneStill": "静止",
   "settings.general.separateDisplays": "在单独的窗口中显示对方电脑的各个屏幕",
   "settings.general.sessionNotes": "会话备注",

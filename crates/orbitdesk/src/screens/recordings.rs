@@ -11,9 +11,10 @@ use nsh_core::prelude::*;
 use nsh_gpu::GpuViewExt;
 
 use super::session::picture::{Picture, Placement, Renderer};
-use super::session::size_words;
+use super::session::{size_words, soft};
 use super::store::{Place, Store, store};
 use crate::controller::Patch;
+use crate::graphics::Graphics;
 use crate::recording::{self, Player};
 use crate::ui::{self, Icon, Look, radius};
 
@@ -531,6 +532,8 @@ fn screen(page: Page) -> View {
             told.0.wake();
         }
     });
+    let store = use_context::<Store>();
+    let soft = computed(move || store.is_some_and(|s| s.graphics.get() == Graphics::Nothing));
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -539,13 +542,32 @@ fn screen(page: Page) -> View {
         .overflow_hidden()
         .bg(crate::ui::theme::terminal_background)
         .on_layout(move |b: &Bounds<Points>| area.set((b.size.width.0, b.size.height.0)))
-        .child(
-            gpu_view()
-                .renderer(move || Renderer::new(Arc::clone(&picture), Arc::clone(&place)))
-                .absolute()
-                .inset_0()
-                .pointer_events(PointerEvents::None),
-        )
+        .child(dynamic(move || {
+            let (picture, place) = (picture.clone(), place.clone());
+            match (soft.get(), store) {
+                (true, Some(store)) => soft::screen(
+                    picture,
+                    untracked(|| store.core()),
+                    move || {
+                        let ((aw, ah), (w, h)) = (area.get_untracked(), frame.get_untracked());
+                        if w == 0 || h == 0 {
+                            return [0.0; 4];
+                        }
+                        let [x, y, pw, ph] = contain((aw, ah), (w as f32, h as f32));
+                        [x * aw, y * ah, pw * aw, ph * ah]
+                    },
+                    move || area.get_untracked(),
+                    || {},
+                )
+                .into_element(),
+                _ => gpu_view()
+                    .renderer(move || Renderer::new(Arc::clone(&picture), Arc::clone(&place)))
+                    .absolute()
+                    .inset_0()
+                    .pointer_events(PointerEvents::None)
+                    .into_element(),
+            }
+        }))
 }
 
 /// Where a `picture` sits in an `area`, as fractions of it, as large as fits

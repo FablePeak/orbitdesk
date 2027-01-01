@@ -415,6 +415,7 @@
   "settings.general.running": "Đã cài và đang chạy. Khi cửa sổ này mở, ứng dụng chia sẻ màn hình; dịch vụ tiếp quản khi cửa sổ đóng.",
   "settings.general.scene": "Cảnh 3D",
   "settings.general.sceneFull": "Đầy đủ",
+  "settings.general.sceneNoCard": "Máy này không có card đồ họa, nên danh sách được hiện thay cho đĩa 3D.",
   "settings.general.sceneStill": "Đứng yên",
   "settings.general.separateDisplays": "Hiển thị các màn hình của máy kia trong các cửa sổ riêng",
   "settings.general.sessionNotes": "Ghi chú phiên",

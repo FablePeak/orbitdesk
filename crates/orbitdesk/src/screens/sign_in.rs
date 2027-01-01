@@ -82,7 +82,10 @@ pub fn sign_in() -> View {
         .relative()
         .overflow_hidden()
         // The plate behind, a veil over it, and the card in the middle.
-        .child(when(move || drawable && store.cfg.get().scene != SceneMode::Off, move || plate(store)))
+        .child(when(
+            move || drawable && store.graphics.get().plate() && store.cfg.get().scene != SceneMode::Off,
+            move || plate(store),
+        ))
         .child(view().absolute().inset_0().bg(ui::theme::veil))
         // As in Settings, not a cover: while this computer's settings are
         // locked there is nothing of the page to reach, and whatever was typed

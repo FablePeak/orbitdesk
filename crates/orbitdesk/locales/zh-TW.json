@@ -415,6 +415,7 @@
   "settings.general.running": "已安裝並在執行。此視窗開啟時由應用程式分享螢幕；關閉後由服務接手。",
   "settings.general.scene": "3D 場景",
   "settings.general.sceneFull": "完整",
+  "settings.general.sceneNoCard": "此電腦沒有顯示卡，因此顯示清單，而非 3D 圓盤。",
   "settings.general.sceneStill": "靜止",
   "settings.general.separateDisplays": "在個別視窗中顯示對方電腦的各個螢幕",
   "settings.general.sessionNotes": "工作階段備註",

@@ -415,6 +415,7 @@
   "settings.general.running": "Installed and running. While this window is open, the app shares the screen instead; the service takes over again when you close it.",
   "settings.general.scene": "3D scene",
   "settings.general.sceneFull": "Full",
+  "settings.general.sceneNoCard": "This computer has no graphics card, so the list is shown instead of the 3D plate.",
   "settings.general.sceneStill": "Still",
   "settings.general.separateDisplays": "Show the other computer's displays in separate windows",
   "settings.general.sessionNotes": "Session notes",
