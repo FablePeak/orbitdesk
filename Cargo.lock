@@ -4407,6 +4407,7 @@ dependencies = [
  "arboard",
  "ashpd",
  "base64 0.22.1",
+ "chrono",
  "cpal",
  "dirs",
  "ed25519-dalek",

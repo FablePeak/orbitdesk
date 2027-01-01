@@ -54,6 +54,8 @@ portable-pty = "0.9"
 vt100 = "0.16"
 if-addrs = "0.16.0"
 rpassword = "7"
+# Files' times on this computer's clock (MIT or Apache-2.0); nsh has it already.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cpal = "0.18"
 opus = "0.4"
 # Hole punching: QUIC over the punched UDP path (the session inside is still Noise).
