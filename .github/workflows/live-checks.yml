@@ -46,7 +46,7 @@ jobs:
         include: ${{ fromJson(needs.plan.outputs.probes) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.minutes || 15 }}
     steps:
       - uses: actions/checkout@v4
       - run: ${{ matrix.run }}

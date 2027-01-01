@@ -9,6 +9,9 @@ NOW = (D["prog-windows"] / "version").read_text().strip()
 if os.environ.get("LIVE_REAL"):
     # Not a made-up higher number: the version as it will be released.
     NEXT, D["prog-windows-next"] = NOW, D["prog-windows"]
+# LIVE_PUBLIC: the release as it is on GitHub, with nothing of ours between; the version is the one that is there.
+PUBLIC = os.environ.get("LIVE_PUBLIC")
+NEXT = PUBLIC or NEXT
 S = {"mode": "newer", "asked": []}
 HOSTS = pathlib.Path(r"C:\Windows\System32\drivers\etc\hosts")
 SETTINGS = pathlib.Path(os.environ["APPDATA"]) / "orbitdesk"
@@ -84,6 +87,8 @@ def begin():
     tesseract()
     server()
     DIST.mkdir()
+    if PUBLIC:
+        return as_published()
     for f in (D["prog-windows-next"] / "dist").iterdir():
         shutil.copy(f, DIST)
     for end in ("macos-aarch64.zip", "macos-x86_64.zip", "linux-x86_64.tar.gz"):
@@ -105,7 +110,29 @@ def begin():
     net(True)
 
 
+def as_published():
+    """The released 0.1.2, and what the public release holds: its files, their sums, and the answer that 0.1.2 asks for."""
+    import hashlib, urllib.request
+    at = f"https://github.com{REPO}/releases/download/"
+    S["released"] = WORK / "released-0.1.2-setup.exe"
+    urllib.request.urlretrieve(f"{at}v0.1.2/orbitdesk-0.1.2-windows-x86_64-setup.exe", S["released"])
+    check("github.com" not in HOSTS.read_text(), "GitHub is GitHub on this machine (the check itself works)")
+    try:
+        j = json.load(urllib.request.urlopen(f"https://api.github.com/repos{REPO}/releases/latest", timeout=30))
+        check(j["tag_name"] == f"v{PUBLIC}" and not j["draft"] and not j["prerelease"], "GitHub's latest release is this one", (j["tag_name"], sorted(a["name"] for a in j["assets"])))
+    except Exception as e:
+        note("GitHub's list of releases, as 0.1.2 asks for it", repr(e))
+    names = [f"orbitdesk-{PUBLIC}-windows-x86_64-setup.exe", "SHA256SUMS.txt"]
+    for n in names:
+        urllib.request.urlretrieve(f"{at}v{PUBLIC}/{n}", DIST / n)
+    sum_ = hashlib.sha256((DIST / names[0]).read_bytes()).hexdigest()
+    check(sum_ in (DIST / names[1]).read_text(), "the installer is the one in SHA256SUMS.txt", sum_)
+
+
 def net(on_):
+    if PUBLIC:
+        return
+
     if on_ and not S.get("srv"):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(WORK / "s.pem", WORK / "s.key")
@@ -135,7 +162,7 @@ def stop_all():
 
 
 def env():
-    e = dict(os.environ, SSL_CERT_FILE=str(CERT), ORBITDESK_SERVER=f"ws://{SERVER}", RUST_LOG="info,wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn")
+    e = dict(os.environ, **({} if PUBLIC else {"SSL_CERT_FILE": str(CERT)}), ORBITDESK_SERVER=f"ws://{SERVER}", RUST_LOG="info,wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn")
     e.pop("ORBITDESK_CONFIG_DIR", None)
     return e
 

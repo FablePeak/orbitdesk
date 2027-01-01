@@ -54,7 +54,7 @@ class PROC(C.Structure):
 def as_person(line, wait=0):
     """A command of the person's, in their own surroundings, in front of this screen."""
     bat = PUB / f"run-{secrets.token_hex(4)}.cmd"
-    bat.write_text(f"@echo off\r\ncd /d %USERPROFILE%\r\nset SSL_CERT_FILE={PUB}\\ca.pem\r\nset ORBITDESK_SERVER=ws://{SERVER}\r\nset RUST_LOG=info\r\n{line}\r\n")
+    bat.write_text(f"@echo off\r\ncd /d %USERPROFILE%\r\n{'' if U.PUBLIC else f'set SSL_CERT_FILE={PUB}/ca.pem'}\r\nset ORBITDESK_SERVER=ws://{SERVER}\r\nset RUST_LOG=info\r\n{line}\r\n")
     si, pi = STARTUP(), PROC()
     si.cb, si.n7, si.show = C.sizeof(si), 1, 0
     if not adv.CreateProcessWithLogonW(WHO, ".", WPW, 1, None, C.create_unicode_buffer(f'cmd.exe /c "{bat}"'), 0x08000000, None, "C:\\", C.byref(si), C.byref(pi)):
@@ -204,7 +204,8 @@ def whose():
     """How rights work on this machine."""
     PUB.mkdir(exist_ok=True)
     sh(["icacls", str(PUB), "/grant", "Everyone:(OI)(CI)RX"], quiet=True)
-    shutil.copy(CERT, PUB / "ca.pem")
+    if not U.PUBLIC:
+        shutil.copy(CERT, PUB / "ca.pem")
     shutil.copy(S["released"], PUB / "setup-012.exe")
     sh(["net", "user", WHO, WPW, "/add", "/y"], quiet=True)
     sh(f"net localgroup Administrators {WHO} /add", quiet=True)
@@ -216,7 +217,8 @@ def whose():
     # A question of Windows for administrator rights is answered with yes, unless a check says otherwise.
     ps(f"Set-ItemProperty '{POLICY}' ConsentPromptBehaviorAdmin 0; Set-ItemProperty '{POLICY}' PromptOnSecureDesktop 0", quiet=True)
     # A program that Windows starts with administrator rights has none of this script's surroundings.
-    sh(f'certutil -addstore Root "{CERT}"', quiet=True)
+    if not U.PUBLIC:
+        sh(f'certutil -addstore Root "{CERT}"', quiet=True)
     # The desktop is the person's own, as at home: the installer asks it for whom to open the program.
     sh(r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v AutoRestartShell /t REG_DWORD /d 0 /f', quiet=True)
     sh("taskkill /F /IM explorer.exe", quiet=True)

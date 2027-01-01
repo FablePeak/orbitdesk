@@ -1,2 +1,1 @@
-mac-release
-mac-release-15
+mac-letter-signed-15
