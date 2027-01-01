@@ -5,7 +5,7 @@ Please report security problems privately through
 not in a public issue. Include what you found, how to reproduce it, and which
 version or commit you tested.
 
-Orbitdesk has no release yet; fixes go to `main` and into the next release.
+Fixes go to `main` and into the next release; only the latest release gets them.
 
 The README's [Security](README.md#security) section describes how sessions,
 passwords and the web console are protected.
