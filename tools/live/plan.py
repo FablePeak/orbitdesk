@@ -20,7 +20,7 @@ if out["bench"] != "[]" and out["linux"] == "[]":
 if (out["next"] != "[]" or out["watched"] != "[]") and out["windows"] == "[]":
     # The update check needs the Windows program as well.
     out["windows"] = json.dumps([dict(CHECKS["windows"][0], sys="windows")])
-if (out["watchedmac"] != "[]" or out["release"] != "[]") and out["macos"] == "[]":
+if out["watchedmac"] != "[]" and out["macos"] == "[]":
     out["macos"] = json.dumps([next(dict(c, sys="macos") for c in CHECKS["macos"] if c["name"] == "mac-start")])
 if "build-only" in want:
     for k in ("linux", "windows", "macos"):

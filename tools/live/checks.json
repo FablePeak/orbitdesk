@@ -829,19 +829,93 @@
  "release": [
   {
    "name": "mac-release",
-   "run": "python3 tools/live/mac_release.py"
+   "run": "python3 tools/live/mac_release.py",
+   "minutes": 40
   },
   {
    "name": "mac-release-15",
    "run": "python3 tools/live/mac_release.py",
-   "os": "macos-15"
+   "os": "macos-15",
+   "minutes": 40
+  },
+  {
+   "name": "mac-letters-signed",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "minutes": 60
+  },
+  {
+   "name": "mac-letters-signed-15",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "os": "macos-15",
+   "minutes": 60
+  },
+  {
+   "name": "mac-letters-intel",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "os": "macos-15-intel",
+   "arch": "x86_64",
+   "minutes": 80
+  },
+  {
+   "name": "mac-held-signed",
+   "run": "python3 tools/live/held.py",
+   "minutes": 45
+  },
+  {
+   "name": "mac-held-signed-15",
+   "run": "python3 tools/live/held.py",
+   "os": "macos-15",
+   "minutes": 45
+  },
+  {
+   "name": "mac-held-intel",
+   "run": "python3 tools/live/held.py",
+   "os": "macos-15-intel",
+   "arch": "x86_64",
+   "minutes": 65
+  },
+  {
+   "name": "mac-letter-signed",
+   "run": "python3 tools/live/mac_letter.py",
+   "minutes": 45
+  },
+  {
+   "name": "mac-letter-signed-15",
+   "run": "python3 tools/live/mac_letter.py",
+   "os": "macos-15",
+   "minutes": 45
+  },
+  {
+   "name": "mac-letter-intel",
+   "run": "python3 tools/live/mac_letter.py",
+   "os": "macos-15-intel",
+   "arch": "x86_64",
+   "minutes": 65
+  },
+  {
+   "name": "mac-input-signed",
+   "run": "python3 tools/live/input_round.py",
+   "minutes": 45
+  },
+  {
+   "name": "mac-input-signed-15",
+   "run": "python3 tools/live/input_round.py",
+   "os": "macos-15",
+   "minutes": 45
+  },
+  {
+   "name": "mac-input-intel",
+   "run": "python3 tools/live/input_round.py",
+   "os": "macos-15-intel",
+   "arch": "x86_64",
+   "minutes": 65
   },
   {
    "name": "mac-release-intel",
-   "run": "cargo build --release --locked -p orbitdeskd && cp target/release/orbitdeskd prog/ && LIVE_ARCH=x86_64 python3 tools/live/mac_release.py",
+   "run": "LIVE_ARCH=x86_64 python3 tools/live/mac_release.py",
    "os": "macos-15-intel",
    "arch": "x86_64",
-   "minutes": 50
+   "minutes": 60
   }
  ]
 }

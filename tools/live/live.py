@@ -280,8 +280,8 @@ def old_program():
     """The released 0.1.2, as it came: the package without an installer."""
     global OLD
     if OLD is None:
-        import shutil, urllib.request
-        f = "windows-x86_64.zip" if WIN else "macos-aarch64.zip" if MAC else "linux-x86_64.tar.gz"
+        import platform, shutil, urllib.request
+        f = "windows-x86_64.zip" if WIN else f"macos-{'x86_64' if platform.machine() == 'x86_64' else 'aarch64'}.zip" if MAC else "linux-x86_64.tar.gz"
         d = WORK / "released-012"
         d.mkdir(exist_ok=True)
         z = WORK / f"released-012-{f}"
