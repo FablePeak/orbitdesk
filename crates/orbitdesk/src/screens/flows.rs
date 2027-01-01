@@ -1454,17 +1454,17 @@ fn the_host_disconnects_one_who_hangs_in_a_download() {
     done.recv_timeout(Duration::from_secs(5)).expect("Disconnect did nothing");
     assert!(host.state.lock().unwrap().incoming.is_empty());
 
-    // Long after the time a goodbye has: the link was dropped without one.
-    std::thread::sleep(Duration::from_secs(7));
+    // Reading again, they find the link gone. Whether the goodbye is still in
+    // it depends on how much this machine's sockets took; that it isn't waited
+    // for beyond its time is tested on a link of a known size, in host.rs.
     go_on.send(()).unwrap();
     let end = Instant::now() + Duration::from_secs(20);
-    let why = loop {
+    loop {
         let event = handle.events.recv_timeout(end.saturating_duration_since(Instant::now()));
-        if let Event::Closed(why) = event.expect("the link is still up") {
-            break why;
+        if let Event::Closed(_) = event.expect("the link is still up") {
+            break;
         }
-    };
-    assert_ne!(why, "session ended", "the goodbye waited for them all along");
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 
