@@ -1,10 +1,1 @@
-mac-lock-menu
-mac-lock-insert
-mac-lock-end
-mac-lock-killed
-mac-lock-fails
-mac-rdp
-mac-all
-win-lock-end
-win-misc
-lin-misc
+win-msi-by-system

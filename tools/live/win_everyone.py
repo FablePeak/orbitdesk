@@ -1178,6 +1178,81 @@ if KIND == "msi":
         be(WHO, "me")
 
     @part
+    def installed_by_system():
+        """Where the service keeps its settings when SYSTEM installs it, as deployment tools do: from a scheduled task, and from a Windows service. And what an account made afterwards begins with."""
+        DEF = pathlib.Path(r"C:\Users\Default\AppData\Roaming\orbitdesk")
+        b, r, e = PUB / "deploy.cmd", PUB / "deploy.txt", PUB / "deploy-env.txt"
+
+        def deployed(way, line):
+            for f in (r, e):
+                f.unlink(missing_ok=True)
+            b.write_text(f'@echo off\r\nset > "{e}"\r\n{line}\r\necho %errorlevel% > "{r}"\r\n')
+            if way == "a scheduled task":
+                sh(f'schtasks /create /tn live-deploy /tr "cmd /c {b}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-deploy', quiet=True)
+            else:
+                # It isn't a real service, so Windows gives up on the first cmd; the second one goes on.
+                sh(f'sc create live-deploy binPath= "cmd.exe /c start /b cmd.exe /c {b}" type= own start= demand & sc start live-deploy & sc delete live-deploy', quiet=True)
+            until(lambda: r.exists() and r.read_text().strip(), 240, 1)
+            time.sleep(6)
+            env = e.read_text(errors="replace") if e.exists() else ""
+            return r.read_text().strip() if r.exists() else None, re.findall(r"^(?:USERPROFILE|APPDATA|USERNAME)=.*", env, re.M)
+
+        def taken_away():
+            s = service()
+            if product():
+                msi("new.msi" if version(ALL) == NEXT else "012.msi", do="/x")
+            elif (PF / "uninstall.exe").exists():
+                sh([PF / "uninstall.exe", "/S"], quiet=True)
+                time.sleep(6)
+            for d in {DEF, SYS, pathlib.Path(s["dir"]) if s and s["dir"] else DEF}:
+                shutil.rmtree(d, ignore_errors=True)
+            V.clean()
+
+        def same_as_the_service(d, n):
+            """An account made now: what its settings have in common with the service's."""
+            u = f"livenew{n}"
+            sh(["net", "user", u, WPW, "/add", "/y"], quiet=True)
+            be(u, "me")
+            try:
+                as_person("whoami > %USERPROFILE%\\who.txt", 60)
+                f = V.SETTINGS / "config.json"
+                a = json.loads((d / "config.json").read_text(encoding="utf-8"))
+                x = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+                return V.HOME.exists(), [k for k in ("keypair", "secret", "uuid", "last_id", "permanent") if x.get(k) and x[k] == a.get(k)]
+            finally:
+                be(WHO, "me")
+
+        taken_away()
+        old = WORK / "released-0.1.2-setup.exe"
+        if old.exists():
+            shutil.copy(old, PUB / "setup-012.exe")
+        lines = {"the .msi": f'msiexec /i "{PUB}\\new.msi" /qn SERVICE=1', "setup /S /ALLUSERS /SERVICE": f'start /wait "" "{PUB}\\setup-new.exe" /S /ALLUSERS /SERVICE /NORUN /RESULT={PUB}\\deploy-said.txt',
+                 "0.1.2's .msi": f'msiexec /i "{PUB}\\012.msi" /qn SERVICE=1', "0.1.2's setup": f'start /wait "" "{PUB}\\setup-012.exe" /S /ALLUSERS /SERVICE'}
+        k = 0
+        for way in ("a scheduled task", "a Windows service"):
+            for n, line in lines.items():
+                if "012.exe" in line and not (PUB / "setup-012.exe").exists():
+                    continue
+                k += 1
+                what = f"{n}, run as SYSTEM by {way}"
+                c, env = deployed(way, line)
+                s = until(service, 20, 1)
+                note(f"{what}: answered, its surroundings, and the service", (c, env, s))
+                if s and s["dir"]:
+                    d = pathlib.Path(s["dir"])
+                    until(lambda: (d / "config.json").exists(), 20, 1)
+                    acl = sh(["icacls", str(d / "config.json")], quiet=True)[1]
+                    everybody = re.findall(r"(?:BUILTIN\\Users|Everyone|Authenticated Users|INTERACTIVE):\S*", acl)
+                    there, same = same_as_the_service(d, k)
+                    if "0.1.2" in n:
+                        note(f"{what}: where the service's settings are, who besides administrators can read them, and what an account made afterwards has of them", (str(d), everybody, there, same))
+                    else:
+                        check(not everybody, f"{what}: only administrators can read the service's settings", (str(d), everybody))
+                        check(there and not same, f"{what}: an account made afterwards has nothing of the service's settings", (there, same))
+                taken_away()
+                check(not service(), f"{what}: taken away again", service())
+
+    @part
     def silently_by_an_administrator():
         silently("administrator")
 

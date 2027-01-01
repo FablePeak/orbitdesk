@@ -298,6 +298,10 @@
    "run": "python tools/live/win_everyone.py msi +repaired_every_way"
   },
   {
+   "name": "win-msi-by-system",
+   "run": "python tools/live/win_everyone.py msi +installed_by_system"
+  },
+  {
    "name": "win-msi-repair-user",
    "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account"
   },
