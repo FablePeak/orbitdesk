@@ -493,7 +493,9 @@ def with_012():
     w.connect(H["id"])
     w.tool("keyboard")
     w.shot("ends-old-visitor-menu")
-    w.click_text("when the session ends")
+    # The words run past what the reader of words takes for one line: by its place under the button.
+    x, y, W, _ = w.geo(until(lambda: w.find("^Remote Desktop$"), 5))
+    w.at(x + W / 2 - 133 + 190, y + 314, wait=1)
     w.key("Escape")
     w.shot("ends-old-visitor-ticked")
     time.sleep(8)

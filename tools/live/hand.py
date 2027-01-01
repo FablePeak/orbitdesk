@@ -2,7 +2,7 @@
 quit <pid>: Quit in the icon's menu. click <pid> <words>...: these words in the program's window, one after the other. black <seconds> <file>: is the screen black, is it locked, looked at all the time."""
 import live, pathlib, sys
 live.OUT = pathlib.Path(r"C:\two\pics")
-live.OUT.mkdir(exist_ok=True)
+live.OUT.mkdir(parents=True, exist_ok=True)
 what, rest = sys.argv[1], sys.argv[2:]
 from win32 import *
 

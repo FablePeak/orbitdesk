@@ -79,30 +79,23 @@ def tags_as_a_filter():
         t = text_of(w.shot(f"cli-tags-{name}"))
         return [n for n, _ in people.values() if n in t]
     check(shown("all") == ["Alpha", "Bravo", "Charlie", "Delta"], "the address book lists all four", shown("all"))
-    w.click_text("office", wait=1)
+    # Small light words on teal, which the reader of words misses: by their place.
+    w.at(681, 175, wait=1)
     a = shown("red")
-    w.click_text("ground", wait=1)
+    w.at(778, 175, wait=1)
     b = shown("red-blue")
     check(a == ["Alpha", "Bravo"] and b == ["Alpha", "Bravo", "Charlie"], "one tag, then two: those that have any of them", (a, b))
 
     def menu(entry):
-        p = where(w.shot("look"), "Untagged")
-        gx, gy, gw, gh = w.geo()
-        # The button with the tag is the one before the plus at the right end of that line.
-        for dx in (70, 110, 150):
-            w.at(gx + gw - dx, p[1], wait=0.7)
-            if where(w.shot("look"), entry):
-                w.click_text(entry, wait=1)
-                return True
-            w.key("Escape")
-        return False
+        w.at(1027, 175, wait=0.8)
+        return w.click_text(entry, wait=1, must=False)
     if check(menu("Filter by intersection"), "the menu of the tags", text_of(w.shot("cli-tags-menu"))[:300]):
         c = shown("both")
         check(c == ["Bravo"], "by intersection: those that have both", c)
         check(menu("Unselect all"), "Unselect all is offered")
         c = shown("none-picked")
         check(len(c) == 4, "unselected: all four again", c)
-        w.click_text("Untagged", wait=1)
+        w.at(884, 175, wait=1)
         c = shown("untagged")
         check(c == ["Delta"], "Untagged: the one without", c)
     w.p.stop()
@@ -284,11 +277,9 @@ def through_a_session():
     v.done(40)
     check("hello from the line" in H["p"].text() or "hello" in H["p"].text(), "connect --chat: arrives", H["p"].text()[-200:])
     c, out = cli("v", "recordings")
-    m = re.search(r"(\S.*\.orbitdesk-rec)", out)
-    check(m, "connect --record, recordings: it is listed", out)
-    if m:
-        name = m.group(1).strip()
-        full = name if os.path.exists(name) else str(next(iter(pathlib.Path.home().rglob("*.orbitdesk-rec")), next(iter(WORK.rglob("*.orbitdesk-rec")), name)))
+    full = next(iter((WORK / "rec-v").glob("*.orbitdesk-rec")), None)
+    check(full and full.stem in out, "connect --record, recordings: it is listed", (out[-400:], full))
+    if full:
         c, out = cli("v", "recordings", "export", full, WORK / "out.avi", "--fps", "10")
         k = sh(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "csv=p=0", WORK / "out.avi"], quiet=True)[1].strip()
         check((WORK / "out.avi").exists() and re.search(r"\d+,\d+,\d+", k), "recordings export: a video that another program reads", (out, k))

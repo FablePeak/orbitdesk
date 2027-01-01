@@ -120,6 +120,10 @@
   {
    "name": "lin-scaled",
    "run": "python3 tools/live/lin_scaled.py"
+  },
+  {
+   "name": "lin-flags",
+   "run": "python3 tools/live/lin_flags.py"
   }
  ],
  "windows": [

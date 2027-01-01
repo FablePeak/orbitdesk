@@ -1,8 +1,11 @@
 """A Windows display at 125, 150 and 200 %: the whole picture, the pointer, privacy mode, and the program's own window."""
-import struct
+import shutil, struct
+import live
+import win_service as S
 from win32 import *
 from scaled import *
 
+live.PARTS.clear()
 H = {}
 STEPS = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500]
 
@@ -59,6 +62,45 @@ def begin():
     quiet_config("v")
 
 
+def awareness(pid):
+    """How Windows treats a program on a display drawn larger: 0 hands it smaller numbers and pictures, 2 the real ones."""
+    a, h = C.c_int(-1), k.OpenProcess(0x1000, False, pid)
+    C.WinDLL("shcore").GetProcessDpiAwareness(W.HANDLE(h), C.byref(a))
+    return a.value
+
+
+def one(what, kind, want, size):
+    """A host of one kind: the picture, the pointer, privacy mode."""
+    if kind == "without a window":
+        p, i = host("host", ORBITDESK_TEST_NO_REBOOT="1")
+        stop = p.stop
+    else:
+        q = Win(f"app-{want}", ORBITDESK_TEST_NO_REBOOT="1")
+        i = until(lambda: config(f"app-{want}").get("last_id"), 20)
+        p, stop = q.p, q.p.stop
+        u.ShowWindow(W.HWND(q.h), 6)
+        time.sleep(1)
+    note(f"{what}: Windows gives it real sizes (2, 1) or smaller ones (0)", awareness(p.pid))
+    u.SetCursorPos(size[0] // 2, size[1] // 2)
+    seen_whole(what, i, shot, size)
+    pointer_lands(what, i, [(100, 100), (size[0] - 20, 60), (60, size[1] - 20), (size[0] - 20, size[1] - 20)], cursor)
+    tag = f"{want}-{'app' if kind == 'with its window' else 'command'}"
+    f = OUT / f"scaled-privacy-{tag}.png"
+    v = visitor("v", i, "--privacy", "--wait", "7", "--snapshot", f, log=f"v-privacy-{tag}")
+    v.wait_for("connected;", 15)
+
+    def covered():
+        # The black window isn't in pictures of the screen; its place is what counts.
+        return [w[4] for w in windows() if w[2] == "OrbitdeskPrivacy"]
+    c = until(covered, 10, 0.3) or []
+    check(any(x <= 0 and y <= 0 and x + w >= size[0] and y + h >= size[1] for x, y, w, h in c), f"{what}, privacy mode: the black window covers the whole display", (c, size))
+    v.done(30)
+    time.sleep(1)
+    d = near(f, shot("scaled-after")) if f.exists() else None
+    check((d or 0) > 24, f"{what}, privacy mode: the visitor sees the whole display", dict(picture=image(f).size if f.exists() else None, dB=d))
+    stop()
+
+
 @part
 def each_scale():
     for want in (100, 125, 150, 175, 200):
@@ -71,23 +113,8 @@ def each_scale():
         if not check(r[1][0] == want, f"{what}: Windows draws at it (the check itself works)", r):
             continue
         size = resolution()
-        p, i = host("host", ORBITDESK_TEST_NO_REBOOT="1")
-        u.SetCursorPos(size[0] // 2, size[1] // 2)
-        seen_whole(what, i, shot, size)
-        pointer_lands(what, i, [(100, 100), (size[0] - 20, 60), (60, size[1] - 20), (size[0] - 20, size[1] - 20)], cursor)
-        f = OUT / f"scaled-privacy-{want}.png"
-        v = visitor("v", i, "--privacy", "--wait", "7", "--snapshot", f, log=f"v-privacy-{want}")
-        v.wait_for("connected;", 15)
-
-        def covered():
-            # The black window isn't in pictures of the screen; its place is what counts.
-            return [w[4] for w in windows() if w[2] == "OrbitdeskPrivacy"]
-        c = until(covered, 10, 0.3) or []
-        check(any(x <= 0 and y <= 0 and x + w >= size[0] and y + h >= size[1] for x, y, w, h in c), f"{what}, privacy mode: the black window covers the whole display", (c, size))
-        v.done(30)
-        d = near(f, shot("scaled-after")) if f.exists() else None
-        check((d or 0) > 24, f"{what}, privacy mode: the visitor sees the whole display", dict(picture=image(f).size if f.exists() else None, dB=d))
-        p.stop()
+        for kind in ("without a window", "with its window"):
+            one(f"{what}, the host {kind}", kind, want, size)
         # The program's own window, to be looked at, and the window of a request.
         q = Win(f"page-{want}")
         time.sleep(2)
@@ -104,7 +131,69 @@ def each_scale():
         check(w and w[0][0] >= 0 and w[0][1] >= 0 and w[0][0] + w[0][2] <= size[0] + 10 and w[0][1] + w[0][3] <= size[1] + 10, f"{what}: the Connection window is whole on the display", (w, size))
         v.done(20)
         q.p.stop()
-    scale(100) if 100 in scale()[1] else None
+
+
+@part
+def the_service():
+    """The host as Windows starts it: in Program Files, for everyone."""
+    d = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk live"
+    d.mkdir(exist_ok=True)
+    shutil.copy(app(), d / "orbitdesk.exe")
+    sh(["icacls", str(d), "/setowner", "*S-1-5-32-544", "/T"], quiet=True)
+    sh(["icacls", str(d), "/reset", "/T"], quiet=True)
+    old, live.APP = app(), str(d / "orbitdesk.exe")
+    try:
+        S.own("set-password", PW, quiet=True)
+        f = S.cfgdir() / "config.json"
+        c = json.loads(f.read_text(encoding="utf-8"))
+        c.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False, language="en")
+        f.write_text(json.dumps(c), encoding="utf-8")
+        if not check(S.own("service", "install")[0] == 0 and until(lambda: "--service" in S.procs(), 20, 1), "the service runs", S.procs()):
+            return
+        i = until(lambda: json.loads(f.read_text(encoding="utf-8")).get("last_id"), 30, 1)
+        time.sleep(4)
+        for want in (100, 150):
+            scale(want)
+            size = resolution()
+            what = f"{want} %, the host as a service"
+            pid = re.search(r"(\d+) s\d+ .*--service", S.procs())
+            note(f"{what}: Windows gives it real sizes (2, 1) or smaller ones (0)", awareness(int(pid.group(1))) if pid else None)
+            u.SetCursorPos(size[0] // 2, size[1] // 2)
+            seen_whole(what, i, shot, size)
+            pointer_lands(what, i, [(100, 100), (size[0] - 20, 60), (60, size[1] - 20), (size[0] - 20, size[1] - 20)], cursor)
+        S.own("service", "uninstall")
+    finally:
+        live.APP = old
+
+
+@part
+def as_in_012():
+    """The released 0.1.2 the same way: is it new?"""
+    import urllib.request
+    z = WORK / "012.zip"
+    urllib.request.urlretrieve("https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-windows-x86_64.zip", z)
+    shutil.unpack_archive(z, WORK / "012")
+    new, size = app(), resolution()
+    scale(150)
+    for kind, args in (("without a window", ["host"]), ("with its window", [])):
+        live.APP = str(next((WORK / "012").rglob("orbitdesk.exe")))
+        name = f"old-{'command' if args else 'app'}"
+        quiet_config(name)
+        p = Proc([app(), *args], name, env_of(name, ORBITDESK_TEST_NO_REBOOT="1"))
+        i = until(lambda: config(name).get("last_id"), 30)
+        time.sleep(5)
+        note(f"0.1.2 {kind}: real sizes (2, 1) or smaller ones (0)", awareness(p.pid))
+        live.APP = new
+        out = {}
+        for q in ((100, 100), (60, size[1] - 20)):
+            v = visitor("v", i, "--move", f"{q[0]},{q[1]}", "--wait", "3", log="v-pointer")
+            v.wait_for("connected;", 15)
+            time.sleep(2)
+            out[q] = cursor()
+            v.done(20)
+        note(f"0.1.2 {kind} at 150 %: where the pointer lands", out)
+        p.kill()
+    scale(100)
 
 
 if __name__ == "__main__":

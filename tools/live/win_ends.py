@@ -10,15 +10,30 @@ live.PARTS.clear()
 H = win_two.H
 HERE = pathlib.Path(__file__).parent
 ALONE = WAY in ("service", "quit", "black")
-LOGS = [TWO / "host.log", TWO / "host.err"]
 
 
-class There:
+class Logs:
+    """Several files as one text to which only the end is added, so that "since then" can be asked of it."""
+
+    def __init__(self, files):
+        self.files, self.at, self.all = files, {}, ""
+
+    def text(self):
+        for p in self.files():
+            b = p.read_bytes() if p.exists() else b""
+            n = self.at.get(p, 0)
+            n = 0 if len(b) < n else n
+            self.all += re.sub(r"\x1b\[[0-9;]*m", "", b[n:].decode("utf-8", "replace"))
+            self.at[p] = len(b)
+        return self.all
+
+
+class There(Logs):
     """The host in the second session."""
     pid = None
 
-    def text(self):
-        return "".join(re.sub(r"\x1b\[[0-9;]*m", "", p.read_bytes().decode("utf-8", "replace")) for p in LOGS if p.exists())
+    def __init__(self):
+        super().__init__(lambda: [TWO / "host.err", TWO / "host.log"])
 
 
 def start_there(kind="command", exe="orbitdesk.exe", name="host"):
@@ -94,7 +109,10 @@ def case(what, do, t=20, locks=1, line=True):
     else:
         time.sleep(t)
         got, took = session_locked(s), None
-    shot("ends-" + re.sub(r"[^a-z0-9]+", "-", what.lower())[:60])
+    try:
+        shot("ends-" + re.sub(r"[^a-z0-9]+", "-", what.lower())[:60])
+    except OSError:
+        say("no picture can be taken of a locked screen")
     said = H["p"].text()[n:]
     check(bool(got) == bool(locks), f"{what}: {'locked' if locks else 'not locked'}", (took, said[-400:], r))
     more = lock_lines()[a:]
@@ -253,10 +271,7 @@ def this_screen_locked_once():
         check(own("service", "install")[0] == 0 and until(lambda: "--service" in procs(), 20, 1), "the service runs", procs())
         H["id"] = until(lambda: json.loads((cfgdir() / "config.json").read_text(encoding="utf-8")).get("last_id"), 30, 1)
 
-        class Service:
-            def text(self):
-                return "".join(re.sub(r"\x1b\[[0-9;]*m", "", p.read_bytes().decode("utf-8", "replace")) for p in sorted(pathlib.Path(os.environ["ProgramData"]).glob("Orbitdesk/**/*.log")) + sorted(cfgdir().glob("**/*.log")))
-        H["p"] = Service()
+        H["p"] = Logs(lambda: sorted(pathlib.Path(os.environ["ProgramData"]).glob("Orbitdesk/**/*.log")) + sorted(cfgdir().glob("**/*.log")))
         H["old"] = "lock at the end" not in H["p"].text() and not H["p"].text()
 
         def stop(what, most):

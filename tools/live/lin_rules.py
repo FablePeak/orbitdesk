@@ -366,7 +366,9 @@ def rules_seen_in_the_window():
     asked = until(lambda: says_dark(shot("rules-asked", H["d"]), "Accept"), 12, 1)
     time.sleep(2)
     check(asked and "connected;" not in v.text(), "ask every time: the right password alone doesn't let in, the person at the computer is asked", (last(v), text_of(shot("rules-asked-2", H["d"]))[:300]))
-    p = where(shot("rules-asked-3", H["d"]), "Accept")
+    # The sentence above it has the word too; the button is the lowest.
+    f = shot("rules-asked-3", H["d"])
+    p = max((q for q in (where(f, "Accept", n) for n in range(4)) if q), key=lambda q: q[1], default=None)
     if p:
         w.at(*p, wait=2)
     check(until(lambda: "connected;" in v.text(), 10), "and Accept lets in", last(v))
@@ -378,16 +380,15 @@ def rules_seen_in_the_window():
 
     # Settings that can't be changed: the same press with and without the rule.
     def press_dark():
-        before = config("host").get("theme")
+        # Theme and language stay free on purpose: a switch that is this computer's.
+        before = {k: x for k, x in config("host").items() if isinstance(x, bool)}
         w.front()
         w.click(36, w.geo()[3] - 101, wait=1.2)
-        f = w.shot("rules-settings")
-        for word in ("Dark", "Light"):
-            if where(f, word):
-                w.click_text(word, wait=1.5)
-                if config("host").get("theme") != before:
-                    return True
-        return False
+        p = where(w.shot("rules-settings"), "Open each session")
+        if not p:
+            raise RuntimeError("the switch isn't in sight")
+        w.at(886, p[1], wait=1.5)
+        return {k: x for k, x in config("host").items() if isinstance(x, bool)} != before
     note("the page", texts(w, "rules-settings-first")[:200])
     w.click(36, w.geo()[3] - 101, wait=1.2)
     for word in ("Appearance", "General"):
