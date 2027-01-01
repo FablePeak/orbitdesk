@@ -39,6 +39,24 @@ int main(int argc, const char **argv) {
             puts("");
             return 0;
         }
+        if (argc > 1 && !strcmp(argv[1], "keys")) {
+            // What each key gives going down, and what the layout shows for it where that is something else.
+            NSData *d = (__bridge NSData *)TISGetInputSourceProperty(TISCopyCurrentKeyboardLayoutInputSource(), kTISPropertyUnicodeKeyLayoutData);
+            for (int k = 0; k < 51; k++) for (int shift = 0; shift < 2; shift++) {
+                printf("%d%s:", k, shift ? "+shift" : "");
+                for (int action = 0; action < 4; action += 3) {
+                    UInt32 dead = 0; UniCharCount n = 0; UniChar out[8];
+                    OSStatus a = UCKeyTranslate(d.bytes, k, action, shift ? 2 : 0, LMGetKbdType(), 0, &dead, 8, &n, out);
+                    printf(action ? " shows" : " down");
+                    if (a) printf(" error %d", (int)a);
+                    for (UniCharCount i = 0; i < n && !a; i++) printf(" %04X", out[i]);
+                    if (dead) printf(" waits");
+                }
+                printf(" | ");
+            }
+            puts("");
+            return 0;
+        }
         // "-private": a source of its own, as Orbitdesk has one.
         bool own = argc > 1 && !strcmp(argv[1], "-private");
         CGEventSourceRef s = CGEventSourceCreate(own ? kCGEventSourceStatePrivate : kCGEventSourceStateHIDSystemState);

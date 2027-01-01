@@ -164,5 +164,27 @@ def all_as_text():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def what_waits():
+    """What the keys of a layout give, and a text after a key that waits and after one that doesn't."""
+    for name, cases in (("Vietnamese", (("s", "1"), ("b", "11"), ("đ", "29"), ("ư", "33"), ("o", "31"), ("i", "34"), ("the acute alone", "28"))), ("French", (("^", "33"), ("`", "42"), ("é", "19"))), ("Spanish-ISO", (("`", "33"), ("´", "39"), ("ñ", "41"))), ("German", (("^", "10"), ("´", "24"))), ("Greek", (("the accent", "41"),))):
+        sh([str(L), "com.apple.keylayout." + name], quiet=True)
+        check(sh([str(L)], quiet=True)[1].strip().endswith(name), f"{name}: the layout is chosen")
+        note(f"{name}: its keys", sh([str(P), "keys"], quiet=True)[1].strip())
+        for what, k in cases:
+            note(f"{name}: the key {what}, then ế b as text", repr(got(k, "=ế", "=b")))
+            note(f"{name}: the key {what}, then the key a", repr(got(k, "12" if name == "French" else "0")))
+    for name, parent, i in (("Telex", "com.apple.inputmethod.VietnameseIM", "com.apple.inputmethod.VietnameseIM.VietnameseSimpleTelex"),):
+        for x in (parent, i):
+            sh([str(L), x], quiet=True)
+        check(sh([str(L)], quiet=True)[1].strip() == i, f"{name}: it is chosen")
+        note(f"{name}: the keys a s", repr(got("0", "1")))
+        note(f"{name}: the keys a a, then ế as text", repr(got("0", "0", "=ế")))
+        note(f"{name}: the keys v i e t, then ế and Space", repr(got("9", "34", "14", "17", "=ế", "49")))
+        note(f"{name}: a and s as texts", repr(got("=a", "=s")))
+        note(f"{name}: the key a, then s as text", repr(got("0", "=s")))
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

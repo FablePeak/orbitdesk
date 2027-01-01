@@ -54,6 +54,11 @@
    "name": "probe-text-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py begin all_as_text"
+  },
+  {
+   "name": "probe-waits-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin what_waits"
   }
  ],
  "linux": [

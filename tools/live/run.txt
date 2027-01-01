@@ -1,1 +1,1 @@
-probe-text-intel
+probe-waits-intel
