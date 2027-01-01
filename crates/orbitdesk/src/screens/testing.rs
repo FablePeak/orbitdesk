@@ -65,10 +65,15 @@ fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut Confi
 /// What is returned hears what is said to them.
 pub fn controlled(core: &CoreRef, remote_config: bool) -> UnboundedReceiver<Msg> {
     let perms = Permissions { remote_config, ..Permissions::ALL };
+    visiting(core, "test", "Visitor (123 456 789)", perms)
+}
+
+/// One more visitor, let in.
+pub fn visiting(core: &CoreRef, session: &str, who: &str, perms: Permissions) -> UnboundedReceiver<Msg> {
     let (to_peer, said) = unbounded_channel();
     core.state.lock().unwrap().admit(Incoming {
-        session: "test".into(),
-        who: "Visitor (123 456 789)".into(),
+        session: session.into(),
+        who: who.into(),
         user: None,
         kind: SessionKind::Control,
         cancel: Arc::new(tokio::sync::Notify::new()),

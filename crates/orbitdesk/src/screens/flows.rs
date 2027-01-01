@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::testing::{
-    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling,
+    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling, visiting,
     start, visitor_apart,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
@@ -1466,6 +1466,43 @@ fn the_host_disconnects_one_who_hangs_in_a_download() {
         }
     }
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A call or a message from one who isn't in front is brought there, as a
+/// request is, unless that would take the card from someone writing in it:
+/// then their tab has a dot.
+#[test]
+fn a_call_or_a_message_comes_to_the_front() {
+    let core = core(NOWHERE, |_| {});
+    let all = orbitdesk_proto::msg::Permissions::ALL;
+    let _first = visiting(&core, "a", "Alice (111 111 111)", all);
+    let _second = visiting(&core, "b", "Bob (222 222 222)", all);
+    let mut app = start(core.clone());
+    go(&mut app, "Incoming");
+    // The same people are in the small window too: look at the page.
+    let page = |what: &str| format!("id:incoming-page >> {what}");
+    app.wait_for(&page("text:111 111 111")).unwrap();
+    app.wait_for_gone(&page("id:tab-dot"), GONE).unwrap();
+    let with = |session: &str, change: &dyn Fn(&mut crate::core::Incoming)| {
+        change(core.state.lock().unwrap().incoming.iter_mut().find(|i| i.session == session).unwrap());
+        core.changed();
+    };
+    let says = |words: &'static str| move |i: &mut crate::core::Incoming| i.chat.push(crate::core::ChatLine { mine: false, text: words.into() });
+    // Bob calls: his card comes to the front, with the question.
+    with("b", &|i| i.call = crate::core::Call::Ringing);
+    app.wait_for(&page("text:222 222 222")).unwrap();
+    app.wait_for(&page("text:Wants a voice call")).unwrap();
+    // Writing to Bob, Alice's message leaves Bob's card where it is.
+    app.type_text(&page("id:reply"), "one moment").unwrap();
+    with("a", &says("hello from Alice"));
+    app.wait_for(&page("id:tab-dot")).unwrap();
+    app.settle();
+    app.wait_for_gone(&page("text:hello from Alice"), GONE).unwrap();
+    // Looked at, it is read; and the next from Bob comes forward by itself.
+    app.press(&page("text:Alice")).unwrap();
+    app.wait_for(&page("text:hello from Alice")).unwrap();
+    with("b", &says("hello from Bob"));
+    app.wait_for(&page("text:hello from Bob")).unwrap();
 }
 
 /// A sound system that doesn't answer, here or there, holds up nothing else in
