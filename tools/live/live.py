@@ -54,7 +54,25 @@ def part(f):
     return f
 
 
+def too_long():
+    """The job would be ended without its log: say what there is, and where it hangs."""
+    import faulthandler
+    faulthandler.dump_traceback(all_threads=True)
+    RESULTS.append(("BROKE", "the whole check took too long", "see where it hangs in the log"))
+    try:
+        finish()
+    finally:
+        os._exit(1)
+
+
 def main():
+    import threading
+    name = pathlib.Path(sys.argv[0]).stem
+    limit = 42 if name.startswith("win_update") else 22
+    if "bench" not in name:
+        t = threading.Timer(limit * 60, too_long)
+        t.daemon = True
+        t.start()
     only, never = [a for a in sys.argv[1:] if not a.startswith("-")], [a[1:] for a in sys.argv[1:] if a.startswith("-")]
     for f in PARTS:
         if only and f.__name__ not in only or f.__name__ in never:
@@ -74,6 +92,11 @@ def main():
                 say("the start broke, so the rest would show nothing")
                 break
     Proc.end_all()
+    finish()
+    sys.exit(1 if any(r[0] in ("FAIL", "BROKE") for r in RESULTS) else 0)
+
+
+def finish():
     (OUT / "results.json").write_text(json.dumps(RESULTS, indent=1, ensure_ascii=False), encoding="utf-8")
     bad = [r for r in RESULTS if r[0] in ("FAIL", "BROKE")]
     lines = ["| | what | detail |", "|---|---|---|"] + ["| {} | {} | {} |".format(r[0], r[1], r[2].replace("\n", " ").replace("|", "/")[:300]) for r in RESULTS]
@@ -81,8 +104,7 @@ def main():
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
     print("\n===== RESULTS\n" + "\n".join(f"{r[0]:5} {r[1]} :: {r[2][:300]}" for r in RESULTS))
-    print(f"===== {sum(r[0] == 'pass' for r in RESULTS)} pass, {len(bad)} fail")
-    sys.exit(1 if bad else 0)
+    print(f"===== {sum(r[0] == 'pass' for r in RESULTS)} pass, {len(bad)} fail", flush=True)
 
 
 # --- programs ------------------------------------------------------------------

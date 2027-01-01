@@ -168,6 +168,43 @@ def run_as_administrator_entry():
 
 
 @part
+def restart_without_the_right():
+    """The real call, in a program that Windows doesn't let restart the computer: its answer shows that it was asked. With the right the machine is gone, and the log with it (job win-restart)."""
+    class PRIV(C.Structure):
+        _pack_ = 4
+        _fields_ = [("luid", C.c_int64), ("attr", W.DWORD)]
+
+    t, r, p_ = W.HANDLE(), W.HANDLE(), PRIV()
+    k.GetCurrentProcess.restype = W.HANDLE
+    adv.OpenProcessToken(W.HANDLE(k.GetCurrentProcess()), 0xF01FF, C.byref(t))
+    adv.LookupPrivilegeValueW(None, "SeShutdownPrivilege", C.byref(p_))
+    if not adv.CreateRestrictedToken(t, 0, 0, None, 1, C.byref(p_), 0, None, C.byref(r)):
+        raise RuntimeError(f"no token: {C.get_last_error()}")
+    quiet_config("host3")
+    log = OUT / "host3.log"
+    bat = WORK / "host3.cmd"
+    e = env_of("host3")
+    bat.write_text("@echo off\r\n" + "".join(f"set {n}={v}\r\n" for n, v in e.items() if n.startswith("ORBITDESK") and n != "ORBITDESK_TEST_NO_REBOOT") + f"set ORBITDESK_TEST_NO_REBOOT=\r\nset RUST_LOG=info\r\n\"{app()}\" host > \"{log}\" 2>&1\r\n")
+
+    class SI(C.Structure):
+        _fields_ = [("cb", W.DWORD), ("a", W.LPWSTR), ("desk", W.LPWSTR), ("b", W.LPWSTR)] + [(f"n{i}", W.DWORD) for i in range(8)] + [("show", W.WORD), ("r2", W.WORD), ("r3", C.c_void_p), ("i", W.HANDLE), ("o", W.HANDLE), ("e", W.HANDLE)]
+
+    class PI(C.Structure):
+        _fields_ = [("p", W.HANDLE), ("t", W.HANDLE), ("pid", W.DWORD), ("tid", W.DWORD)]
+
+    si, pi = SI(), PI()
+    si.cb = C.sizeof(si)
+    if not adv.CreateProcessAsUserW(r, None, C.create_unicode_buffer(f'cmd.exe /c "{bat}"'), None, None, False, 0x08000000, None, None, C.byref(si), C.byref(pi)):
+        raise RuntimeError(f"not started: {C.get_last_error()}")
+    i = until(lambda: config("host3").get("last_id"), 30, 0.5)
+    time.sleep(2)
+    v = visitor("v", i, "--action", "restart", "--wait", "3", log="v-restart")
+    v.done(40)
+    check("can't restart" in v.text(), "restart asks Windows itself, and the visitor is told its answer", v.text()[-300:] + " | " + (log.read_text(errors="replace")[-400:] if log.exists() else ""))
+    sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+
+
+@part
 def restart_for_real():
     """A window that says no to the restart writes down that it was asked; the event log says who asked."""
     guard = WORK / "guard.ps1"

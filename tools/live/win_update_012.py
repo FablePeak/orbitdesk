@@ -335,6 +335,31 @@ if SCOPE == "everyone":
                 check("RUNNING" in s and any("service run" in p[2] for p in now()), f"{what}: the service runs again", s[-200:])
 
 
+if SCOPE == "me":
+
+    @part
+    def with_the_service():
+        """Installed for the person, the service turned on by an administrator: the person's installer may not end the service's program."""
+        for auto in (True, False):
+            what = "me with the service, " + ("by itself" if auto else "Update pressed")
+            S["mode"] = "newer"
+            have_012(auto)
+            sh([EXE, "service", "install"], 60, dict(os.environ, ORBITDESK_CONFIG_DIR=str(SETTINGS)))
+            time.sleep(3)
+            note(f"{what}: the service before", (sh("sc query Orbitdesk", quiet=True)[1][-200:], sh("sc qc Orbitdesk", quiet=True)[1][-400:]))
+            pid = person(EXE)
+            window(pid)
+            time.sleep(0 if auto else 5)
+            c0 = settings_now()
+            if auto or press(pid):
+                after(what, c0, pid, NEXT)
+                s = sh("sc query Orbitdesk", quiet=True)[1]
+                check("RUNNING" in s and any("service run" in p[2] for p in now()), f"{what}: the service still runs", s[-200:])
+                note(f"{what}: files", [x.name for x in EXE.parent.glob("*")])
+            sh("sc stop Orbitdesk & sc delete Orbitdesk", quiet=True)
+            time.sleep(3)
+
+
 @part
 def end_():
     clean()

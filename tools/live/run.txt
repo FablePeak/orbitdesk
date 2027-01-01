@@ -2,10 +2,16 @@ win-nogpu
 win-sso
 win-cover
 win-lock
+win-voice
+win-actions
+win-update
+win-update-012
+win-update-012-all
 lin-nogpu
 lin-cover
 lin-small
 lin-voice
+lin-service
 mac-all
 mac-cover
 bench-clean

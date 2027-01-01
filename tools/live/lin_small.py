@@ -69,6 +69,25 @@ def recording_without_a_picture():
 
 
 @part
+def restart_and_lock():
+    """What the program asks the system for, caught on its way."""
+    b = WORK / "stubs"
+    b.mkdir(exist_ok=True)
+    for n in ("systemctl", "loginctl", "xdg-screensaver"):
+        (b / n).write_text(f"#!/bin/sh\necho {n} \"$@\" >> {WORK}/asked.txt\n")
+        (b / n).chmod(0o755)
+    e = dict(DISPLAY=H["hd"], PATH=f"{b}:{os.environ['PATH']}", ORBITDESK_TEST_NO_REBOOT="")
+    p, i = host("host-stubs", **e)
+    for a in ("restart", "lock"):
+        (WORK / "asked.txt").write_text("")
+        v = visitor("v", i, "--action", a, "--wait", "2", log=f"v-{a}")
+        v.done(40)
+        t = (WORK / "asked.txt").read_text()
+        check(("reboot" if a == "restart" else "lock") in t, f"{a}: the system is asked", (t, v.text()[-200:]))
+    p.stop()
+
+
+@part
 def escape_in_the_chat():
     quiet_config("visitor", default_password=PW)
     w = H["w"] = Win("visitor", xvfb(83))

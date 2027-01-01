@@ -153,18 +153,77 @@ def system_service():
     check(c == 0 and not os.path.exists("/etc/systemd/system/orbitdesk.service") and not sh("pgrep -f '[h]ost --service'", quiet=True)[1].strip(), "uninstall: nothing left of the system's service", sh("systemctl status orbitdesk; ls -la /etc/systemd/system/graphical.target.wants", quiet=True)[1])
 
 
-@part
-def package_removed():
-    """The package goes while the service is on."""
+hosts = lambda: set(sh("pgrep -f '[o]rbitdesk host'", quiet=True)[1].split())
+
+
+def both_on():
     own("service", "install", quiet=True)
     sh(["sudo", "--preserve-env=SUDO_USER", app(), "service", "install", "--system", "--user", ME], 60)
-    sh("sudo apt-get remove -y -qq orbitdesk 2>&1 | tail -3")
     time.sleep(4)
-    note("after the package was removed", sc("systemctl --user is-active orbitdesk; systemctl --user is-enabled orbitdesk; pgrep -af '[o]rbitdesk host'; ls ~/.config/systemd/user; systemctl is-active orbitdesk; systemctl is-enabled orbitdesk; ls -l /etc/systemd/system/orbitdesk.service", True)[1])
+
+
+def over_a_session(cmd, log):
+    """A package handled from a terminal of one of the program's own sessions, which ends with it."""
+    i = json.loads((CFG / "config.json").read_text()).get("last_id")
+    v = visitor("v", i, "--terminal", f"{cmd} > {WORK}/{log}.txt 2>&1; echo ended $? >> {WORK}/{log}.txt", "--wait", "40", log=f"v-{log}")
+    until(lambda: (WORK / f"{log}.txt").exists() and "ended" in (WORK / f"{log}.txt").read_text(), 90, 1)
+    t = (WORK / f"{log}.txt").read_text() if (WORK / f"{log}.txt").exists() else "never ran: " + v.text()[-400:]
+    say(t[-1500:])
+    time.sleep(15)
+    v.stop()
+    return t
+
+
+@part
+def package_upgraded():
+    """A newer package over this one while both services run, from outside and from a session of the program itself."""
+    deb = find("*.deb")
+    both_on()
+    a = hosts()
+    sh(f"sudo dpkg -i {deb} 2>&1 | tail -5")
+    time.sleep(6)
+    b = hosts()
+    old = sh("for p in $(pgrep -f '[o]rbitdesk host'); do sudo readlink /proc/$p/exe; done", quiet=True)[1]
+    check(a and b and not a & b and "deleted" not in old, "upgraded: the services run the new program", (a, b, old))
+    reach("a session after the package was upgraded")
+    a = hosts()
+    t = over_a_session(f"sudo dpkg -i {deb}", "upgrade-inside")
+    b = hosts()
+    old = sh("for p in $(pgrep -f '[o]rbitdesk host'); do sudo readlink /proc/$p/exe; done", quiet=True)[1]
+    check("ended 0" in t and sh("dpkg-query -W -f '${Status}' orbitdesk", quiet=True)[1].strip() == "install ok installed", "upgraded from one of its own sessions: the package manager comes to its end", t[-300:])
+    check(b and not a & b and "deleted" not in old, "and the services run the new program after it", (a, b, old))
+    reach("a session after it was upgraded from a session")
+
+
+def gone(what):
+    time.sleep(4)
+    t = sc("systemctl --user is-active orbitdesk; systemctl --user is-enabled orbitdesk; pgrep -af '[o]rbitdesk'; ls ~/.config/systemd/user; systemctl is-active orbitdesk; systemctl is-enabled orbitdesk; ls -l /etc/systemd/system/orbitdesk.service; ls /run/orbitdesk*", True)[1]
+    check(not hosts() and not UNIT.exists() and not os.path.exists("/etc/systemd/system/orbitdesk.service"), what, t)
+
+
+@part
+def package_removed():
+    """The package goes while both services are on."""
+    deb = find("*.deb")
+    both_on()
+    t = over_a_session("sudo apt-get remove -y -qq orbitdesk", "remove-inside")
+    check("ended 0" in t, "removed from one of its own sessions: the package manager comes to its end", t[-300:])
+    gone("and both services and the program are gone after it")
+    sh(f"sudo dpkg -i {deb} 2>&1 | tail -3")
+    both_on()
+    check(hosts(), "installed again, both services on", hosts())
+    sh("sudo apt-get remove -y -qq orbitdesk 2>&1 | tail -3")
+    gone("removed: both services and the program are gone")
+    check((CFG / "config.json").exists(), "the settings stay after removing")
     os.environ["LIVE_APP"] = find("orbitdesk")
     import live
     live.APP = None
-    reach("the computer can still be reached after the package was removed", 3)
+    i = json.loads((CFG / "config.json").read_text()).get("last_id")
+    v = visitor("v", i, "--wait", "1", log="v-gone")
+    v.done(30)
+    check("connected;" not in v.text(), "nobody reaches this computer any more", v.text()[-200:])
+    sh("sudo apt-get purge -y -qq orbitdesk 2>&1 | tail -3")
+    check(not CFG.exists(), "purged: the settings are gone too", sh(f"ls -la {CFG}", quiet=True)[1])
 
 
 if __name__ == "__main__":

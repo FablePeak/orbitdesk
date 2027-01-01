@@ -106,6 +106,10 @@
   {
    "name": "win-sso",
    "run": "python tools/live/win_sso.py"
+  },
+  {
+   "name": "win-voice",
+   "run": "python tools/live/win_voice.py"
   }
  ],
  "macos": [

@@ -302,9 +302,16 @@ def by_itself():
     say(p.text()[-800:])
     stop_all()
     settings(auto_update=False)
+    # Its service can be turned on in Settings as well.
+    sh([MINE, "service", "install"], 60)
+    time.sleep(3)
+    check("RUNNING" in sh("sc query Orbitdesk", quiet=True)[1], "installed for this user, with the service on")
     sh([MINE.parent / "uninstall.exe", "/S"])
-    time.sleep(6)
-    check(not MINE.exists(), "uninstalled for this user")
+    until(lambda: not MINE.exists(), 30, 1)
+    time.sleep(2)
+    left = [str(x) for x in MINE.parent.glob("*")] if MINE.parent.exists() else []
+    check(not MINE.exists() and "1060" in sh("sc query Orbitdesk")[1], "uninstalled for this user, no service left", left)
+    note("what is left in the folder", left)
 
 
 @part
