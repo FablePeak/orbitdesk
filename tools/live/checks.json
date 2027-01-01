@@ -425,13 +425,18 @@
    "run": "python3 tools/live/mac_beside.py"
   },
   {
-   "name": "mac-14",
-   "run": "LIVE_DMG=1 python3 tools/live/mac_session.py",
-   "os": "macos-14"
-  },
-  {
    "name": "mac-15",
    "run": "LIVE_DMG=1 python3 tools/live/mac_session.py",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-sdk-15",
+   "run": "python3 tools/live/mac_sdk.py",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-15-all",
+   "run": "python3 tools/live/mac_all.py",
    "os": "macos-15"
   }
  ],

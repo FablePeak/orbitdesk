@@ -1,12 +1,2 @@
-lin-beside-012
-mac-14
-mac-15
-mac-session
-mac-cover-012
-mac-scaled
-mac-ends-restart
-mac-ends-off
-win-ends-two
-win-2025
-win-cover-012
-mac-restart-plain
+mac-sdk-15
+mac-15-all
