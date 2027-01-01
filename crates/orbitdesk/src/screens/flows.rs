@@ -1111,8 +1111,21 @@ fn big(file: &Path) {
     std::fs::File::create(file).unwrap().set_len(64 << 20).unwrap();
 }
 
+/// The name a file has while it is on its way.
+fn part_of(file: &Path) -> PathBuf {
+    let mut name = file.file_name().unwrap().to_os_string();
+    name.push(".orbitdesk-part");
+    file.with_file_name(name)
+}
+
+/// Neither `file` nor a part of it is there.
+fn nothing_of(file: &Path) -> bool {
+    !file.exists() && !part_of(file).exists()
+}
+
 /// Waits until some of `file` has been written.
 fn under_way(file: &Path) {
+    let file = &part_of(file);
     let end = Instant::now() + Duration::from_secs(10);
     while !std::fs::metadata(file).is_ok_and(|m| m.len() > 0) {
         assert!(Instant::now() < end, "the transfer never started");
@@ -1162,14 +1175,14 @@ fn file_transfer_turned_off_stops_what_is_under_way() {
     under_way(&there.join("up"));
     allow(false);
     assert_eq!(outcome(&caller, 1), refused, "the upload");
-    assert!(!there.join("up").exists(), "part of the upload was left there");
+    assert!(nothing_of(&there.join("up")), "part of the upload was left there");
 
     allow(true);
     fetch(2, "down");
     under_way(&here.join("down"));
     allow(false);
     assert_eq!(outcome(&caller, 2), refused, "the download");
-    assert!(!here.join("down").exists(), "part of the download was left here");
+    assert!(nothing_of(&here.join("down")), "part of the download was left here");
 
     allow(true);
     std::fs::write(here.join("note"), b"there").unwrap();
@@ -1198,7 +1211,7 @@ fn disconnect_during_an_upload_reads_as_a_disconnect() {
     under_way(&there.join("up"));
     host.state.lock().unwrap().incoming[0].disconnect();
     done.recv_timeout(Duration::from_secs(3)).expect("the session was still on here");
-    assert!(!there.join("up").exists(), "part of the upload was left there");
+    assert!(nothing_of(&there.join("up")), "part of the upload was left there");
     let why = loop {
         if let Event::Closed(why) = caller.events.recv_timeout(Duration::from_secs(10)).expect("they never heard") {
             break why;

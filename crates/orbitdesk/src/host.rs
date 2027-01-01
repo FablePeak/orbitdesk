@@ -1556,7 +1556,8 @@ mod tests {
         assert!(going.cancel.load(Ordering::Relaxed), "still being read");
         assert_eq!(downloads.keys().collect::<Vec<_>>(), [&2]);
         assert_eq!(uploads.expected(), [1]);
-        assert!(dir.join("by hand").exists() && !dir.join("copied").exists());
+        let part = |name: &str| dir.join(format!("{name}.orbitdesk-part"));
+        assert!(part("by hand").exists() && !part("copied").exists() && !dir.join("copied").exists());
         drop(uploads);
         let _ = std::fs::remove_dir_all(&dir);
     }

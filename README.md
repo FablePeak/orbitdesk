@@ -838,6 +838,13 @@ and Windows a second process (`orbitdesk undo-watch`) waits for that and puts
 back what is still as the session left it; failing that, the next Orbitdesk to
 share the computer does.
 
+### Received files
+
+A file that is sent has its name only once it is whole: until then it is
+`name.orbitdesk-part` beside it, which is what stays should either program be
+killed or the power go. No file that was there is written over; the new one
+gets a number, as in `name (1)`.
+
 ### Power actions
 
 The power button in the toolbar has Insert Ctrl+Alt+Del, Lock the screen and
