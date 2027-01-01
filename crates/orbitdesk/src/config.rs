@@ -1,8 +1,9 @@
 //! Local device config, stored as JSON in the user's config directory.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
+use serde_json::Value;
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 use orbitdesk_proto::{
     book::{Book, BookEntry, BookOp},
     config::ProvisionConfig,
@@ -176,6 +177,9 @@ pub struct Config {
     /// Install it without asking (an installed Windows app).
     #[serde(default)]
     pub auto_update: bool,
+    /// The file these came from, as it was last read or written.
+    #[serde(skip)]
+    pub(crate) disk: OnDisk,
 }
 
 fn six() -> u8 {
@@ -580,6 +584,131 @@ fn path() -> PathBuf {
     dir().join("config.json")
 }
 
+/// The file a program's settings came from, and what it held: how the program
+/// tells what another one (`orbitdesk set-password` while the app is open, say)
+/// put there since.
+#[derive(Clone, Default)]
+pub(crate) struct OnDisk {
+    file: Option<(PathBuf, Vec<u8>)>,
+    /// What was taken over changed how the server is reached.
+    moved: bool,
+}
+
+/// Never a difference between two sets of settings.
+impl PartialEq for OnDisk {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// The settings as the file should hold them: `base` is what it held when these
+/// were last read or written, `mine` is what is here, `theirs` what it holds
+/// now. What only they changed is theirs, what was changed here stays; of two
+/// lists of computers or tags, what either added or removed counts.
+fn merged(base: &Value, mine: &Value, theirs: &Value) -> Value {
+    let mut out = merge_one(Some(base), Some(mine), Some(theirs)).unwrap_or_else(|| mine.clone());
+    for list in ["book", "tags"] {
+        let [b, m, t] = [base, mine, theirs].map(|v| v.get(list).and_then(Value::as_array));
+        let (Some(b), Some(m), Some(t)) = (b, m, t) else { continue };
+        let mut both: Vec<Value> = m.iter().filter(|x| !b.contains(x) || t.contains(x)).cloned().collect();
+        for x in t {
+            if !b.contains(x) && !both.contains(x) {
+                both.push(x.clone());
+            }
+        }
+        out[list] = Value::Array(both);
+    }
+    out
+}
+
+fn merge_one(base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    if mine == base {
+        return theirs.cloned();
+    }
+    if theirs == base {
+        return mine.cloned();
+    }
+    // Both changed it: a computer's or a setting's parts are taken one by one.
+    match (mine, theirs) {
+        (Some(Value::Object(m)), Some(Value::Object(t))) => {
+            let keys = m.keys().chain(t.keys().filter(|k| !m.contains_key(*k)));
+            let part = |k: &String| merge_one(base.and_then(|b| b.get(k)), m.get(k), t.get(k)).map(|v| (k.clone(), v));
+            Some(Value::Object(keys.filter_map(part).collect()))
+        }
+        _ => mine.cloned(),
+    }
+}
+
+/// How long a program that has settings to write waits for another's turn with
+/// the file, and one that only looks, which the window may be waiting for.
+const TO_WRITE: Duration = Duration::from_secs(2);
+const TO_READ: Duration = Duration::from_millis(100);
+
+/// Held while the settings file is read and written, so that no two programs do
+/// it at once.
+fn lock(file: &std::path::Path, wait: Duration) -> Result<std::fs::File> {
+    let path = file.with_extension("lock");
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        // For reading only, where another account made it: enough to lock it.
+        .or_else(|_| std::fs::File::open(&path))
+        .with_context(|| format!("can't open {}", path.display()))?;
+    // Nobody holds it for longer than a read and a write, so one who does is
+    // stuck: nothing waits for that one for good.
+    let since = std::time::Instant::now();
+    loop {
+        match held.try_lock() {
+            Ok(()) => return Ok(held),
+            Err(std::fs::TryLockError::WouldBlock) if since.elapsed() < wait => std::thread::sleep(Duration::from_millis(4)),
+            Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!("another Orbitdesk program is holding the settings ({})", path.display()),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+}
+
+/// A command run as root (`sudo orbitdesk set-password`) leaves the file to the
+/// account whose settings these are, which could not read it otherwise.
+fn keep_owner(new: &std::path::Path, old: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(was) = std::fs::metadata(old) {
+            // Nobody but root can do this, and nobody else needs to.
+            let _ = std::os::unix::fs::chown(new, Some(was.uid()), Some(was.gid()));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (new, old);
+}
+
+/// Held by a program that takes over what is written to the settings while it
+/// runs, so that a command can tell whether the one running is such a program.
+pub struct Watching(#[allow(dead_code)] std::fs::File);
+
+fn watch_file() -> Option<std::fs::File> {
+    std::fs::create_dir_all(dir()).ok()?;
+    std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir().join("config.watch")).ok()
+}
+
+/// Says that this program is one of them, for as long as what is returned is kept.
+pub fn watching() -> Option<Watching> {
+    let file = watch_file()?;
+    file.try_lock_shared().ok()?;
+    Some(Watching(file))
+}
+
+/// Whether one of them is running.
+pub fn watched() -> bool {
+    watch_file().is_some_and(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
 /// Provisioning found at start.
 #[derive(Default)]
 struct Found {
@@ -688,9 +817,16 @@ fn apply_provision(cfg: &mut Config, found: Found) -> Result<(), String> {
 
 impl Config {
     pub fn load() -> Result<Self> {
+        Self::load_at(path())
+    }
+
+    /// The settings kept in `file`.
+    pub(crate) fn load_at(file: PathBuf) -> Result<Self> {
         let prov = provision();
-        let mut cfg = match std::fs::read_to_string(path()) {
-            Ok(s) => serde_json::from_str::<Config>(&s)?,
+        let _held = lock(&file, TO_WRITE)?;
+        let read = std::fs::read_to_string(&file);
+        let mut cfg = match &read {
+            Ok(s) => serde_json::from_str::<Config>(s)?,
             Err(_) => Config {
                 server: std::env::var("ORBITDESK_SERVER").unwrap_or_else(|_| format!("ws://127.0.0.1:{}", orbitdesk_proto::DEFAULT_HTTP_PORT)),
                 uuid: uuid::Uuid::new_v4().to_string(),
@@ -745,17 +881,24 @@ impl Config {
                 proxy: None,
                 check_updates: true,
                 auto_update: false,
+                disk: OnDisk::default(),
             },
         };
+        cfg.disk = OnDisk { file: Some((file, read.unwrap_or_default().into_bytes())), moved: false };
         if let Err(e) = apply_provision(&mut cfg, prov) {
             tracing::warn!("{e}");
         }
-        cfg.apply_fixed_options();
-        if let Ok(s) = std::env::var("ORBITDESK_SERVER") {
-            cfg.server = s;
-        }
-        cfg.save()?;
+        cfg.apply_overrides();
+        cfg.write()?;
         Ok(cfg)
+    }
+
+    /// What holds whatever the file says.
+    fn apply_overrides(&mut self) {
+        self.apply_fixed_options();
+        if let Ok(s) = std::env::var("ORBITDESK_SERVER") {
+            self.server = s;
+        }
     }
 
     /// The server settings as one line to paste on another computer
@@ -781,13 +924,104 @@ impl Config {
         (!rest.is_empty() && !rest.contains(char::is_whitespace) && !rest.contains('/')).then(|| format!("{scheme}://{rest}"))
     }
 
-    pub fn save(&self) -> Result<()> {
-        std::fs::create_dir_all(dir())?;
-        let p = path();
+    /// Where these settings are kept.
+    fn file(&self) -> PathBuf {
+        self.disk.file.as_ref().map_or_else(path, |(file, _)| file.clone())
+    }
+
+    /// Writes the settings, after taking over what another program wrote to the
+    /// file meanwhile, so that neither's change is lost.
+    pub fn save(&mut self) -> Result<()> {
+        let _held = lock(&self.file(), TO_WRITE)?;
+        self.take_over()?;
+        self.write()
+    }
+
+    /// Writes the file. The caller holds its lock.
+    fn write(&mut self) -> Result<()> {
+        let p = self.file();
+        if let Some(folder) = p.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
         let tmp = p.with_extension("tmp");
-        write_private(&tmp, &serde_json::to_vec_pretty(self)?)?;
+        let bytes = serde_json::to_vec_pretty(self)?;
+        write_private(&tmp, &bytes)?;
+        keep_owner(&tmp, &p);
         std::fs::rename(tmp, p)?;
+        if let Some((_, seen)) = &mut self.disk.file {
+            *seen = bytes;
+        }
         Ok(())
+    }
+
+    /// Takes over what another program wrote to the file, without writing it.
+    /// True when something here changed.
+    pub fn reread(&mut self) -> bool {
+        // Settings that came from no file have nothing to follow.
+        if self.disk.file.is_none() {
+            return false;
+        }
+        // Whoever is writing it now has not finished: the next time, then.
+        match lock(&self.file(), TO_READ).and_then(|_held| self.take_over()) {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::debug!("reading config: {e:#}");
+                false
+            }
+        }
+    }
+
+    /// Takes into these settings what another program wrote to the file since
+    /// this one read or wrote it. What was changed here since then stays. True
+    /// when something here changed. The caller holds the file's lock.
+    fn take_over(&mut self) -> Result<bool> {
+        let Some((file, seen)) = &self.disk.file else { return Ok(false) };
+        let now = match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            // Never written over, then, what can't be read.
+            Err(e) => return Err(e).with_context(|| format!("can't read {}", file.display())),
+        };
+        if now == *seen {
+            return Ok(false);
+        }
+        // What doesn't read as settings (half written by hand, say) doesn't count.
+        let (Ok(base), Ok(theirs)) = (serde_json::from_slice::<Config>(seen), serde_json::from_slice::<Config>(&now)) else {
+            return Ok(false);
+        };
+        let file = file.clone();
+        let mine = serde_json::to_value(&*self)?;
+        let merged = merged(&serde_json::to_value(base)?, &mine, &serde_json::to_value(theirs)?);
+        let mut changed = false;
+        if merged != mine {
+            match serde_json::from_value::<Config>(merged) {
+                Ok(mut new) => {
+                    new.disk = std::mem::take(&mut self.disk);
+                    let connected_by = self.connected_by();
+                    *self = new;
+                    self.apply_overrides();
+                    self.disk.moved |= self.connected_by() != connected_by;
+                    changed = true;
+                    tracing::info!("settings taken over from {}", file.display());
+                }
+                Err(e) => tracing::warn!("settings written by another program don't fit these: {e}"),
+            }
+        }
+        if let Some((_, seen)) = &mut self.disk.file {
+            *seen = now;
+        }
+        Ok(changed)
+    }
+
+    /// What the connection to the server is made with.
+    fn connected_by(&self) -> (String, Option<ProxySetting>, Option<String>) {
+        (self.server.clone(), self.proxy.clone(), self.account_token.clone())
+    }
+
+    /// Whether what was taken over from the file changed the server, the proxy
+    /// or the account, since this was last asked.
+    pub(crate) fn take_moved(&mut self) -> bool {
+        std::mem::take(&mut self.disk.moved)
     }
 
     pub fn set_permanent(&mut self, pw: Option<&str>) {
@@ -1565,3 +1799,132 @@ mod provision_tests {
 
 /// The frame rate a session may ask for when no strategy sets one.
 pub const DEFAULT_MAX_FPS: u16 = 240;
+
+/// Two programs with one settings file: the app (or a host) that runs, and a
+/// command (`orbitdesk set-password`) beside it.
+#[cfg(test)]
+mod shared_file_tests {
+    use super::*;
+
+    /// The settings as two programs loaded them, from a file of the test's own.
+    fn two(name: &str) -> (PathBuf, Config, Config) {
+        let folder = std::env::temp_dir().join(format!("orbitdesk-shared-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let file = folder.join("config.json");
+        let running = Config::load_at(file.clone()).unwrap();
+        let command = Config::load_at(file.clone()).unwrap();
+        (file, running, command)
+    }
+
+    fn written(file: &std::path::Path) -> Config {
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn what_a_command_writes_is_taken_over() {
+        let (_, mut running, mut command) = two("taken");
+        assert!(!running.reread());
+        command.set_permanent(Some("known to one"));
+        command.save().unwrap();
+        assert!(running.reread());
+        assert_eq!(running.permanent, command.permanent);
+        // Nothing the connection is made with changed.
+        assert!(!running.take_moved());
+        command.set_permanent(None);
+        command.direct_access = true;
+        command.server = "ws://other:21800".into();
+        command.save().unwrap();
+        assert!(running.reread());
+        assert!(running.permanent.is_none() && running.direct_access && running.server == "ws://other:21800");
+        assert!(running.take_moved() && !running.take_moved());
+        assert!(!running.reread());
+    }
+
+    #[test]
+    fn neither_change_is_lost() {
+        let (file, mut running, mut command) = two("neither");
+        // Saved by the command first, then by a window that hasn't looked.
+        command.set_permanent(Some("new"));
+        command.save().unwrap();
+        running.theme = ThemePref::Dark;
+        running.save().unwrap();
+        assert_eq!(written(&file).permanent, command.permanent);
+        assert_eq!(written(&file).theme, ThemePref::Dark);
+        assert_eq!(running.permanent, command.permanent);
+        // And a command that loaded before a window's change, and saves after it.
+        let mut stale = Config::load_at(file.clone()).unwrap();
+        running.quality = Quality::Best;
+        running.save().unwrap();
+        stale.direct_access = true;
+        stale.save().unwrap();
+        assert!(written(&file).quality == Quality::Best && written(&file).direct_access);
+        assert!(stale.quality == Quality::Best);
+        // The same setting, by both: the one who saves last.
+        command.server = "ws://first".into();
+        command.save().unwrap();
+        running.server = "ws://second".into();
+        running.save().unwrap();
+        assert_eq!(written(&file).server, "ws://second");
+    }
+
+    #[test]
+    fn computers_and_tags_of_both_are_kept() {
+        let (file, mut running, mut command) = two("lists");
+        running.book_add("111111111", None, &["work".into()]);
+        running.save().unwrap();
+        command.reread();
+        // Both add, and one takes out what the other leaves.
+        command.book_add("222222222", Some("Nas"), &["home".into()]);
+        command.save().unwrap();
+        running.book_add("333333333", None, &[]);
+        running.remember_peer("111111111", None);
+        running.save().unwrap();
+        let all = written(&file);
+        assert_eq!(all.book.len(), 3, "{:?}", all.book);
+        assert!(all.tags.contains(&"home".into()) && all.tags.contains(&"work".into()));
+        assert_eq!(all.peers["222222222"].alias, "Nas");
+        command.reread();
+        command.book_remove("111111111");
+        command.save().unwrap();
+        running.book_add("444444444", None, &[]);
+        running.save().unwrap();
+        assert_eq!(written(&file).book, ["333333333", "222222222", "444444444"].map(String::from).to_vec().into_iter().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_half_written_file_does_not_count() {
+        let (file, mut running, mut command) = two("half");
+        let whole = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+        assert!(!running.reread());
+        assert_eq!(running.server, command.server);
+        // Nor an empty one; the next save makes it whole.
+        std::fs::write(&file, b"").unwrap();
+        assert!(!running.reread());
+        running.theme = ThemePref::Light;
+        running.save().unwrap();
+        assert_eq!(written(&file).theme, ThemePref::Light);
+        // One that finishes is taken over.
+        command.reread();
+        command.set_permanent(Some("new"));
+        command.save().unwrap();
+        assert!(running.reread() && running.permanent.is_some());
+    }
+
+    #[test]
+    fn a_held_file_is_waited_for_and_not_for_good() {
+        let (file, mut running, mut command) = two("held");
+        command.set_permanent(Some("new"));
+        command.save().unwrap();
+        let held = lock(&file, TO_WRITE).unwrap();
+        // Looking gives up soon, and takes it over once the file is free.
+        let started = std::time::Instant::now();
+        assert!(!running.reread());
+        assert!(started.elapsed() < TO_WRITE, "{:?}", started.elapsed());
+        let started = std::time::Instant::now();
+        assert!(running.save().is_err());
+        assert!(started.elapsed() >= TO_WRITE, "{:?}", started.elapsed());
+        drop(held);
+        assert!(running.reread() && running.permanent.is_some());
+    }
+}

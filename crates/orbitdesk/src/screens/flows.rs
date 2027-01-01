@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::testing::{
-    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, core_on, go, host_apart, sign_in_server, sign_in_server_telling, visiting,
+    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, core_on, following, go, host_apart, sign_in_server, sign_in_server_telling, visiting,
     start, visitor_apart,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
@@ -603,6 +603,43 @@ fn what_settings_opened_closes_when_they_lock() {
     app.wait_for("new-id").unwrap();
     lock();
     app.wait_for_gone("new-id", GONE).unwrap();
+}
+
+/// `orbitdesk set-password` and `set-server` beside the open window.
+#[test]
+fn what_a_command_writes_shows_in_the_open_window() {
+    let folder = std::env::temp_dir().join(format!("orbitdesk-window-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let file = folder.join("config.json");
+    let mut cfg = Config::load_at(file.clone()).unwrap();
+    (cfg.server, cfg.language, cfg.check_updates) = (NOWHERE.into(), "en".into(), false);
+    cfg.save().unwrap();
+    let engine = following(cfg);
+    let mut app = start(engine.clone());
+    go(&mut app, "Settings");
+    app.press("role:tab >> text:Security").unwrap();
+    app.wait_for("text:/^Set a permanent password/").unwrap();
+    assert!(app.screen().layout("remove-permanent-password").unwrap().is_none());
+
+    let mut command = Config::load_at(file.clone()).unwrap();
+    command.set_permanent(Some(PASSWORD));
+    command.save().unwrap();
+    // Set: it can be removed.
+    app.wait_for("remove-permanent-password").unwrap();
+
+    // The server too: the box shows it, and the connection is made anew.
+    app.press("role:tab >> text:Network").unwrap();
+    app.wait_for("server").unwrap();
+    let server = sign_in_server();
+    command.server = server.clone();
+    command.save().unwrap();
+    app.wait_until("the new server is shown", GONE, |s| s.input_text("server").unwrap_or_default() == Some(server.as_str())).unwrap();
+    app.wait_until("connected to it", GONE, |_| engine.state.lock().unwrap().link == Link::Online).unwrap();
+    // A change made in the window keeps what the command wrote.
+    engine.update_cfg(|c| c.punch = false);
+    let written = Config::load_at(file).unwrap();
+    assert!(!written.punch && written.permanent == command.permanent && written.server == server);
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

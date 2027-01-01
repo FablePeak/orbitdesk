@@ -1331,6 +1331,9 @@ fn network(page: Page) -> View {
 fn server(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
     let address = signal(cfg.get_untracked().server.clone());
+    // A server set from elsewhere (the command line, say) shows at once.
+    let saved = computed(move || cfg.with(|c| c.server.clone()));
+    effect(move || address.set(saved.get()));
     let locked = move || cfg.get().locked();
     let save = move |server: String| {
         address.set(server.clone());

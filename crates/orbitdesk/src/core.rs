@@ -376,6 +376,15 @@ impl Core {
         });
         let c = core.clone();
         rt.spawn(async move { c.rendezvous_loop().await });
+        // What another program writes to the settings file (`orbitdesk
+        // set-password`, say) counts here too.
+        let c = core.clone();
+        rt.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                c.reread_cfg();
+            }
+        });
         if !host {
             return core;
         }
@@ -400,6 +409,26 @@ impl Core {
 
     pub fn cfg(&self) -> Config {
         self.state.lock().unwrap().cfg.clone()
+    }
+
+    /// Takes over what another program wrote to the settings file.
+    pub fn reread_cfg(&self) {
+        let mut st = self.state.lock().unwrap();
+        let old = (st.cfg.otp_length(), st.cfg.otp_digits);
+        let changed = st.cfg.reread();
+        // Also what saving the settings took over on the way.
+        let moved = st.cfg.take_moved();
+        if moved {
+            transport::set_proxy(st.cfg.proxy());
+            self.reconnect.notify_waiters();
+        }
+        if (st.cfg.otp_length(), st.cfg.otp_digits) != old {
+            st.otp = otp(&st.cfg);
+        }
+        drop(st);
+        if changed || moved {
+            self.changed();
+        }
     }
 
     pub fn update_cfg(&self, f: impl FnOnce(&mut Config)) {

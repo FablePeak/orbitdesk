@@ -56,6 +56,14 @@ pub fn sharing(set: impl FnOnce(&mut Config)) -> CoreRef {
     })
 }
 
+/// An engine whose settings are in a file that other programs write to, as the
+/// command line does to the app's.
+pub fn following(cfg: Config) -> CoreRef {
+    let core = Core::start_as(cfg, RUNTIME.handle().clone(), false);
+    core.ui.store(false, Ordering::Relaxed);
+    core
+}
+
 fn core_as(rt: tokio::runtime::Handle, server: &str, host: bool, set: impl FnOnce(&mut Config)) -> CoreRef {
     let mut cfg: Config = serde_json::from_value(serde_json::json!({
         "server": server, "uuid": "u", "secret": "s",

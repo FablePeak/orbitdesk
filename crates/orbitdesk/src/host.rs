@@ -357,6 +357,8 @@ async fn serve(
     mut e: transport::Established,
     direct: bool,
 ) -> Result<bool> {
+    // A password changed by the command line counts for this very visitor.
+    core.reread_cfg();
     let cfg = core.cfg();
     // Small messages only until the controller is let in.
     e.rx.set_max_message(orbitdesk_proto::secure::PRE_AUTH_MAX_MESSAGE);
@@ -1774,6 +1776,53 @@ mod tests {
         let kept = recording::Recording::open(&file).unwrap().entries.iter().filter(|e| e.len == 1).count();
         assert_eq!(kept, 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a visitor who types `password` is told: refused, or let through
+    /// to the second check, where this stops.
+    async fn tries(core: &CoreRef, password: &str) -> &'static str {
+        let (host, mut visitor) = linked(64 << 10).await;
+        let (to_server, _heard) = mpsc::unbounded_channel();
+        let core = core.clone();
+        let serving = tokio::spawn(async move {
+            let who = Controller { id: None, name: "test".into(), user: None, ip: "127.0.0.1".into() };
+            let _ = serve(&core, &to_server, "s", &who, None, (Permissions::ALL, Permissions::NONE), host, true).await;
+        });
+        let hello = Msg::Hello { kind: SessionKind::Control, name: "test".into(), from_id: None, user: None, version: "0".into() };
+        visitor.tx.send(&hello).await.unwrap();
+        let Ok(Some(Msg::Challenge { salt, .. })) = visitor.rx.recv().await else { panic!("no challenge") };
+        let proof = crypto::password_proof(&crypto::password_verifier(&salt, password), &visitor.handshake_hash);
+        visitor.tx.send(&Msg::Auth { proof: Some(proof.to_vec()), ask_approval: false }).await.unwrap();
+        let told = match visitor.rx.recv().await {
+            Ok(Some(Msg::TwoFactor { .. })) => "second check",
+            Ok(Some(Msg::AuthResult { ok: false, reason: Some(r), .. })) if r == "wrong password" => "wrong password",
+            _ => "something else",
+        };
+        serving.abort();
+        told
+    }
+
+    /// A password changed by the command line while this computer is shared:
+    /// the old one is refused at the next try, and the new one is the one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_password_changed_by_a_command_counts_for_the_next_visitor() {
+        let folder = std::env::temp_dir().join(format!("orbitdesk-password-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let file = folder.join("config.json");
+        let mut cfg = crate::config::Config::load_at(file.clone()).unwrap();
+        cfg.set_permanent(Some("known to one"));
+        cfg.two_factor = Some("JBSWY3DPEHPK3PXP".into());
+        cfg.server = "ws://127.0.0.1:9".into();
+        cfg.save().unwrap();
+        let core = crate::core::Core::start_as(cfg, tokio::runtime::Handle::current(), false);
+        assert_eq!(tries(&core, "known to one").await, "second check");
+
+        let mut command = crate::config::Config::load_at(file).unwrap();
+        command.set_permanent(Some("new"));
+        command.save().unwrap();
+        assert_eq!(tries(&core, "known to one").await, "wrong password");
+        assert_eq!(tries(&core, "new").await, "second check");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// With nobody reading, the goodbye is given its time and the link is then
