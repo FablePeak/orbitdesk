@@ -265,5 +265,11 @@
    "name": "win-everyone-msi",
    "run": "python tools/live/win_everyone.py msi"
   }
+ ],
+ "watched": [
+  {
+   "name": "win-msi-from-outside",
+   "run": "tools/live/win_everyone.py msi +watched_new"
+  }
  ]
 }

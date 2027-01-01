@@ -891,9 +891,24 @@ if KIND == "msi":
                 if subprocess.run(["shutdown", "/a"], capture_output=True).returncode == 0:
                     stopped.append(round(time.time() - t0, 1))
                 time.sleep(0.3)
+        def ticks():
+            """Each second: which programs came and went, and the installer's log so far. Kept outside while it goes on, as the machine may be gone afterwards."""
+            was = None
+            while on[0]:
+                r = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace").stdout
+                p = {tuple(x.strip('"') for x in l.split('","')[:2]) for l in r.splitlines() if l.startswith('"')}
+                with open(OUT / "ticks.txt", "a", encoding="utf-8") as f:
+                    f.write(f"{time.strftime('%H:%M:%S')} {round(time.time() - t0, 1)} {len(p)}" + ("" if was is None else f" came {sorted(p - was)} went {sorted(was - p)}") + "\n")
+                was = p
+                try:
+                    shutil.copy(log, OUT / "repair-so-far.log")
+                except OSError:
+                    pass
+                time.sleep(0.6)
         import threading
-        threading.Thread(target=no_restart, daemon=True).start()
         log = V.HOME / "repair.log"
+        threading.Thread(target=no_restart, daemon=True).start()
+        threading.Thread(target=ticks, daemon=True).start()
         as_person(f'msiexec /fa {code} /qn {"/norestart" if norestart else ""} /l*v "%USERPROFILE%\\repair.log"\r\necho ended %errorlevel% > "%USERPROFILE%\\ended.txt"')
         done = until(lambda: (V.HOME / "ended.txt").exists(), 150, 1)
         say("ended after", round(time.time() - t0), "s:", (V.HOME / "ended.txt").read_text(errors="replace") if done else "not yet")

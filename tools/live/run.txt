@@ -1,2 +1,1 @@
-win-msi-watched
-win-msi-watched-012
+win-msi-from-outside

@@ -13,11 +13,11 @@ def pick(kind):
 # What the programs are made of: a push that only changes the checks builds nothing.
 files = subprocess.run(["git", "ls-files", "-s", "crates", "packaging", "Cargo.toml", "Cargo.lock", "tools/live/build-linux.sh", "tools/live/build-macos.sh",
                         "tools/live/build-windows.sh", "tools/live/bump.py"], capture_output=True, text=True, check=True).stdout
-out = {k: json.dumps(pick(k)) for k in ("linux", "windows", "macos", "probes", "bench", "next")}
+out = {k: json.dumps(pick(k)) for k in ("linux", "windows", "macos", "probes", "bench", "next", "watched")}
 if out["bench"] != "[]" and out["linux"] == "[]":
     # Measuring needs the Linux program as well.
     out["linux"] = json.dumps([dict(CHECKS["linux"][0], sys="linux")])
-if out["next"] != "[]" and out["windows"] == "[]":
+if (out["next"] != "[]" or out["watched"] != "[]") and out["windows"] == "[]":
     # The update check needs the Windows program as well.
     out["windows"] = json.dumps([dict(CHECKS["windows"][0], sys="windows")])
 if "build-only" in want:
