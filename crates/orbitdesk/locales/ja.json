@@ -341,6 +341,7 @@
   "session.pasteTooBig": "テキストが 1 MB を超えているため、貼り付けませんでした。",
   "session.printFailed": "相手のコンピューターの文書を印刷できませんでした: %{error}",
   "session.printed": "相手のコンピューターの文書を印刷しました（コピー: %{path}）",
+  "session.savedNotPrinted": "相手のコンピューターの文書を印刷できませんでした。%{path} に保存しました",
   "session.privacyOff": "プライバシーモード オフ",
   "session.privacyOn": "プライバシーモード オン：相手の画面は黒です",
   "session.privacyPill": "プライバシーモード オン",

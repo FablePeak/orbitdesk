@@ -1053,7 +1053,7 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
                 }
             }
             controller::Event::Printed { file, error } => match error {
-                Some(e) => println!("couldn't print a job from the other computer: {e}"),
+                Some(e) => println!("couldn't print a job from the other computer: {e}{}", file.map(|f| format!("; it is saved as {}", f.display())).unwrap_or_default()),
                 None => println!("printed a job from the other computer; copy in {}", file.map(|f| f.display().to_string()).unwrap_or_default()),
             },
             controller::Event::Closed(r) => bail!("closed: {r}"),

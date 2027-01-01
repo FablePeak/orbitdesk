@@ -341,6 +341,7 @@
   "session.pasteTooBig": "Tekst ma ponad 1 MB, więc nie został wklejony.",
   "session.printFailed": "Nie można wydrukować dokumentu z drugiego komputera: %{error}",
   "session.printed": "Wydrukowano dokument z drugiego komputera (kopia w %{path})",
+  "session.savedNotPrinted": "Nie udało się wydrukować dokumentu z drugiego komputera. Zapisano go jako %{path}",
   "session.privacyOff": "Tryb prywatny wyłączony",
   "session.privacyOn": "Tryb prywatny włączony: drugi ekran jest czarny",
   "session.privacyPill": "Tryb prywatny włączony",

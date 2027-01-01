@@ -631,6 +631,42 @@ pub mod win {
         ServiceManager::local_computer(None::<&str>, access).context("can't open the service manager (run as administrator)")
     }
 
+    /// Where the install keeps what the Ctrl+Alt+Del setting was.
+    const KEPT: (&str, &str) = (r"SOFTWARE\Orbitdesk", "SasBefore");
+    /// What is kept where there was no setting.
+    const UNSET: u32 = u32::MAX;
+
+    /// What to keep of the setting as an install finds it. Versions that kept
+    /// nothing set 3: found with their service there, it counts as unset.
+    pub fn sas_to_keep(service_there: bool, now: Option<u32>) -> u32 {
+        match now {
+            Some(3) if service_there => UNSET,
+            Some(value) => value,
+            None => UNSET,
+        }
+    }
+
+    /// What the setting becomes as the service goes: `None` leaves it alone,
+    /// `Some(None)` takes it away.
+    pub fn sas_after(kept: Option<u32>, now: Option<u32>) -> Option<Option<u32>> {
+        match kept {
+            Some(UNSET) => Some(None),
+            Some(value) => Some(Some(value)),
+            None => (now == Some(3)).then_some(None),
+        }
+    }
+
+    /// Writes a number under HKEY_LOCAL_MACHINE, or takes the value away.
+    fn set_machine_dword((key, name): (&str, &str), value: Option<u32>) {
+        let key = format!(r"HKLM\{key}");
+        let value = value.map(|v| v.to_string());
+        let args: &[&str] = match &value {
+            Some(v) => &["add", &key, "/v", name, "/t", "REG_DWORD", "/d", v, "/f"],
+            None => &["delete", &key, "/v", name, "/f"],
+        };
+        let _ = std::process::Command::new("reg").args(args).creation_flags_hidden().status();
+    }
+
     pub fn install() -> Result<String> {
         let m = manager(true)?;
         let info = ServiceInfo {
@@ -647,6 +683,7 @@ pub mod win {
             account_password: None,
         };
         let access = ServiceAccess::QUERY_STATUS | ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::CHANGE_CONFIG;
+        let service_there = m.open_service(NAME, ServiceAccess::QUERY_STATUS).is_ok();
         let svc = match m.open_service(NAME, access) {
             Ok(s) => {
                 s.change_config(&info).context("can't update the service")?;
@@ -655,11 +692,12 @@ pub mod win {
             Err(_) => m.create_service(&info, access).context("can't create the service (run as administrator)")?,
         };
         let _ = svc.set_description("Shares this computer for unattended access with Orbitdesk.");
-        // Let services (and the host the service starts) press Ctrl+Alt+Del.
-        let _ = std::process::Command::new("reg")
-            .args(["add", r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "/v", "SoftwareSASGeneration", "/t", "REG_DWORD", "/d", "3", "/f"])
-            .creation_flags_hidden()
-            .status();
+        // Let services press Ctrl+Alt+Del, keeping what the setting was.
+        use crate::sas::win::{machine_dword, SETTING};
+        if machine_dword(KEPT.0, KEPT.1).is_none() {
+            set_machine_dword(KEPT, Some(sas_to_keep(service_there, machine_dword(SETTING.0, SETTING.1))));
+        }
+        set_machine_dword(SETTING, Some(3));
         let _ = svc.start::<&str>(&[]);
         Ok(format!("installed the {NAME} service and started it"))
     }
@@ -671,6 +709,19 @@ pub mod win {
         };
         let _ = svc.stop();
         svc.delete().context("can't remove the service (run as administrator)")?;
+        // What came with it goes with it: the setting, and the printer its
+        // host added.
+        use crate::sas::win::{machine_dword, SETTING};
+        let kept = machine_dword(KEPT.0, KEPT.1);
+        if let Some(value) = sas_after(kept, machine_dword(SETTING.0, SETTING.1)) {
+            set_machine_dword(SETTING, value);
+        }
+        if kept.is_some() {
+            set_machine_dword(KEPT, None);
+        }
+        if let Err(e) = crate::printer::uninstall() {
+            tracing::warn!("removing the remote printer: {e:#}");
+        }
         Ok(format!("removed the {NAME} service"))
     }
 
@@ -859,6 +910,21 @@ mod tests {
         assert_eq!(own.look(Some(3), at(85)), Own::Same);
         assert_eq!(own.look(Some(3), at(94)), Own::Same);
         assert_eq!(own.look(Some(3), at(95)), Own::Replaced);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_ctrl_alt_del_setting_goes_back_as_it_was() {
+        use super::win::{sas_after, sas_to_keep};
+        // Set up on a computer without the setting, then removed.
+        assert_eq!(sas_after(Some(sas_to_keep(false, None)), Some(3)), Some(None));
+        // Somebody's own setting comes back.
+        assert_eq!(sas_after(Some(sas_to_keep(false, Some(1))), Some(3)), Some(Some(1)));
+        assert_eq!(sas_after(Some(sas_to_keep(false, Some(3))), Some(3)), Some(Some(3)));
+        // Left by a version that kept nothing.
+        assert_eq!(sas_after(Some(sas_to_keep(true, Some(3))), Some(3)), Some(None));
+        assert_eq!(sas_after(None, Some(3)), Some(None));
+        assert_eq!(sas_after(None, Some(1)), None);
     }
 
     #[test]

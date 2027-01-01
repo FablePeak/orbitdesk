@@ -341,6 +341,7 @@
   "session.pasteTooBig": "El texto supera 1 MB, así que no se pegó.",
   "session.printFailed": "No se pudo imprimir el documento del otro equipo: %{error}",
   "session.printed": "Se imprimió un documento del otro equipo (copia en %{path})",
+  "session.savedNotPrinted": "No se pudo imprimir el documento del otro equipo. Se guardó como %{path}",
   "session.privacyOff": "Modo privado desactivado",
   "session.privacyOn": "Modo privado activado: la otra pantalla está en negro",
   "session.privacyPill": "Modo privado activado",

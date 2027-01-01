@@ -341,6 +341,7 @@
   "session.pasteTooBig": "Le texte dépasse 1 Mo : il n'a pas été collé.",
   "session.printFailed": "Impossible d'imprimer le document de l'autre ordinateur : %{error}",
   "session.printed": "Document de l'autre ordinateur imprimé (copie dans %{path})",
+  "session.savedNotPrinted": "Impossible d'imprimer le document de l'autre ordinateur. Il est enregistré sous %{path}",
   "session.privacyOff": "Mode privé désactivé",
   "session.privacyOn": "Mode privé activé : l'autre écran est noir",
   "session.privacyPill": "Mode privé activé",

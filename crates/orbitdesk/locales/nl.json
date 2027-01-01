@@ -341,6 +341,7 @@
   "session.pasteTooBig": "De tekst is groter dan 1 MB en is daarom niet geplakt.",
   "session.printFailed": "Kan het document van de andere computer niet afdrukken: %{error}",
   "session.printed": "Document van de andere computer afgedrukt (kopie in %{path})",
+  "session.savedNotPrinted": "Het document van de andere computer kon niet worden afgedrukt. Het is opgeslagen als %{path}",
   "session.privacyOff": "Privémodus uit",
   "session.privacyOn": "Privémodus aan: het andere scherm is zwart",
   "session.privacyPill": "Privémodus aan",

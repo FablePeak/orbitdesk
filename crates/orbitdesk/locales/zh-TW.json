@@ -341,6 +341,7 @@
   "session.pasteTooBig": "文字超過 1 MB，因此未貼上。",
   "session.printFailed": "無法列印來自對方電腦的文件：%{error}",
   "session.printed": "已列印來自對方電腦的文件（副本在 %{path}）",
+  "session.savedNotPrinted": "無法列印另一部電腦的文件。已儲存為 %{path}",
   "session.privacyOff": "隱私模式已關閉",
   "session.privacyOn": "隱私模式已開啟：對方螢幕已變黑",
   "session.privacyPill": "隱私模式已開啟",

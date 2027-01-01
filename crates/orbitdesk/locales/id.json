@@ -341,6 +341,7 @@
   "session.pasteTooBig": "Teks lebih dari 1 MB, jadi tidak ditempelkan.",
   "session.printFailed": "Tidak dapat mencetak dokumen dari komputer lain: %{error}",
   "session.printed": "Dokumen dari komputer lain telah dicetak (salinan di %{path})",
+  "session.savedNotPrinted": "Dokumen dari komputer lain tidak dapat dicetak. Dokumen disimpan sebagai %{path}",
   "session.privacyOff": "Mode privasi mati",
   "session.privacyOn": "Mode privasi aktif: layar di sana hitam",
   "session.privacyPill": "Mode privasi aktif",

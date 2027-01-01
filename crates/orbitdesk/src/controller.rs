@@ -701,7 +701,12 @@ async fn run(
                     // Only in a session controlling that computer, while its
                     // remote printer is on for this session.
                     Msg::PrintJob { name, data } if print_allowed(kind, &perms) => match tokio::task::spawn_blocking(move || crate::printer::print(&name, &data)).await? {
-                        Ok(f) => emit(Event::Printed { file: Some(f), error: None }),
+                        Ok((f, error)) => {
+                            if let Some(why) = &error {
+                                warn!("printing {}: {why}", f.display());
+                            }
+                            emit(Event::Printed { file: Some(f), error })
+                        }
                         Err(e) => emit(Event::Printed { file: None, error: Some(format!("{e:#}")) }),
                     },
                     Msg::PrintJob { data, .. } => warn!("dropped a print job ({} KB) the remote printer isn't on for", data.len() >> 10),

@@ -341,6 +341,7 @@
   "session.pasteTooBig": "The text is over 1 MB, so it wasn't pasted.",
   "session.printFailed": "Couldn't print the document from the other computer: %{error}",
   "session.printed": "Printed a document from the other computer (copy in %{path})",
+  "session.savedNotPrinted": "The document from the other computer couldn't be printed. It is saved as %{path}",
   "session.privacyOff": "Privacy mode off",
   "session.privacyOn": "Privacy mode on: the other screen is black",
   "session.privacyPill": "Privacy mode on",

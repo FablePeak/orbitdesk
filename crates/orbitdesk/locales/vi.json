@@ -341,6 +341,7 @@
   "session.pasteTooBig": "Văn bản lớn hơn 1 MB nên không được dán.",
   "session.printFailed": "Không in được tài liệu từ máy kia: %{error}",
   "session.printed": "Đã in tài liệu từ máy kia (bản sao ở %{path})",
+  "session.savedNotPrinted": "Không in được tài liệu từ máy kia. Tài liệu được lưu tại %{path}",
   "session.privacyOff": "Chế độ riêng tư tắt",
   "session.privacyOn": "Chế độ riêng tư bật: màn hình bên kia đang đen",
   "session.privacyPill": "Chế độ riêng tư bật",

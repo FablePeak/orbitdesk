@@ -192,22 +192,30 @@ pub mod win {
         heard.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| Err(anyhow!("the Orbitdesk service didn't answer")))
     }
 
-    /// Whether Windows lets a service press Ctrl+Alt+Del (the setting the
-    /// service's install makes; 1 and 3 allow services).
-    fn allowed() -> bool {
+    /// Where Windows says who may press Ctrl+Alt+Del, and the value's name.
+    pub const SETTING: (&str, &str) = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "SoftwareSASGeneration");
+
+    /// A number in this computer's registry (HKEY_LOCAL_MACHINE).
+    pub fn machine_dword(key: &str, name: &str) -> Option<u32> {
         let (mut value, mut size) = (0u32, 4u32);
         let read = unsafe {
             RegGetValueW(
                 HKEY_LOCAL_MACHINE,
-                w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"),
-                w!("SoftwareSASGeneration"),
+                &HSTRING::from(key),
+                &HSTRING::from(name),
                 RRF_RT_REG_DWORD,
                 None,
                 Some((&mut value as *mut u32).cast()),
                 Some(&mut size),
             )
         };
-        read.is_ok() && value & 1 != 0
+        read.is_ok().then_some(value)
+    }
+
+    /// Whether Windows lets a service press Ctrl+Alt+Del (the setting the
+    /// service's install makes; 1 and 3 allow services).
+    fn allowed() -> bool {
+        machine_dword(SETTING.0, SETTING.1).is_some_and(|value| value & 1 != 0)
     }
 
     /// `SendSAS`, which works from the service alone, and only with the
