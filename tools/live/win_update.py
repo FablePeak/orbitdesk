@@ -207,8 +207,8 @@ def ask(w):
         click_at(best[1] + 5, best[2] + 5, wait=0.5)
     # What it says is gone after a few seconds, sooner than words can be read: pictures first.
     fs = []
-    for i in range(5):
-        fs.append(shot(f"upd-said-{i}"))
+    for i in range(9):
+        fs.append(shot(f"upd-said-{S['mode']}-{i}"))
         time.sleep(0.6)
     b = w.box()
     return " ".join(text_of(f, box=(b[0], b[3] - 130, b[2], b[3]), scale=3) for f in fs)

@@ -340,6 +340,9 @@ if SCOPE == "everyone":
             what = "everyone with the service, " + ("by itself" if auto else "Update pressed")
             S["mode"] = "newer"
             have_012(auto, "/SERVICE")
+            # Setting 0.1.2 up ended every copy of the program, the service's too.
+            sh("sc start Orbitdesk", quiet=True)
+            time.sleep(4)
             note(f"{what}: the service before", sh("sc query Orbitdesk", quiet=True)[1][-200:])
             pid = person(EXE)
             window(pid)
