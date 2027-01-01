@@ -197,6 +197,13 @@ def settings_offer(what, name):
                 if c:
                     click_at(*c)
                     time.sleep(2)
+                # Its list of saved passwords may lie over Cancel: Escape closes the list, then the question.
+                for _ in range(4):
+                    if not any(x[2] == "coreautha" and x[4][2] > 100 for x in windows()):
+                        break
+                    sh(["osascript", "-e", 'tell application "System Events" to key code 53'], 20, quiet=True)
+                    time.sleep(1.5)
+                note(f"{what}: the question for the password is closed again", not any(x[2] == "coreautha" and x[4][2] > 100 for x in windows()))
                 break
             if "pressed" not in press("CoreServicesUIAgent", "Open Anyway"):
                 q = next((x for x in (where(g, "Open Anyway", i) for i in range(3)) if x and x != q), None)

@@ -196,6 +196,9 @@ def box_in_front():
             x, y, w, h = ws[0][4]
             click_at(x + w // 2, y + 12)
             click_at(x + w // 2, y + h // 2)
+            sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
+            time.sleep(1)
+            say("in front:", sh(["osascript", "-e", 'tell application "System Events" to name of first process whose frontmost is true'], 20, quiet=True)[1].strip())
             return
         time.sleep(2)
 
