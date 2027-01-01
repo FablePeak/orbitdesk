@@ -1,5 +1,1 @@
-probe-win
-probe-mac
-probe-linux
-build-only
-win-update
+lin-start

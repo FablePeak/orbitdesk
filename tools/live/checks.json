@@ -5,7 +5,7 @@
     {"name": "probe-linux", "os": "ubuntu-24.04", "run": "bash tools/live/probe_linux.sh"}
   ],
   "linux": [
-    {"name": "lin-start", "run": "ls -lR prog"}
+    {"name": "lin-start", "run": "python3 tools/live/lin_start.py"}
   ],
   "windows": [
     {"name": "win-start", "run": "ls -lR prog"}
