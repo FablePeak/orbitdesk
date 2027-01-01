@@ -1,16 +1,65 @@
 {
-  "probes": [
-    {"name": "probe-win", "os": "windows-2022", "run": "python tools/live/probe_win.py"},
-    {"name": "probe-mac", "os": "macos-latest", "run": "bash tools/live/probe_mac.sh"},
-    {"name": "probe-linux", "os": "ubuntu-24.04", "run": "bash tools/live/probe_linux.sh"}
-  ],
-  "linux": [
-    {"name": "lin-start", "run": "python3 tools/live/lin_start.py"}
-  ],
-  "windows": [
-    {"name": "win-start", "run": "ls -lR prog"}
-  ],
-  "macos": [
-    {"name": "mac-start", "run": "ls -lR prog"}
-  ]
+ "probes": [
+  {
+   "name": "probe-win",
+   "os": "windows-2022",
+   "run": "python tools/live/probe_win.py"
+  },
+  {
+   "name": "probe-mac",
+   "os": "macos-latest",
+   "run": "bash tools/live/probe_mac.sh"
+  },
+  {
+   "name": "probe-linux",
+   "os": "ubuntu-24.04",
+   "run": "bash tools/live/probe_linux.sh"
+  }
+ ],
+ "linux": [
+  {
+   "name": "lin-start",
+   "run": "python3 tools/live/lin_start.py"
+  },
+  {
+   "name": "lin-clip",
+   "run": "python3 tools/live/lin_clip.py"
+  },
+  {
+   "name": "lin-privacy",
+   "run": "python3 tools/live/lin_privacy.py"
+  },
+  {
+   "name": "lin-screens",
+   "run": "python3 tools/live/lin_screens.py"
+  },
+  {
+   "name": "lin-voice",
+   "run": "python3 tools/live/lin_voice.py"
+  },
+  {
+   "name": "lin-sso",
+   "run": "python3 tools/live/lin_sso.py"
+  },
+  {
+   "name": "lin-service",
+   "run": "python3 tools/live/lin_service.py"
+  },
+  {
+   "name": "lin-misc",
+   "run": "python3 tools/live/lin_misc.py"
+  }
+ ],
+ "windows": [
+  {
+   "name": "win-start",
+   "run": "ls -lR prog"
+  }
+ ],
+ "macos": [
+  {
+   "name": "mac-start",
+   "run": "ls -lR prog"
+  }
+ ]
 }

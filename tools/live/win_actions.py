@@ -1,0 +1,205 @@
+"""Row 66 on Windows: lock, lock at the end, Ctrl+Alt+Del, restart, elevation, and what is left after each."""
+from live import *
+from win32 import *
+
+H = {}
+
+
+def elevated(pid):
+    """Whether a program runs with administrator rights."""
+    h = k.OpenProcess(0x1000, False, pid)
+    t = W.HANDLE()
+    if not adv.OpenProcessToken(W.HANDLE(h), 8, C.byref(t)):
+        return None
+    v, n = W.DWORD(), W.DWORD()
+    adv.GetTokenInformation(t, 20, C.byref(v), 4, C.byref(n))
+    return bool(v.value)
+
+
+def orbitdesks():
+    """{pid: command line} of every copy that runs."""
+    out = ps("Get-CimInstance Win32_Process -Filter \"Name='orbitdesk.exe'\" | % { \"$($_.ProcessId)|$($_.CommandLine)\" }", quiet=True)[1]
+    return {int(l.split("|")[0]): l.split("|", 1)[1] for l in out.splitlines() if "|" in l}
+
+
+def as_person(command, log):
+    """Starts a command without administrator rights, as the person at the computer would."""
+    bat = WORK / f"{log}.cmd"
+    bat.write_text(f"@echo off\r\n{command} > \"{OUT / (log + '.log')}\" 2>&1\r\n")
+    sh(f'schtasks /create /tn live-{log} /tr "\\"{bat}\\"" /sc once /st 00:00 /rl limited /it /f', quiet=True)
+    sh(f"schtasks /run /tn live-{log}", quiet=True)
+
+
+@part
+def begin():
+    set_resolution(1920, 1080)
+    quiet_desktop()
+    server()
+    H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
+    note("the host runs as administrator", elevated(H["p"].pid))
+
+
+def act(*args, t=40, log="v"):
+    v = visitor(log, H["id"], *args)
+    v.done(t)
+    return v.text()
+
+
+@part
+def snapshot():
+    t = act("--snapshot", OUT / "act-desktop.png")
+    f = OUT / "act-desktop.png"
+    check(f.exists() and mostly(f)[1] > 3, "a session shows the desktop", mostly(f) if f.exists() else t[-500:])
+
+
+@part
+def ctrl_alt_del_without_service():
+    t = act("--action", "ctrl-alt-del", "--wait", "2", "--snapshot", OUT / "act-cad.png")
+    note("Ctrl+Alt+Del to a host that isn't the service", t[-300:])
+    time.sleep(1)
+    check(not session_locked() and "LogonUI.exe" not in sh("tasklist", quiet=True)[1], "nothing is left behind by it")
+    # No key may stay down.
+    down = [v for v in (16, 17, 18, 46, 91) if u.GetAsyncKeyState(v) & 0x8000]
+    check(not down, "no key stays down", down)
+
+
+@part
+def restart_shown():
+    t = act("--action", "restart", "--wait", "2")
+    check("Restart done" in t and "would restart this computer" in H["p"].text(), "restart reaches the host", t[-200:])
+
+
+@part
+def block_input_with_hooks():
+    """What the person types is not blocked when a program types it, so only the switch itself is seen here."""
+    v = visitor("v", H["id"], "--action", "block-input", "--wait", "6")
+    check(v.wait_for("BlockInputOn done", 15), "the visitor blocks the mouse and keyboard", v.text()[-300:])
+    v.done(30)
+    check(H["p"].wait_for("user input unblocked", 5), "unblocked when the session ends", H["p"].text()[-300:])
+    v = visitor("v", H["id"], "--action", "block-input", "--wait", "60")
+    v.wait_for("BlockInputOn done", 15)
+    n = len(H["p"].text())
+    v.kill()
+    t0 = time.time()
+    check(H["p"].wait_for("user input unblocked", 40, n), "unblocked when the visitor's program is killed", f"{round(time.time() - t0, 1)} s")
+    H["p"].stop()
+
+
+def default_settings():
+    """The elevated copy gets no surroundings of ours, so this one uses the usual settings folder."""
+    d = pathlib.Path(os.environ["APPDATA"]) / "orbitdesk"
+    d.mkdir(exist_ok=True)
+    (d / "config.json").write_text((WORK / "host" / "config.json").read_text(encoding="utf-8").replace('"server":"wss://', '"server":"ws://'), encoding="utf-8")
+    c = json.loads((d / "config.json").read_text(encoding="utf-8"))
+    c["server"] = f"ws://{SERVER}"
+    (d / "config.json").write_text(json.dumps(c), encoding="utf-8")
+    return d
+
+
+def start_plain_host(log):
+    as_person(f'"{app()}" host', log)
+    pid = until(lambda: next((p for p, c in orbitdesks().items() if c.rstrip().endswith("host")), None), 20, 0.5)
+    until(lambda: "one-time" in (OUT / f"{log}.log").read_text(encoding="utf-8", errors="replace"), 20)
+    return pid
+
+
+@part
+def elevation():
+    default_settings()
+    sh(f'setx ORBITDESK_TEST_NO_REBOOT 1', quiet=True)
+    pid = start_plain_host("plain")
+    check(pid and elevated(pid) is False, "a host without administrator rights", pid)
+    # The person says no: the question is closed for them.
+    ps("Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System ConsentPromptBehaviorAdmin 5; Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System PromptOnSecureDesktop 0", quiet=True)
+    v = visitor("v", H["id"], "--action", "elevate", "--wait", "25")
+    asked = until(lambda: "consent.exe" in sh("tasklist", quiet=True)[1], 20, 0.5)
+    shot("act-uac")
+    check(asked, "Windows asks the person at the computer", v.text()[-300:])
+    sh("taskkill /F /IM consent.exe")
+    check(v.wait_for("Elevate failed: .*didn't allow", 15), "refused: the visitor is told", v.text()[-300:])
+    v.done(60)
+    check(pid in orbitdesks(), "refused: the host goes on as before")
+    # And yes.
+    ps("Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System ConsentPromptBehaviorAdmin 0", quiet=True)
+    v = visitor("v", H["id"], "--action", "elevate", "--wait", "15")
+    v.done(60)
+    time.sleep(6)
+    now = orbitdesks()
+    check(pid not in now and any(elevated(p) for p in now), "allowed: a copy with administrator rights took over", {p: elevated(p) for p in now})
+    t = act("--wait", "2", "--snapshot", OUT / "act-elevated.png")
+    check("connected;" in t, "and the visitor can connect to it again with the same ID", t[-400:])
+    t = act("--action", "elevate", "--wait", "1")
+    check("already runs with administrator rights" in t, "asking again says it has them already", t[-200:])
+    sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+
+
+@part
+def run_as_administrator_entry():
+    """The entry of the ID's own menu on Home."""
+    tesseract()
+    as_person(f'"{app()}"', "plain-window")
+    pid = until(lambda: next(iter(orbitdesks()), None), 20, 0.5)
+    w = Win.__new__(Win)
+    w.p, w.name = Proc.__new__(Proc), "plain-window"
+    w.p.path = OUT / "plain-window.log"
+    w.attach(pid=pid)
+    check(elevated(pid) is False, "the window runs without administrator rights")
+    f = shot("admin-home")
+    p = where(f, "ID", box=w.box())
+    note("words on Home", w.says()[:400])
+    # The three dots beside the ID.
+    q = where(f, "Your Desktop", box=w.box())
+    found = None
+    for dx in (200, 210, 190, 220, 180, 230):
+        if not p:
+            break
+        click_at(p[0] + dx, p[1], wait=0.8)
+        if w.sees("Run with administrator rights", 1.2):
+            found = True
+            break
+    check(found, "the ID's menu offers Run with administrator rights", (p, q))
+    shot("admin-menu")
+    w.click_text("Run with administrator rights", wait=6)
+    now = orbitdesks()
+    check(pid not in now and any(elevated(x) for x in now), "the program runs again with administrator rights, the first one ended", {x: elevated(x) for x in now})
+    f = shot("admin-after")
+    check(any(w2[3] == "Orbitdesk" and w2[2] == "NshWindow" for w2 in windows()), "and has its window", [w2[2:5] for w2 in windows() if w2[2] == "NshWindow"])
+    sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+
+
+@part
+def restart_for_real():
+    """A window that says no to the restart writes down that it was asked; the event log says who asked."""
+    guard = WORK / "guard.ps1"
+    guard.write_text(r'''
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type 'using System; using System.Runtime.InteropServices; using System.Windows.Forms; public class G : Form { [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool ShutdownBlockReasonCreate(IntPtr h, string s); public string F; protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ShutdownBlockReasonCreate(Handle, "live check"); } protected override void WndProc(ref Message m) { if (m.Msg == 0x11) { System.IO.File.AppendAllText(F, "asked " + m.LParam + "\n"); m.Result = IntPtr.Zero; return; } base.WndProc(ref m); } }' -ReferencedAssemblies System.Windows.Forms, System.Drawing
+$f = New-Object G; $f.F = $args[0]; $f.Text = 'guard'; [System.Windows.Forms.Application]::Run($f)
+''')
+    asked = WORK / "asked.txt"
+    Proc(["powershell", "-NoProfile", "-File", guard, asked], "guard")
+    check(until(lambda: any(w[3] == "guard" for w in windows()), 20), "the window that says no is there")
+    p, i = host("host2")
+    v = visitor("v", i, "--action", "restart", "--wait", "3")
+    v.done(40)
+    ok = until(lambda: asked.exists() and "asked" in asked.read_text(), 15)
+    check(ok, "Windows was told to restart", v.text()[-300:])
+    sh("shutdown /a", quiet=True)
+    ps("Get-WinEvent -FilterHashtable @{LogName='System'; Id=1074} -MaxEvents 2 -ErrorAction SilentlyContinue | % { $_.TimeCreated.ToString() + ' ' + $_.Message }")
+    shot("act-restart")
+
+
+@part
+def lock_at_the_end_and_lock():
+    """Last: nobody here knows the password to unlock with."""
+    sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+    H["p"], H["id"] = host("host")
+    check(session_locked() is False, "not locked before", session_locked())
+    t = act("--action", "lock", "--wait", "2", "--snapshot", OUT / "act-locked.png")
+    check("LockScreen done" in t and until(session_locked, 8), "lock locks this computer", t[-300:])
+    f = OUT / "act-locked.png"
+    note("what the visitor sees of a locked computer without the service", mostly(f) if f.exists() else t[-300:])
+
+
+if __name__ == "__main__":
+    main()

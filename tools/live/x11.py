@@ -28,6 +28,60 @@ def xvfb(n, size="1600x1000", wm=True):
     return d
 
 
+def xorg(n, wm=True):
+    """A real X server with outputs that can be plugged, sized and placed, and the devices of the kernel. Output DUMMY0 is 1920x1080."""
+    conf = f"""Section "Device"
+  Identifier "d"
+  Driver "dummy"
+  VideoRam 256000
+EndSection
+Section "Monitor"
+  Identifier "m"
+  HorizSync 5.0-1000.0
+  VertRefresh 5.0-200.0
+EndSection
+Section "Screen"
+  Identifier "s"
+  Device "d"
+  Monitor "m"
+  DefaultDepth 24
+  SubSection "Display"
+    Depth 24
+    Virtual 5000 3000
+    Modes "1920x1080" "1600x900" "1280x1024" "1280x720" "1024x768"
+  EndSubSection
+EndSection
+"""
+    (WORK / "dummy.conf").write_text(conf)
+    sh(f"sudo cp {WORK}/dummy.conf /etc/X11/dummy.conf", quiet=True)
+    d = f":{n}"
+    Proc(["sudo", "Xorg", d, "-config", "dummy.conf", "-noreset", "-nolisten", "tcp", "-ac", "vt7"], f"xorg{n}")
+    if not until(lambda: on(d, "xdpyinfo")[0] == 0, 15):
+        raise RuntimeError("no X server: " + (OUT / f"xorg{n}.log").read_text()[-600:])
+    on(d, "xrandr --output DUMMY0 --mode 1920x1080 --pos 0x0 --primary")
+    if wm:
+        Proc(["openbox"], f"openbox{n}", dict(os.environ, DISPLAY=d))
+        time.sleep(0.5)
+    return d
+
+
+def plug(d, *outputs):
+    """Outputs as (number, mode, position): the others are unplugged."""
+    cmd = ["xrandr"]
+    for i, mode, pos in outputs:
+        if i:
+            on(d, f"xrandr --addmode DUMMY{i} {mode}")
+        cmd += ["--output", f"DUMMY{i}", "--mode", mode, "--pos", pos]
+    r = on(d, cmd, quiet=False)
+    time.sleep(1)
+    return r
+
+
+def unplug(d, i):
+    on(d, f"xrandr --output DUMMY{i} --off; for m in $(xrandr | sed -n '/^DUMMY{i} /,/^DUMMY/p' | grep '^ ' | awk '{{print $1}}' | sort -u); do xrandr --delmode DUMMY{i} $m; done")
+    time.sleep(1)
+
+
 def on(d, cmd, t=30, quiet=True):
     return sh(cmd, t, dict(os.environ, DISPLAY=d), quiet)
 

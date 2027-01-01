@@ -1,1 +1,8 @@
-probe-linux
+lin-start
+lin-clip
+lin-privacy
+lin-screens
+lin-voice
+lin-sso
+lin-service
+lin-misc
