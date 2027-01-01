@@ -107,6 +107,14 @@ ticked only when it works in the nsh app. Gaps that stay are named at the end.
 
 ## Gaps
 
+These are notes of the port's first check, on one Windows computer. What they
+call not tried was run before 0.2.0 on virtual machines with Windows Server
+2022, Ubuntu 24.04 (X11) and macOS 26: two computers with each other, several
+displays, clipboard, voice calls, privacy mode, blocked input, lock, restart,
+elevation, the service, the printer, signing in through the browser, reduced
+motion and the update from 0.1.2. What is still untried is in
+[UNFINISHED.md](../../UNFINISHED.md).
+
 Branding was looked at with a made-up organization written into the settings
 file. The logo sits above the rail (the first interface showed it on Home),
 and the tray keeps the app's own mark, as before.
@@ -114,9 +122,8 @@ and the tray keeps the app's own mark, as before.
 "Switch sides" is written and covered by no test yet; it was not tried live
 (on one computer it would have shown the desktop itself).
 
-The update banner was looked at with a made-up newer version. No release
-carries `latest.json` yet, so checking, downloading and installing are covered
-by unit tests only, and that box stays open.
+The update banner was looked at with a made-up newer version. 0.2.0 is the
+first release that carries `latest.json`.
 
 A ticked box was tried in the running app on Windows, or is pressed through by
 a headless test (`screens/flows.rs`, `screens/session`), against a server that
@@ -124,7 +131,7 @@ is nowhere or only signs in. Every place was looked at in the running app in
 light and dark, English and Vietnamese, at 1136×759 and 896×599. An unticked
 box is written and compiles but was not tried that way; some need what this
 computer does not give (an administrator, Linux, a released update, a camera,
-an identity provider). macOS and Linux have not been run.
+an identity provider).
 
 Shared books were tried against a server run on this computer: a read-only,
 a read and write and a full control one, shared by another user. The read-only
