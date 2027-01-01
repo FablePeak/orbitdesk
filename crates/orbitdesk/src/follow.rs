@@ -97,17 +97,16 @@ fn focused_display() -> Option<u8> {
 }
 
 fn watch(want: Arc<AtomicU8>, stop: Arc<AtomicBool>, out: mpsc::Sender<u8>) {
-    let mut pointer: Option<enigo::Enigo> = None;
+    let mut pointer: Option<crate::pointer::Pointer> = None;
     let (mut last_cursor, mut last_window) = (None, None);
     while !stop.load(Ordering::Relaxed) && !out.is_closed() {
         std::thread::sleep(Duration::from_millis(300));
         let w = want.load(Ordering::Relaxed);
         if w & CURSOR != 0 {
             if pointer.is_none() {
-                pointer = enigo::Enigo::new(&enigo::Settings::default()).ok();
+                pointer = crate::pointer::Pointer::new().ok();
             }
-            use enigo::Mouse;
-            let at = pointer.as_ref().and_then(|p| p.location().ok());
+            let at = pointer.as_ref().and_then(|p| p.place());
             let d = at.and_then(|(x, y)| display_at(&rects(), x, y));
             if d.is_some() && d != last_cursor {
                 // Not on the first look: only a move is news.
