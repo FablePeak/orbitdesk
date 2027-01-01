@@ -335,6 +335,115 @@ def closed_when_idle():
     again(idle_minutes=0)
 
 
+def texts(w, name):
+    return text_of(w.shot(name))
+
+
+@part
+def rules_seen_in_the_window():
+    """What the organization sets that only a window shows: asked every time, a note, settings that can't be changed, and nobody by address."""
+    a = H.get("a") or Admin()
+    H["a"] = a
+    a.rule()
+    # By address on the local network: the program's own port, without the server.
+    again(direct_access=True)
+    direct = lambda log: (lambda v: (v.done(20), v)[1])(visitor("v", "127.0.0.1:21801", "--wait", "1", log=log))
+    v = direct("v-direct")
+    check("connected;" in v.text(), "by address: in", last(v))
+    a.rule(allow_direct="0")
+    time.sleep(2)
+    v = direct("v-direct-off")
+    left = sh("ss -ltn | grep -c :21801", quiet=True)[1].strip()
+    check("connected;" not in v.text() and left == "0", "by address, taken away by the organization: not in, and the port is closed", (last(v), left))
+    a.rule()
+    again(direct_access=False)
+    H["p"].stop()
+
+    w = Win("host", H["d"], PATH=H["env"]["PATH"])
+    i = until(lambda: config("host").get("last_id"), 20)
+    a.rule(always_notify="1")
+    v = visitor("v", i, "--type", "x", "--wait", "3", log="v-always")
+    asked = until(lambda: says_dark(shot("rules-asked", H["d"]), "Accept"), 12, 1)
+    time.sleep(2)
+    check(asked and "connected;" not in v.text(), "ask every time: the right password alone doesn't let in, the person at the computer is asked", (last(v), text_of(shot("rules-asked-2", H["d"]))[:300]))
+    p = where(shot("rules-asked-3", H["d"]), "Accept")
+    if p:
+        w.at(*p, wait=2)
+    check(until(lambda: "connected;" in v.text(), 10), "and Accept lets in", last(v))
+    v.done(20)
+    a.rule()
+    v = visitor("v", i, "--wait", "1", log="v-always-off")
+    v.done(20)
+    check("connected;" in v.text(), "taken back: the password lets in again", last(v))
+
+    # Settings that can't be changed: the same press with and without the rule.
+    def press_dark():
+        before = config("host").get("theme")
+        w.front()
+        w.click(36, w.geo()[3] - 101, wait=1.2)
+        f = w.shot("rules-settings")
+        for word in ("Dark", "Light"):
+            if where(f, word):
+                w.click_text(word, wait=1.5)
+                if config("host").get("theme") != before:
+                    return True
+        return False
+    note("the page", texts(w, "rules-settings-first")[:200])
+    w.click(36, w.geo()[3] - 101, wait=1.2)
+    for word in ("Appearance", "General"):
+        if w.click_text(word, must=False, t=2):
+            break
+    check(press_dark(), "a setting can be changed before", (config("host").get("theme"), texts(w, "rules-settings-1")[:300]))
+    a.rule(lock_settings="1")
+    check(not press_dark(), "settings locked by the organization: the same press changes nothing", (config("host").get("theme"), texts(w, "rules-settings-2")[:300]))
+    a.rule()
+    w.p.stop()
+
+    # A note, asked for by the rule of the one who connects.
+    H["p"], H["id"] = host("host", **H["env"])
+    b = Win("note", xvfb(93, "1200x800"))
+    time.sleep(3)
+    a.rule(ask_for_note="1")
+    b.connect(H["id"])
+    b.tool("disconnect", wait=2)
+    t = texts(b, "rules-note")
+    check(re.search(r"\bnote\b", t, re.I), "a note asked for by the organization: the question comes at the end of a session", t[:300])
+    b.p.stop()
+    a.rule()
+
+
+@part
+def changing_settings_here():
+    """"Change this computer's settings", the one permission that is off at first: what a visitor types into the program's own window at the host."""
+    for on_ in (False, True):
+        H["p"].stop()
+        c = config("host")
+        change_config("host", access_mode="custom", own_perms=dict(c.get("own_perms") or {}, remote_config=on_, view=True, input=True))
+        w = Win("host", H["d"], PATH=H["env"]["PATH"])
+        i = until(lambda: config("host").get("last_id"), 20)
+        v = visitor("v", i, "--type", "77", "--wait", "14", log=f"v-change-{int(on_)}")
+        v.wait_for("connected;", 15)
+        time.sleep(3)
+        v.done(30)
+        v = visitor("v", i, "--wait", "16", log=f"v-change-{int(on_)}-stay")
+        v.wait_for("connected;", 15)
+        time.sleep(2)
+        # The box has the focus; what comes now is the visitor's.
+        w.front()
+        w.click(243, 131)
+        v2 = visitor("v2", i, "--type", "424242", "--wait", "2", log=f"v-change-{int(on_)}-2")
+        v2.done(20)
+        got = "424" in re.sub(r"\s", "", text_of(w.shot(f"rules-change-{int(on_)}")))
+        note(f"permission to change the settings {'on' if on_ else 'off'}: typed into the window's box for the ID", got)
+        v.kill()
+        # And the settings page, by the visitor's own mouse and keys.
+        w.front()
+        w.click(36, w.geo()[3] - 101, wait=1.2)
+        w.shot(f"rules-change-page-{int(on_)}")
+        w.p.stop()
+        H["p"], H["id"] = host("host", **H["env"])
+
+
 @part
 def only_while_the_window_is_open():
     again(only_window_open=True)

@@ -175,15 +175,28 @@ def refresh():
     i = L.shown(v)
     x, y, w, h = L.rects(L.H["layout"])[i]
     Proc(["xterm", "-geometry", f"110x40+{x + 40}+{y + 40}", "-T", "page", "-e", "head -c 9000 /dev/urandom | base64 -w 108; sleep 9999"], "page", dict(os.environ, DISPLAY=H["d"]))
+    v.tool("sound")
     time.sleep(6)
-    a = rx()
-    time.sleep(4)
-    quiet = rx() - a
-    a = rx()
-    further_down("Refresh")
+
+    def weigh(do):
+        """What comes over the line while the menu is used in the same way, with and without the last press."""
+        a, t0 = rx(), time.time()
+        do()
+        while time.time() - t0 < 14:
+            time.sleep(0.1)
+        return rx() - a
+
+    def only_open():
+        v.tool("picture")
+        gx, gy, gw, gh = v.geo()
+        on(v.d, ["xdotool", "mousemove", str(gx + int(v.bar_middle(gw)) - 190), str(gy + 400)])
+        on(v.d, ["xdotool", "click", "--repeat", "12", "--delay", "40", "5"])
+        v.shot("look")
+        v.key("Escape")
+    got = [(weigh(only_open), weigh(lambda: further_down("Refresh"))) for _ in range(3)]
     v.shot("seen-refreshed")
-    after = rx() - a
-    check(after > quiet + 60000, "Refresh: the whole picture comes again", dict(bytes_before=quiet, bytes_after=after))
+    v.tool("sound")
+    check(min(b for _, b in got) > max(a for a, _ in got) * 1.3 + 5000, "Refresh: the whole picture comes again", dict(bytes_without_and_with=got))
 
 
 @part
@@ -222,6 +235,8 @@ def camera():
     ff = Proc(["ffmpeg", "-re", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-pix_fmt", "yuyv422", "-f", "v4l2", "/dev/video0"], "camera")
     time.sleep(3)
     v = H["v"]
+    n_cams = sh("ls /dev/video*", quiet=True)[1].split()
+    note("cameras here", n_cams)
 
     def colours(f):
         x, y, w, h = v.geo()
@@ -229,11 +244,11 @@ def camera():
         return len({tuple(c // 64 for c in p) for p in im.getdata()})
 
     def view(name):
-        v.tool("disconnect", ("displays", "picture", "keyboard", "call", "sound", "record", "privacy", "actions", "chat", "files", "pin"), wait=1)
         v.home()
         v.enter(H["id"])
         v.more_ways()
         since = len(v.p.text())
+        v.shot(f"{name}-menu")
         v.click_text("View camera", wait=1)
         v.password(since)
         time.sleep(7)
@@ -244,8 +259,10 @@ def camera():
     time.sleep(1.5)
     from PIL import ImageChops
     check(ImageChops.difference(a, image(v.shot("seen-camera-2"))).getbbox() is not None, "and it moves")
-    v.key("ctrl+w")
     ff.stop()
+    v.p.kill()
+    time.sleep(2)
+    v = H["v"] = Win("visitor", v.d, PULSE_SERVER=H["ps"]["vis"])
     sh("sudo chmod 600 /dev/video*", quiet=True)
     f = view("seen-camera-shut")
     time.sleep(8)
