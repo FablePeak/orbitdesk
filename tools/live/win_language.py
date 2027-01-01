@@ -543,6 +543,8 @@ def codes_of_an_app():
     """The boxes for an authenticator app's code: at a sign-in with a password, at one by email, and at a session with a computer that asks for one."""
     w = H["B"]
     w.front()
+    if config("B").get("language") == "de":
+        choose(w, "de", "vi")
     db = next(p for p in (WORK / "srv").iterdir() if p.is_file() and p.read_bytes()[:15] == b"SQLite format 3")
     c = sqlite3.connect(db, timeout=10)
     note("accounts that ask for an app's code from now on", c.execute("UPDATE users SET totp_secret=?, totp_last_step=0", (TOTP,)).rowcount)
