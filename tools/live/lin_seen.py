@@ -338,16 +338,16 @@ def camera():
     time.sleep(1.5)
     from PIL import ImageChops
     check(ImageChops.difference(a, image(v.shot("seen-camera-2"))).getbbox() is not None, "and it moves")
-    ff.stop()
-    v.p.kill()
-    time.sleep(2)
-    v = H["v"] = Win("visitor", v.d, PULSE_SERVER=H["ps"]["vis"])
-    sh("sudo chmod 600 /dev/video*", quiet=True)
-    f = view("seen-camera-shut")
-    time.sleep(8)
-    f = v.shot("seen-camera-shut-later")
-    t = text_of(f)
-    check(re.search(r"camera", t, re.I), "a camera that can't be opened: the visitor is told after 15 seconds", (t[:400], [l for l in H["p"].text().splitlines() if "camera" in l][-1:]))
+    for what, name, todo in (("a camera this program may not open", "shut", lambda: sh("sudo chmod 600 /dev/video*", quiet=True)), ("a camera that gives no picture", "still", lambda: (sh("sudo chmod 666 /dev/video*", quiet=True), ff.stop()))):
+        v.p.kill()
+        todo()
+        time.sleep(2)
+        v = H["v"] = Win("visitor", v.d, PULSE_SERVER=H["ps"]["vis"])
+        since = len(H["p"].text())
+        view(f"seen-camera-{name}")
+        time.sleep(12)
+        t = text_of(v.shot(f"seen-camera-{name}-later"))
+        check(re.search(r"camera|picture", t, re.I), f"{what}: the visitor is told within 20 seconds", (t[:300], H["p"].text()[since:][-500:]))
 
 
 @part

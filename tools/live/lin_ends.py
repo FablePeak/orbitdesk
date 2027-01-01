@@ -229,7 +229,9 @@ class OldWin(Win):
 
     def tool(self, which, without=(), wait=0.8):
         have = [t for t in self.TOOLS if t not in without]
-        self.click(self.geo()[2] / 2 + (have.index(which) - (len(have) - 1) / 2) * 38, 70, wait=wait)
+        # Its sessions have a window of their own.
+        x, y, W, _ = self.geo(until(lambda: self.find("^Remote Desktop$"), 5))
+        self.at(x + W / 2 + (have.index(which) - (len(have) - 1) / 2) * 38, y + 70, wait=wait)
 
 
 def quit_by_menu():
@@ -270,7 +272,7 @@ def ended_at_the_host():
             h.click_text(word)
     h.shot("ends-permissions-taken")
     note("the words of the page", text_of(f)[:600])
-    case("the permission to type and to act taken away", lambda: w.tool("disconnect", without=("keyboard",), wait=1), 8, 0)
+    case("the permission to type and to act taken away", lambda: w.tool("disconnect", wait=1), 8, 0)
     w.p.kill()
     unlock()
     time.sleep(3)

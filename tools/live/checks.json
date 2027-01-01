@@ -116,6 +116,10 @@
   {
    "name": "lin-ends-network",
    "run": "python3 tools/live/lin_ends.py +network"
+  },
+  {
+   "name": "lin-scaled",
+   "run": "python3 tools/live/lin_scaled.py"
   }
  ],
  "windows": [
@@ -206,6 +210,10 @@
   {
    "name": "win-ends-black",
    "run": "python tools/live/win_ends.py +black"
+  },
+  {
+   "name": "win-scaled",
+   "run": "python tools/live/win_scaled.py"
   }
  ],
  "macos": [
@@ -316,6 +324,10 @@
   {
    "name": "mac-session",
    "run": "python3 tools/live/mac_session.py"
+  },
+  {
+   "name": "mac-scaled",
+   "run": "python3 tools/live/mac_scaled.py"
   }
  ],
  "bench": [

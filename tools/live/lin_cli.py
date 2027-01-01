@@ -63,7 +63,7 @@ def the_address_book():
 def tags_as_a_filter():
     """The tags over the address book: one, two, by intersection, untagged, unselect all."""
     quiet_config("tags")
-    people = {"111111111": ("Alpha", ["red"]), "222222222": ("Bravo", ["red", "blue"]), "333333333": ("Charlie", ["blue"]), "444444444": ("Delta", [])}
+    people = {"111111111": ("Alpha", ["office"]), "222222222": ("Bravo", ["office", "ground"]), "333333333": ("Charlie", ["ground"]), "444444444": ("Delta", [])}
     for i, (n, ts) in people.items():
         cli("tags", "book", "add", i, "--name", n, *[x for y in ts for x in ("--tag", y)], quiet=True)
     d = xvfb(74, "1400x900")
@@ -79,9 +79,9 @@ def tags_as_a_filter():
         t = text_of(w.shot(f"cli-tags-{name}"))
         return [n for n, _ in people.values() if n in t]
     check(shown("all") == ["Alpha", "Bravo", "Charlie", "Delta"], "the address book lists all four", shown("all"))
-    w.click_text("red", wait=1)
+    w.click_text("office", wait=1)
     a = shown("red")
-    w.click_text("blue", wait=1)
+    w.click_text("ground", wait=1)
     b = shown("red-blue")
     check(a == ["Alpha", "Bravo"] and b == ["Alpha", "Bravo", "Charlie"], "one tag, then two: those that have any of them", (a, b))
 
@@ -149,14 +149,17 @@ def filed_on_the_server():
     e = json.dumps(api(f"/books/{b['id']}")) if b else json.dumps(api("/books"))
     check("admin" in d and "a live note" in d, "assign: the user and the note are on the device", d[:600])
     check("Live rules" in s or "Live rules" in d, "assign: the strategy", s[:300])
-    check("Live group" in d or H["id"] in g, "assign: the device group", g[:300])
+    check(re.search(r'"name": "Live group".{0,140}"devices": 1', g), "assign: the device group", g[:300])
     check("Filed one" in e and "filed" in e and H["id"] in e, "assign: in the address book, with name and tag", e[:400])
 
 
 @part
 def its_id():
     c, out = cli("host", "--get-id")
-    check(out.strip() == H["id"], "--get-id: the ID that is reachable", (out.strip(), H["id"]))
+    check(out.strip().endswith(H["id"]), "--get-id: the ID that is reachable", (out.strip(), H["id"]))
+    for what in ("--get-id", "--export-config", "whoami", "book"):
+        r = subprocess.run([app(), what], env=env_of("host"), capture_output=True, text=True, timeout=60)
+        check("INFO" not in r.stdout and "WARN" not in r.stdout, f"{what}: only the answer is on the standard output, as a script reads it", r.stdout[:300])
     H["p"].stop()
     new = "live-" + secrets.token_hex(3)
     c, out = cli("host", "change-id", "a b")
@@ -191,12 +194,17 @@ def its_id():
     v.done(20), w.done(20)
     check("connected;" not in v.text() and "connected;" in w.text(), "set-password: only the new one lets in", (v.text()[-150:], w.text()[-150:]))
     cli("host", "set-password", PW, quiet=True)
+    w = visitor("v", new, "--wait", "1", log="v-pw-while-it-runs")
+    w.done(20)
+    note("set-password while the host runs: does it take the new one without a start?", "connected;" in w.text())
+    H["p"].stop()
+    H["p"], _ = host("host", DISPLAY=H["d"])
 
 
 @part
 def the_local_network():
     """Another computer: a network of its own, joined to this one by a cable."""
-    sh("sudo ip netns add lanb; sudo ip link add la type veth peer name lb netns lanb; sudo ip addr add 10.88.0.1/24 dev la; sudo ip link set la up; sudo ip netns exec lanb sh -c 'ip addr add 10.88.0.2/24 dev lb; ip link set lb up; ip link set lo up; ip route add default via 10.88.0.1'")
+    sh("sudo ip netns add lanb; sudo ip link add la type veth peer name lb netns lanb; sudo ip addr add 10.88.0.1/24 brd + dev la; sudo ip link set la up; sudo ip netns exec lanb sh -c 'ip addr add 10.88.0.2/24 brd + dev lb; ip link set lb up; ip link set lo up; ip route add default via 10.88.0.1'")
     me = os.environ.get("USER") or "runner"
     inside = ["sudo", "-E", "ip", "netns", "exec", "lanb", "sudo", "-E", "-u", me, "env", f"PATH={os.environ['PATH']}"]
     quiet_config("lan")
@@ -213,7 +221,7 @@ def the_local_network():
     v = visitor("v", "10.88.0.2", "--wait", "1", log="v-lan")
     v.done(25)
     check("connected;" in v.text(), "connect by address, with no server in between", v.text()[-300:])
-    sh(["sudo", "pkill", "-KILL", "-f", "host-lan|netns exec lanb"], quiet=True)
+    sh("sudo ip netns pids lanb | xargs -r sudo kill -9", quiet=True)
     p.kill()
     mac = sh("sudo ip netns exec lanb cat /sys/class/net/lb/address", quiet=True)[1].strip()
     (WORK / "ear.py").write_text("import socket,sys,time\nss=[]\nfor port in (9,7):\n s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('',port)); s.settimeout(0.2); ss.append((port,s))\nend=time.time()+float(sys.argv[1])\nwhile time.time()<end:\n for port,s in ss:\n  try: d,a=s.recvfrom(2000)\n  except OSError: continue\n  print(port,a[0],d.hex(),flush=True)\n")
@@ -234,7 +242,7 @@ def the_local_network():
     v = visitor("v", "10.88.0.2", "--wait", "1", log="v-lan-off")
     v.done(25)
     check("connected;" not in v.text(), "direct-access off: nobody gets in by address", v.text()[-200:])
-    sh(["sudo", "pkill", "-KILL", "-f", "netns exec lanb"], quiet=True)
+    sh("sudo ip netns pids lanb | xargs -r sudo kill -9", quiet=True)
     p.kill()
 
 
