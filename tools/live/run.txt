@@ -1,10 +1,1 @@
-lin-clip
-lin-privacy
-lin-screens
-lin-voice
-lin-sso
-lin-service
-lin-misc
-win-actions
-win-update
-mac-start
+probe-linux
