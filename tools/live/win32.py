@@ -215,16 +215,29 @@ class Win:
         return text_of(shot("look"), box=self.box())
 
     def home(self):
-        self.click(36, 99, wait=1)
+        self.click(36, 96, wait=1)
 
     def connect(self, hid, t=20):
         self.home()
-        p = where(shot("look"), "Control Remote Desktop", box=self.box())
-        assert p, "no panel to connect with: " + self.says()[:400]
-        click_at(p[0], p[1] + 48)
-        type_text(hid)
+        self.enter(hid)
+        since = len(self.p.text())
         keys("enter", 1)
-        return until(lambda: re.search(r"connected to", self.p.text()), t)
+        if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
+            shot("not-connected")
+            raise RuntimeError(f"no session with {hid}; the window says: {self.says()[:400]}; the log: {self.p.text()[since:][-400:]}")
+        time.sleep(1.5)
+        return True
+
+    def enter(self, hid):
+        """An ID into the box on Home, in place of what is there."""
+        self.click(243, 131)
+        keys("ctrl+a", 0.1)
+        keys("back", 0.2)
+        type_text(hid)
+
+    def more_ways(self):
+        """The arrow right of Connect."""
+        self.click(352, 190, wait=0.9)
 
     def tool(self, which, without=(), wait=0.8):
         have = [t for t in self.TOOLS if t not in without]

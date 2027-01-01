@@ -24,6 +24,7 @@ jobs:
       windows: ${{ steps.p.outputs.windows }}
       macos: ${{ steps.p.outputs.macos }}
       probes: ${{ steps.p.outputs.probes }}
+      bench: ${{ steps.p.outputs.bench }}
       next: ${{ steps.p.outputs.next }}
       build: ${{ steps.p.outputs.build }}
     steps:
@@ -191,6 +192,40 @@ jobs:
         with:
           pattern: prog-${{ matrix.sys }}*
           path: prog
+      - run: ${{ matrix.run }}
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.name }}
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # Measured against the program before a change (8e242ae), on the same machine.
+  on-linux-bench:
+    needs: [plan, linux]
+    if: needs.plan.outputs.bench != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.bench) }}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: prog
+          key: live-prog-linux-d08190ea2fe343a8eb86
+          fail-on-cache-miss: true
+      - run: mv prog prog-old
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prog-linux*
+          path: prog
+      - run: cargo build --release --manifest-path tools/live/bench/Cargo.toml
       - run: ${{ matrix.run }}
         shell: bash
       - if: always()

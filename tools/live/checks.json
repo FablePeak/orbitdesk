@@ -58,12 +58,54 @@
   {
    "name": "win-actions",
    "run": "python tools/live/win_actions.py"
+  },
+  {
+   "name": "win-privacy",
+   "run": "python tools/live/win_privacy.py"
+  },
+  {
+   "name": "win-service",
+   "run": "python tools/live/win_service.py"
+  },
+  {
+   "name": "win-misc",
+   "run": "python tools/live/win_misc.py"
+  },
+  {
+   "name": "win-two",
+   "run": "python tools/live/win_two.py"
   }
  ],
  "macos": [
   {
    "name": "mac-start",
    "run": "ls -lR prog"
+  },
+  {
+   "name": "mac-all",
+   "run": "python3 tools/live/mac_all.py"
+  }
+ ],
+ "bench": [
+  {
+   "name": "bench-clean",
+   "run": "python3 tools/live/lin_bench.py clean 7"
+  },
+  {
+   "name": "bench-delay",
+   "run": "python3 tools/live/lin_bench.py delay 6"
+  },
+  {
+   "name": "bench-loss",
+   "run": "python3 tools/live/lin_bench.py loss 6"
+  },
+  {
+   "name": "lin-hang",
+   "run": "python3 tools/live/lin_hang.py"
+  },
+  {
+   "name": "lin-hang-old",
+   "run": "WHICH=old python3 tools/live/lin_hang.py"
   }
  ]
 }
