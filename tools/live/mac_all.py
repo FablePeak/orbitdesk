@@ -122,7 +122,14 @@ def privacy():
         ok = until(lambda: not cover(), 20, 0.5)
         check(ok, "the host's program killed: the screen is back", f"{round(time.time() - t0, 1)} s" if ok else f"still black after 20 s: {cover()}, {sh('pgrep -lf osascript', quiet=True)[1][:200]}")
         v.kill()
+        H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
+        ok = until(lambda: not cover(), 15, 0.5)
+        check(ok, "and at the latest when the host has started again", cover())
+        v = visitor("v", H["id"], "--privacy", "--wait", "6", "--snapshot", OUT / "mac-priv-after-kill.png", log="v-priv-next")
+        v.done(40)
+        check(until(lambda: not cover(), 10, 0.5), "a whole session with privacy mode after that: the screen is back", cover())
         sh("pkill osascript", quiet=True)
+        return
     H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
 
 
@@ -132,6 +139,12 @@ def block_input():
     sh(["cliclick", "m:200,200"], quiet=True)
     sh(["cliclick", "m:260,220"], quiet=True)
     check(pointer() == (260, 220), "the person's mouse moves before", pointer())
+    sh("osascript -e 'tell application \"TextEdit\" to activate' -e 'tell application \"TextEdit\" to make new document'; sleep 2", quiet=True)
+    typed = lambda: sh(["osascript", "-e", 'tell application "TextEdit" to get text of document 1'], quiet=True)[1].strip()
+    type_text("before it all")
+    shot("mac-block-before")
+    if not check("before it all" in typed(), "what the person types arrives before (the check itself works)", typed()):
+        return
     v = visitor("v", H["id"], "--action", "block-input", "--wait", "12")
     ok = v.wait_for("BlockInputOn done", 15)
     check(ok, "the visitor blocks the mouse and keyboard", v.text()[-300:])
@@ -140,7 +153,6 @@ def block_input():
     sh(["cliclick", "m:500,500"], quiet=True)
     b = pointer()
     note("the person's mouse while blocked", (a, b))
-    sh("osascript -e 'tell application \"TextEdit\" to activate' -e 'tell application \"TextEdit\" to make new document'; sleep 1", quiet=True)
     type_text("person types")
     said = sh(["osascript", "-e", 'tell application "TextEdit" to get text of document 1'], quiet=True)[1].strip()
     check("person types" not in said, "blocked: what the person types doesn't arrive", said)

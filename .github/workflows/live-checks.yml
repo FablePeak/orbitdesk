@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: p
-        run: python3 tools/live/plan.py
+        run: python3 -m py_compile tools/live/*.py && python3 tools/live/plan.py
 
   # Probes need no build.
   probe:
@@ -148,7 +148,7 @@ jobs:
   # The same program with a higher version number, to update to.
   windows-next:
     needs: plan
-    if: needs.plan.outputs.next == 'true'
+    if: needs.plan.outputs.next != '[]'
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -260,22 +260,26 @@ jobs:
 
   on-windows-next:
     needs: [plan, windows, windows-next]
-    if: needs.plan.outputs.next == 'true'
-    name: win-update
+    if: needs.plan.outputs.next != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(needs.plan.outputs.next) }}
+    name: ${{ matrix.check.name }}
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: prog-windows*
           path: prog
-      - run: python tools/live/win_update.py
+      - run: ${{ matrix.check.run }}
         shell: bash
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: out-win-update
+          name: out-${{ matrix.check.name }}
           path: out
           retention-days: 1
           if-no-files-found: ignore

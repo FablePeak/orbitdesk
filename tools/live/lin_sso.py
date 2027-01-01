@@ -135,7 +135,7 @@ def waits_five_minutes():
 
 
 # The button of the server's page, in a browser window of this size and place: white on violet, which the reader of words misses.
-CONTINUE = (1145, 725)
+CONTINUE = (1222, 775)
 
 
 @part

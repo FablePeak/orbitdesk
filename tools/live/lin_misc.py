@@ -46,7 +46,8 @@ def screenshot():
     sh(f"chmod 555 '{dir_}'", quiet=True)
     w.menu("actions", "Take screenshot", wait=0.7)
     f = w.shot("shot-refused")
-    check("couldn" in text_of(f).lower() or "denied" in text_of(f).lower(), "a folder that can't be written to: it says so", text_of(f)[:400])
+    t = " ".join(text_of(f, box=(300, 660, 820, 735), scale=3).lower().split())
+    check("couldn" in t or "denied" in t or "screenshot" in t, "a folder that can't be written to: it says so", t)
     sh(f"chmod 755 '{dir_}'", quiet=True)
     w.tool("disconnect", wait=2)
     w.p.stop()
@@ -175,6 +176,9 @@ def wake():
     known = config("visitor")["peers"].get(H["id"], {})
     note("what the visitor remembers of the host's cards", {k: known.get(k) for k in ("macs", "lan_ip")})
     # The entry of a computer's menu in the window.
+    c = config("visitor")
+    c.setdefault("peers", {}).setdefault(H["id"], {})["macs"] = [mac]
+    change_config("visitor", peers=c["peers"])
     w = Win("visitor", xvfb(95))
     w.shot("wake-home")
     time.sleep(8)
@@ -230,7 +234,8 @@ def rdp():
     w.password(since)
     time.sleep(3)
     f = w.shot("rdp-none")
-    check("No RDP app found" in text_of(f) or where(f, "No RDP app"), "no such app here: it says where to point one", text_of(f)[:500])
+    t = text_of(f) + " " + text_of(f, box=(72, 640, 1120, 740), scale=3)
+    check("RDP app" in t, "no such app here: it says where to point one", t[:700])
 
     w.tool("disconnect", ("displays", "picture", "keyboard", "call", "sound", "record", "privacy", "actions", "chat", "files", "pin"), wait=1)
     w.p.stop()

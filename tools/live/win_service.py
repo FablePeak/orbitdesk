@@ -103,6 +103,19 @@ def window_beside_the_service():
     reach("a session after the window was closed")
 
 
+def sas_from_session_0():
+    """The same call as the program's (SendSAS(FALSE)), but from a real service's place: SYSTEM in session 0."""
+    f = WORK / "sas.ps1"
+    f.write_text("Add-Type 'using System.Runtime.InteropServices; public class S { [DllImport(\"sas.dll\")] public static extern void SendSAS(int u); }'; [S]::SendSAS(0); (Get-Process -Id $PID).SessionId | Out-File " + str(WORK / "sas.txt"))
+    (WORK / "sas.txt").unlink(missing_ok=True)
+    sh(f'schtasks /create /tn live-sas /tr "powershell -NoProfile -ExecutionPolicy Bypass -File {f}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-sas', quiet=True)
+    until(lambda: (WORK / "sas.txt").exists(), 20, 0.3)
+    time.sleep(3)
+
+
+logonui = lambda: "LogonUI.exe" in sh("tasklist", quiet=True)[1]
+
+
 @part
 def locked_screen():
     """The lock screen through the service, the real Ctrl+Alt+Del, and in again with the password."""
@@ -116,8 +129,15 @@ def locked_screen():
     say(v.text()[-300:])
     t = reach("the visitor sees what Ctrl+Alt+Del brought", name="cad-screen")
     note("Ctrl+Alt+Del through the service", ("CtrlAltDel done" in v.text(), v.text()[-250:], "LogonUI.exe" in sh("tasklist", quiet=True)[1]))
-    check("LogonUI.exe" in sh("tasklist", quiet=True)[1], "Ctrl+Alt+Del brings Windows' own screen")
-    type_ = lambda *a, n: visitor("v", i, *a, log="v-" + n)
+    worked = check(logonui(), "Ctrl+Alt+Del brings Windows' own screen")
+    sas_from_session_0()
+    shot_ok = logonui()
+    check(shot_ok, "control: the same call from session 0 brings it, so this machine can do it")
+    reach("the visitor sees Windows' own screen", name="cad-control")
+    if shot_ok:
+        # Escape leaves that screen.
+        sh("taskkill /F /IM LogonUI.exe", quiet=True)
+        time.sleep(2)
     # Back from it with Escape is not possible from the command line: lock from here.
     v = visitor("v", i, "--action", "lock", "--wait", "2", log="v-lock")
     v.done(40)
@@ -128,13 +148,25 @@ def locked_screen():
     v.done(40)
     time.sleep(2)
     reach("the visitor sees the place for the password", name="lock-password")
-    for _ in range(2):
+    def unlock(what):
         v = visitor("v", i, "--type", NEWPW + "\n", "--wait", "3", log="v-unlock")
         v.done(40)
-        if until(lambda: session_locked() is False, 8):
-            break
-    (OUT / "v-unlock.log").unlink(missing_ok=True)
-    check(session_locked() is False, "the visitor types the password: unlocked")
+        v.stop()
+        v.f.close()
+        ok = until(lambda: session_locked() is False, 8)
+        for _ in range(20):
+            try:
+                (OUT / "v-unlock.log").unlink(missing_ok=True)
+                break
+            except PermissionError:
+                time.sleep(0.5)
+        return check(ok, what)
+
+    if not unlock("the visitor presses Ctrl+Alt+Del, types the password: unlocked"):
+        sas_from_session_0()
+        reach("control: after the call from session 0 the visitor sees the place for the password", name="lock-password-control")
+        if not unlock("control: with Ctrl+Alt+Del from session 0 the typed password unlocks"):
+            sh(f"tscon {ses} /dest:console" if (ses := (re.search(r">?\S*\s+" + re.escape(me) + r"\s+(\d+)", sh("query session", quiet=True)[1]) or [0, "1"])[1]) else "ver", quiet=False)
     reach("and sees the desktop again", name="unlocked")
     note("host's own log", "")
 

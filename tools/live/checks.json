@@ -61,7 +61,7 @@
   },
   {
    "name": "win-actions",
-   "run": "python tools/live/win_actions.py"
+   "run": "python tools/live/win_actions.py -restart_for_real"
   },
   {
    "name": "win-privacy",
@@ -82,6 +82,10 @@
   {
    "name": "win-cover",
    "run": "python tools/live/win_cover.py"
+  },
+  {
+   "name": "win-restart",
+   "run": "python tools/live/win_actions.py begin restart_for_real"
   }
  ],
  "macos": [
@@ -118,6 +122,20 @@
   {
    "name": "lin-hang-old",
    "run": "WHICH=old python3 tools/live/lin_hang.py"
+  }
+ ],
+ "next": [
+  {
+   "name": "win-update",
+   "run": "python tools/live/win_update.py"
+  },
+  {
+   "name": "win-update-012",
+   "run": "python tools/live/win_update_012.py me"
+  },
+  {
+   "name": "win-update-012-all",
+   "run": "python tools/live/win_update_012.py everyone"
   }
  ]
 }

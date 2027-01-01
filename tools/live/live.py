@@ -55,9 +55,9 @@ def part(f):
 
 
 def main():
-    only = [a for a in sys.argv[1:] if not a.startswith("-")]
+    only, never = [a for a in sys.argv[1:] if not a.startswith("-")], [a[1:] for a in sys.argv[1:] if a.startswith("-")]
     for f in PARTS:
-        if only and f.__name__ not in only:
+        if only and f.__name__ not in only or f.__name__ in never:
             continue
         say(f"==== {f.__name__}: {(f.__doc__ or '').strip()}")
         try:

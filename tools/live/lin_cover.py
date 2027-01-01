@@ -165,7 +165,7 @@ def down():
 
 @part
 def held_key():
-    """The visitor holds Shift in its window while a program is killed."""
+    """The visitor holds a key in its window while a program is killed."""
     d = xvfb(51)
     quiet_config("vw", default_password=PW)
     for who in ("nobody", "visitor", "host"):
@@ -173,21 +173,25 @@ def held_key():
         w.connect(H["id"])
         x, y, W_, H_ = w.geo()
         w.click(W_ // 2, H_ // 2 + 60, wait=1)
-        on(d, "xdotool keydown Shift_L")
-        if not check(until(down, 5), f"{who} killed: Shift is held on the host", down()):
-            on(d, "xdotool keyup Shift_L")
+        on(d, "xdotool keydown a")
+        time.sleep(1)
+        if not check(until(down, 5), f"{who} killed: the key is held on the host", (down(), on(H["d"], "for i in $(xinput list --id-only | tr -dc '0-9\\n'); do xinput query-state $i | grep -B40 down | head -3; done")[1][:400])):
+            w.shot(f"held-{who}")
+            on(d, "xdotool keyup a")
             w.p.kill()
             continue
         if who == "host":
             H["p"].kill()
         elif who == "visitor":
             w.p.kill()
-        on(d, "xdotool keyup Shift_L")
-        check(until(lambda: not down(), 30, 1), f"{who} killed: Shift is let go", down())
+        if who != "nobody":
+            check(until(lambda: not down(), 30, 1), f"{who} killed: the key is let go though nobody released it", down())
+        on(d, "xdotool keyup a")
+        check(until(lambda: not down(), 5, 1), f"{who} killed, released: the key is let go", down())
         w.p.kill()
         if who == "host":
             again()
-            check(until(lambda: not down(), 10, 1), "host killed: Shift is let go at the latest when the host has started again", down())
+            check(until(lambda: not down(), 10, 1), "host killed: the key is let go at the latest when the host has started again", down())
 
 
 @part

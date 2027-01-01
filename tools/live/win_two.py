@@ -134,6 +134,11 @@ def clipboard():
     ps_ = [pathlib.Path(x.strip()) for x in (l or "").splitlines()]
     ok = {p.name for p in ps_} == {"one.txt", "folder"} and next(p for p in ps_ if p.name == "folder").joinpath("two.bin").stat().st_size == 2000000
     check(ok, "copied files and a folder, host to visitor", l)
+    if not ok:
+        note("what is on the host's clipboard", there("[Windows.Forms.Clipboard]::GetFileDropList() -join ', '; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '"))
+        note("what is on the visitor's clipboard", ps("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '; [Windows.Forms.Clipboard]::GetFileDropList() -join ', '")[1][:600])
+        note("the host's log", there("Get-Content C:\\two\\host.log, C:\\two\\host.err | Select -Last 15"))
+        note("the visitor's log", H["B"].p.text()[-900:])
 
 
 @part

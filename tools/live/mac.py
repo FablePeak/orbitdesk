@@ -18,6 +18,87 @@ def install_app():
     return (APPDIR / "Contents/MacOS/orbitdesk").exists()
 
 
+class Opened(Proc):
+    """The program started as Finder starts it, so that macOS asks and remembers for Orbitdesk, not for the program that runs this script."""
+    count = 0
+
+    def __init__(self, args, log, env):
+        Opened.count += 1
+        self.path, self.start = OUT / f"{log}-{Opened.count}.log", 0
+        self.path.write_text("")
+        before = set(self.copies())
+        cmd = ["open", "-n", "-W", "--stdout", str(self.path), "--stderr", str(self.path)]
+        for k, v in env.items():
+            if k.startswith("ORBITDESK") or k == "RUST_LOG":
+                cmd += ["--env", f"{k}={v}"]
+        self.p = subprocess.Popen(cmd + [str(APPDIR)] + (["--args", *map(str, args)] if args else []), stdin=subprocess.DEVNULL)
+        Proc.all.append(self)
+        self.n = until(lambda: next(iter(set(self.copies()) - before), None), 20, 0.2)
+        if not self.n:
+            raise RuntimeError("open started nothing: " + self.text()[-300:])
+
+    @staticmethod
+    def copies():
+        return [int(x) for x in subprocess.run(["pgrep", "-f", str(APPDIR / "Contents/MacOS/orbitdesk")], capture_output=True, text=True).stdout.split()]
+
+    @property
+    def pid(self):
+        return self.n
+
+    def alive(self):
+        try:
+            os.kill(self.n, 0)
+            return True
+        except OSError:
+            return False
+
+    def end(self, sig, t):
+        if self.alive():
+            os.kill(self.n, sig)
+            until(lambda: not self.alive(), t, 0.1)
+
+    def kill(self):
+        self.end(9, 10)
+
+    def stop(self):
+        self.end(15, 5)
+        self.kill()
+
+
+def host(name, log=None, wrap=(), args=(), **env):
+    if not (WORK / name / "config.json").exists():
+        quiet_config(name)
+    p = Opened(["host", *args], log or name, env_of(name, **env))
+    m = p.wait_for(r"ID: ([\w -]+?)   one-time", 30)
+    if not m:
+        raise RuntimeError(f"host {name} has no ID: {p.text()[-800:]}")
+    dismiss()
+    return p, re.sub(r"\s", "", m.group(1))
+
+
+def dismiss(t=2.5):
+    """Answers macOS' own questions with Allow, as the person at the Mac does."""
+    end = time.time() + t
+    n = 0
+    while time.time() < end and n < 5:
+        if not any(w[2] in ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn") and w[4][2] > 150 for w in windows()):
+            time.sleep(0.5)
+            continue
+        f = shot("look")
+        ws = words(f)
+        hits = [w for w in ws if w[0].strip() == "Allow"]
+        if not hits:
+            shot("mac-question-unread")
+            break
+        n += 1
+        shot(f"mac-question-{int(time.time())}")
+        y = max(w[2] for w in hits)
+        w = max((w for w in hits if abs(w[2] - y) < 12), key=lambda w: w[1])
+        click_at(w[1] + w[3] // 2, w[2] + w[4] // 2, 1)
+        end = time.time() + t
+    return n
+
+
 def allow(*services):
     """The rights a person gives in System Settings: this machine is thrown away after the check."""
     db = "/Library/Application Support/com.apple.TCC/TCC.db"
@@ -70,11 +151,12 @@ class Win:
         self.name = name
         if not (WORK / name / "config.json").exists():
             quiet_config(name)
-        self.p = Proc([app()], name, env_of(name, **env))
+        self.p = Opened([], name, env_of(name, **env))
         ok = until(lambda: self.me(), 40, 0.5)
         if not ok:
             raise RuntimeError("no window: " + self.p.text()[-800:])
         time.sleep(2.5)
+        dismiss(1)
         self.front()
 
     def me(self, title="Orbitdesk"):
@@ -128,6 +210,7 @@ class Win:
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.find("Password Required", t=8):
             type_text(PW)
             key("return", 1)
+        dismiss(2)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             shot("not-connected")
             raise RuntimeError(f"no session with {hid}; the window says: {self.words()[:400]}; the log: {self.p.text()[since:][-400:]}")

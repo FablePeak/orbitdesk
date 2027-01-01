@@ -3,7 +3,7 @@ from live import *
 import x11
 from x11 import *
 
-packages(*BASE, "xserver-xorg-core", "xserver-xorg-video-dummy", "xserver-xorg-input-libinput")
+packages(*BASE, "feh", "xserver-xorg-core", "xserver-xorg-video-dummy", "xserver-xorg-input-libinput")
 H = {}
 # Three displays, none of the same size, one to the left and lower than the first.
 LAYOUT = [(0, "1920x1080", "1280x300"), (1, "1280x720", "0x500"), (2, "1024x768", "3200x0")]
@@ -33,7 +33,8 @@ def paint(layout, at=(0.25, 0.4)):
         d.rectangle((sx - 15, sy - 15, sx + 15, sy + 15), fill=MARK)
         spots[i] = (sx, sy)
     im.save(WORK / "root.png")
-    on(H["d"], f"display -window root {WORK}/root.png")
+    # Dot for dot: nothing that fits the picture to the screen.
+    on(H["d"], f"feh --no-fehbg --no-xinerama --bg-tile {WORK}/root.png")
     return spots
 
 
@@ -192,11 +193,13 @@ def another_go_keeps_the_display():
     time.sleep(3)
     v.shot("screens-gone")
     H["p"], _ = host("host", DISPLAY=H["d"])
-    for _ in range(3):
-        if shown(v) is not None:
-            break
-        p = v.click_text("Reconnect", must=False, t=3) or v.click_text("Connect again", must=False, t=3)
-        time.sleep(4)
+    # The last picture stays behind the question, so its colour says nothing: the button does.
+    note("what the window offers", text_of(v.shot("look"))[:300])
+    n = len(v.p.text())
+    v.click_text("Reconnect", must=False, t=6)
+    v.password(n)
+    check(until(lambda: re.search(r"connected to", v.p.text()[n:]), 25), "Reconnect brings the session back", v.p.text()[n:][-300:])
+    time.sleep(4)
     ok = until(lambda: shown(v) == 2, 30, 1)
     v.shot("screens-again")
     check(ok, "after another go the same display is shown", shown(v))
@@ -238,6 +241,8 @@ def one_unplugged():
 def every_display_in_a_window():
     v = H["v"]
     v.p.stop()
+    plug(H["d"], *LAYOUT)
+    H["layout"], H["spots"] = LAYOUT, paint(LAYOUT)
     change_config("visitor", displays_in_windows=True)
     v = H["v"] = Win("visitor", v.d)
     check(v.connect(H["id"]), "connected")

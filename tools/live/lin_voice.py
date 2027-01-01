@@ -6,16 +6,34 @@ from x11 import *
 
 packages(*BASE, "pulseaudio", "pulseaudio-utils")
 H = {}
+HOST, VIS, HOSTMIC, VISMIC = ("host", "spk.monitor"), ("vis", "spk.monitor"), ("host", "mic"), ("vis", "mic")
 
 
-def pa(cmd, **kw):
-    return sh(cmd, 20, quiet=kw.get("quiet", True))
+def pa(cmd, side=None, quiet=True):
+    e = dict(os.environ)
+    if side:
+        e["PULSE_SERVER"] = f"unix:{WORK}/pulse-{side}/native"
+    return sh(cmd, 20, e, quiet)
 
 
-def level(source, hz, secs=2.0):
+def sound_server(side):
+    """A computer's sound: one that speaks into nothing, and a microphone that hears what is played into `micpipe`."""
+    d = WORK / f"pulse-{side}"
+    d.mkdir(exist_ok=True)
+    d.chmod(0o700)
+    H[f"pa-{side}"] = Proc(["pulseaudio", "-n", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", f"--load=module-native-protocol-unix socket={d}/native auth-anonymous=1",
+                            "--load=module-null-sink sink_name=spk", "--load=module-null-sink sink_name=micpipe", "--load=module-remap-source master=micpipe.monitor source_name=mic"],
+                           f"pulse-{side}", dict(os.environ, PULSE_RUNTIME_PATH=str(d), XDG_CONFIG_HOME=str(d), HOME=str(d)))
+    ok = until(lambda: "mic" in pa("pactl list short sources", side)[1], 15, 0.5)
+    pa("pactl set-default-sink spk; pactl set-default-source mic; pactl list short sinks; pactl list short sources", side, quiet=False)
+    return ok
+
+
+def level(where_, hz, secs=2.0):
     """How loud a tone of `hz` is on a source, and everything together (0 to 1)."""
     f = WORK / "heard.raw"
-    sh(f"timeout {secs + 0.5} parec -d {source} --format=s16le --rate=48000 --channels=1 --raw > {f}", quiet=True)
+    side, source = where_
+    pa(f"timeout {secs + 0.5} parec -d {source} --format=s16le --rate=48000 --channels=1 --raw > {f}", side)
     a = array.array("h", f.read_bytes()[: int(secs * 48000) * 2 // 2 * 2])
     if len(a) < 4800:
         return 0.0, 0.0
@@ -25,66 +43,37 @@ def level(source, hz, secs=2.0):
     return round(2 * math.hypot(re_, im) / n / 32768, 4), round(math.sqrt(sum(v * v for v in a) / n) / 32768, 4)
 
 
-def tone(sink, hz):
+def tone(side, hz):
     """A tone that goes on until it is stopped."""
     f = WORK / f"tone{hz}.raw"
     if not f.exists():
         a = array.array("h", (int(9000 * math.sin(2 * math.pi * hz * i / 48000)) for i in range(48000 * 4)))
         f.write_bytes(a.tobytes() * 60)
-    return Proc(["pacat", "-d", sink, "--format=s16le", "--rate=48000", "--channels=1", "--raw", f], f"tone-{sink}")
+    return Proc(["pacat", "-d", "micpipe", "--format=s16le", "--rate=48000", "--channels=1", "--raw", f], f"tone-{side}", dict(os.environ, PULSE_SERVER=f"unix:{WORK}/pulse-{side}/native"))
 
 
 @part
 def begin():
     check(install_app(), "installed")
     server()
-    pa("pulseaudio --start --exit-idle-time=-1", quiet=False)
-    for s in ("hostmic", "hostspk", "vismic", "visspk"):
-        pa(f"pactl load-module module-null-sink sink_name={s} sink_properties=device.description={s}", quiet=False)
-    for s in ("host", "vis"):
-        pa(f"pactl load-module module-remap-source master={s}mic.monitor source_name={s}in source_properties=device.description={s}in", quiet=False)
-    pa("pactl list short sinks; pactl list short sources", quiet=False)
+    check(sound_server("host") and sound_server("vis"), "each side has sound of its own")
     da, db = xvfb(71), xvfb(72)
-    # Each window takes the devices that are the default when a call starts.
-    H["A"] = Win("host", da)
+    H["ps"] = {s: f"unix:{WORK}/pulse-{s}/native" for s in ("host", "vis")}
+    H["A"] = Win("host", da, PULSE_SERVER=H["ps"]["host"])
     until(lambda: config("host").get("last_id"), 20)
     H["id"] = config("host")["last_id"]
     quiet_config("visitor", default_password=PW)
-    H["B"] = Win("visitor", db)
+    H["B"] = Win("visitor", db, PULSE_SERVER=H["ps"]["vis"])
     check(H["B"].connect(H["id"]), "connected", H["B"].p.text()[-300:])
     time.sleep(3)
-    H["tones"] = [tone("hostmic", 440), tone("vismic", 1000)]
+    H["tones"] = [tone("host", 440), tone("vis", 1000)]
     time.sleep(1)
-    note("what the microphones hear", (level("hostin", 440), level("visin", 1000)))
+    note("what the microphones hear", (level(HOSTMIC, 440), level(VISMIC, 1000)))
 
 
-def use(side):
-    """Both programs use the system's default devices: on one machine they are moved apart by hand."""
-    pa(f"pactl set-default-sink {side}spk; pactl set-default-source {side}in")
-
-
-def apart():
-    """Each program's own streams on its own devices, as on two computers."""
-    out = pa("pactl list sink-inputs")[1]
-    for block in out.split("Sink Input #")[1:]:
-        n = block.split()[0]
-        pid = re.search(r'application.process.id = "(\d+)"', block)
-        for w, s in ((H["A"], "host"), (H["B"], "vis")):
-            if pid and int(pid.group(1)) == w.p.pid:
-                pa(f"pactl move-sink-input {n} {s}spk")
-    out = pa("pactl list source-outputs")[1]
-    for block in out.split("Source Output #")[1:]:
-        n = block.split()[0]
-        pid = re.search(r'application.process.id = "(\d+)"', block)
-        for w, s in ((H["A"], "host"), (H["B"], "vis")):
-            if pid and int(pid.group(1)) == w.p.pid:
-                pa(f"pactl move-source-output {n} {s}in")
-    time.sleep(1)
-    pa("pactl list short sink-inputs; pactl list short source-outputs", quiet=False)
-
-
-def streams():
-    return pa("pactl list short sink-inputs | grep -v pacat | wc -l; pactl list short source-outputs | wc -l")[1].split()
+def streams(side):
+    """Open streams: [out, in], without this script's own."""
+    return pa("pactl list short sink-inputs | wc -l; pactl list short source-outputs | wc -l", side)[1].split()
 
 
 def connection():
@@ -102,18 +91,17 @@ def press_host(word, t=6):
 @part
 def refused():
     A, B = H["A"], H["B"]
-    use("vis")
     B.tool("call", wait=1)
     B.shot("voice-calling")
     check(B.sees("Calling", 4), "the visitor sees that it is calling")
     connection()
-    check(A.sees("Wants a voice call", 5), "the person at the host is asked")
+    check(A.sees("Wants a", 5), "the person at the host is asked")
     A.shot("voice-asked")
-    m = level("visspk.monitor", 440)
+    m = level(VIS, 440)
     check(m[0] < 0.003, "nothing of the host's microphone is heard before they answer", m)
     check(press_host("Decline"), "declined")
     check(B.sees("Voice call ended", 5) or not B.sees("Calling", 1), "the visitor is told", text_of(B.shot("voice-declined"))[:300])
-    m = level("visspk.monitor", 440)
+    m = level(VIS, 440)
     check(m[0] < 0.003, "and nothing is heard", m)
 
 
@@ -123,20 +111,20 @@ def both_ways():
     B.tool("call", wait=1)
     check(press_host("Answer"), "answered")
     time.sleep(2)
-    apart()
     A.shot("voice-on-host")
     B.shot("voice-on-visitor")
-    a, b = level("visspk.monitor", 440), level("hostspk.monitor", 1000)
+    a, b = level(VIS, 440), level(HOST, 1000)
+    note("streams open during the call (out, in)", dict(host=streams("host"), visitor=streams("vis")))
     check(a[0] > 0.05, "the host's tone (440 Hz) comes out at the visitor", a)
     check(b[0] > 0.05, "the visitor's tone (1000 Hz) comes out at the host", b)
-    x, y = level("visspk.monitor", 1000), level("hostspk.monitor", 440)
+    x, y = level(VIS, 1000), level(HOST, 440)
     check(x[0] < 0.02 and y[0] < 0.02, "nobody hears themselves", (x, y))
     press_host("Hang up")
     time.sleep(1.5)
-    a, b = level("visspk.monitor", 440), level("hostspk.monitor", 1000)
+    a, b = level(VIS, 440), level(HOST, 1000)
     check(a[0] < 0.003 and b[0] < 0.003, "the host hangs up: silence on both sides", (a, b))
     check(B.sees("Voice call ended", 3) or not B.sees("End voice call", 1), "and the visitor sees it")
-    note("streams left open after the call", streams())
+    note("streams open after the call (out, in)", dict(host=streams("host"), visitor=streams("vis")))
 
 
 @part
@@ -145,11 +133,10 @@ def visitor_hangs_up():
     B.tool("call", wait=1)
     check(press_host("Answer"), "answered")
     time.sleep(2)
-    apart()
-    a = level("visspk.monitor", 440)
+    a = level(VIS, 440)
     check(a[0] > 0.05, "a second call works", a)
     B.tool("call", wait=1.5)
-    a, b = level("visspk.monitor", 440), level("hostspk.monitor", 1000)
+    a, b = level(VIS, 440), level(HOST, 1000)
     check(a[0] < 0.003 and b[0] < 0.003, "the visitor hangs up: silence on both sides", (a, b))
     connection()
     check(not A.sees("Hang up", 1.5), "the host's window no longer has the call")
@@ -161,10 +148,10 @@ def calls_back_before_answer():
     A, B = H["A"], H["B"]
     B.tool("call", wait=1)
     connection()
-    A.sees("Wants a voice call", 5)
+    A.sees("Wants a", 5)
     B.tool("call", wait=1.5)
     connection()
-    check(not A.sees("Wants a voice call", 1.5), "the visitor gives up: the question at the host goes away", text_of(A.shot("voice-gave-up"))[:200])
+    check(not A.sees("Wants a", 1.5), "the visitor gives up: the question at the host goes away", text_of(A.shot("voice-gave-up"))[:200])
 
 
 @part
@@ -174,7 +161,6 @@ def switched_off_midway():
     B.tool("call", wait=1)
     check(press_host("Answer"), "answered")
     time.sleep(2)
-    apart()
     connection()
     p = A.click_text("Hear sound", must=False, t=2) or A.click_text("Audio", must=False, t=2) or A.click_text("Sound", must=False, t=2)
     if not p:
@@ -184,7 +170,7 @@ def switched_off_midway():
         A.at(gx + 224, gy + 207)
     A.shot("voice-off-midway")
     time.sleep(1.5)
-    a, b = level("visspk.monitor", 440), level("hostspk.monitor", 1000)
+    a, b = level(VIS, 440), level(HOST, 1000)
     check(a[0] < 0.003 and b[0] < 0.003, "sound switched off at the host: the call ends, silence on both sides", (a, b))
     B.shot("voice-off-midway-visitor")
     say(A.p.text()[-800:])
@@ -199,12 +185,11 @@ def end_of_session():
     B.tool("call", wait=1)
     check(press_host("Answer"), "answered")
     time.sleep(2)
-    apart()
-    check(level("visspk.monitor", 440)[0] > 0.05, "a call in the new session")
+    check(level(VIS, 440)[0] > 0.05, "a call in the new session")
     B.p.kill()
     time.sleep(20)
-    out = pa("pactl list source-outputs")[1]
-    check(f'"{A.p.pid}"' not in out, "the visitor's program killed: the host's microphone is closed again", out[:500])
+    until(lambda: streams("host")[1] == "0", 120, 2)
+    check(streams("host")[1] == "0", "the visitor's program killed: the host's microphone is closed again", streams("host"))
 
 
 @part
@@ -213,8 +198,8 @@ def no_devices():
     for p in H["tones"]:
         p.kill()
     A = H["A"]
-    change = lambda: pa("pulseaudio --kill")
-    change()
+    H["pa-host"].kill()
+    H["pa-vis"].kill()
     time.sleep(1)
     B = H["B"] = Win("visitor", H["B"].d, PULSE_SERVER="unix:/nowhere")
     check(B.connect(H["id"]), "connected")

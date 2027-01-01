@@ -42,6 +42,10 @@ class GitHub(http.server.BaseHTTPRequestHandler):
         host, mode = self.headers.get("Host", ""), S["mode"]
         S["asked"].append(f"{host}{self.path} {self.headers.get('User-Agent')}")
         v = S.get("version", NEXT)
+        if "latest" in self.path:
+            time.sleep(S.get("wait", 0))
+        if self.path.split("?")[0].endswith("-setup.exe") and host.startswith("release-assets"):
+            time.sleep(S.get("slow", 0))
         name = self.path.rsplit("/", 1)[-1]
         if mode == "404":
             self.send_response(404)
@@ -179,6 +183,7 @@ def nothing_newer():
 def ask(w):
     """Settings, its Updates section, Check for updates."""
     w.click(36, w.size()[1] - 101, wait=1.2)
+    w.click_text("Updates", must=False, wait=1)
     for _ in range(12):
         p = where(shot("look"), "Check for updates", box=w.box())
         ps_ = [q for q in [p] if q]
@@ -235,9 +240,9 @@ def press_update(w):
     f = shot("look")
     a = where(f, "is available", box=w.box())
     bx = w.box()
-    hits = [x for x in words(f, box=(bx[0], a[1] - 30, bx[2], a[1] + 30)) if x[0].strip() == "Update"]
-    assert hits, "no Update button: " + text_of(f, box=w.box())[:300]
-    click_at(hits[0][1] + hits[0][3] // 2, hits[0][2] + hits[0][4] // 2, wait=0.3)
+    # Dark on orange, which the reader of words misses: at the right end of the banner.
+    assert a, "no banner: " + text_of(f, box=w.box())[:300]
+    click_at(bx[2] - 79, a[1], wait=0.3)
 
 
 def comes_back(exe, before, what, t=90):
@@ -314,25 +319,6 @@ def newer_for_everyone():
     sh([ALL.parent / "uninstall.exe", "/S"])
     time.sleep(8)
     check(not ALL.exists() and "1060" in sh("sc query Orbitdesk")[1], "uninstalled for everyone, no service left")
-
-
-@part
-def from_the_released_one():
-    """What people have now: does the released 0.1.2 find and install what the next release brings?"""
-    c = setup(S["released"], "/CURRENTUSER", "/NORUN")
-    check(c == 0 and version(MINE) == "0.1.2", "the released 0.1.2 is installed", version(MINE))
-    S["mode"], S["asked"] = "newer", []
-    w = start(MINE, "upd-012")
-    f = shot("upd-012-banner")
-    check(where(f, "is available", box=w.box()) or w.sees("available", 3), "the released 0.1.2 sees the new version", (S["asked"][:3], text_of(f, box=w.box())[:300]))
-    try:
-        press_update(w)
-    except Exception as e:
-        note("0.1.2's button", e)
-        w.click_text("Update", wait=0.3)
-    comes_back(MINE, w.p.pid, "update from the released 0.1.2")
-    note("asked", S["asked"])
-    stop_all()
 
 
 @part
