@@ -192,6 +192,16 @@ jobs:
     timeout-minutes: ${{ matrix.minutes || 25 }}
     steps: &check
       - uses: actions/checkout@v4
+      # The program before a change, as it was built here then.
+      - if: matrix.before
+        uses: actions/cache/restore@v4
+        with:
+          path: prog
+          key: ${{ matrix.before }}
+          fail-on-cache-miss: true
+      - if: matrix.before
+        run: mv prog before
+        shell: bash
       - uses: actions/download-artifact@v4
         with:
           pattern: prog-${{ matrix.sys }}*
@@ -292,7 +302,7 @@ jobs:
         include: ${{ fromJson(needs.plan.outputs.windows) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || 'windows-2022' }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.minutes || 25 }}
     steps: *check
 
   on-windows-next:

@@ -445,6 +445,12 @@
   {
    "name": "public-win-update-all",
    "run": "LIVE_PUBLIC=0.2.0 python tools/live/win_update_012.py everyone begin whose by_itself by_pressing_update with_the_service end_"
+  },
+  {
+   "name": "win-language",
+   "run": "LIVE_MINUTES=36 python tools/live/win_language.py",
+   "minutes": 40,
+   "before": "live-prog-windows-c1d0e946e70a5423dd39"
   }
  ],
  "macos": [
