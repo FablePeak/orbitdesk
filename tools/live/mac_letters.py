@@ -65,6 +65,40 @@ def plain(h, s):
         h.do(f"key {c} down", f"key {c} up", wait=0.04)
 
 
+SENTENCE = "Tôi gõ tiếng Việt: Ế Ộ Đ, rất tốt."
+
+
+def sentence(h, s=SENTENCE, pace=0.15):
+    """As the web client and the app's Map mode send it: every letter by key, Shift held for a capital."""
+    for c in s:
+        if c == " ":
+            h.do("key space down", "key space up", wait=pace)
+            continue
+        if c.isupper():
+            h.do("key shift down", wait=0.05)
+        h.do(f"key {c.lower()} down", wait=0.05)
+        h.do(f"key {c.lower()} up", wait=pace)
+        if c.isupper():
+            h.do("key shift up", wait=0.05)
+
+
+def by_text(h, s=SENTENCE, pace=0.1):
+    """As the app sends it in its default mode: letters as text, one at a time; Return, Backspace and Space by key."""
+    for c in s:
+        if c == " ":
+            h.do("key space down", "key space up", wait=pace)
+        else:
+            h.do(f"text {c}", wait=pace)
+
+
+def default_mode(h):
+    by_text(h)
+    h.do("key enter down", "key enter up", wait=0.1)
+    by_text(h, "hai bax")
+    h.do("key backspace down", "key backspace up", wait=0.1)
+    by_text(h, " ở")
+
+
 def with_all(h, mods, c, wait=0.6):
     for m in mods:
         h.do(f"key {m} down", wait=0.05)
@@ -120,7 +154,7 @@ def pictures(where):
     lives(f"{where}: Command+Shift+3")
 
 
-def round_(where, us=True):
+def round_(where, us=True, control=True):
     typed(f"{where}: small letters and digits by key", SMALL + DIGITS, lambda h: chars(h, SMALL + DIGITS))
     typed(f"{where}: large letters, with Shift", SMALL.upper(), lambda h: chars(h, SMALL.upper()))
     # Under another layout a sign may need Shift where the visitor's keyboard doesn't, and the other way round.
@@ -142,7 +176,11 @@ def round_(where, us=True):
         chars(h, "x")
         chord(h, "ctrl", "e")
         chars(h, "y")
-    typed(f"{where}: Control+A to the start, Control+E to the end", "xoney", by_control)
+    # Under the Vietnamese and the Russian layout macOS itself does something else with these (probe-layouts).
+    typed(f"{where}: Control+A to the start, Control+E to the end", "xoney", by_control, control)
+    typed(f"{where}: a Vietnamese sentence by key at a person's pace", SENTENCE, sentence)
+    typed(f"{where}: the same as the app's default mode sends it, with Return and Backspace", SENTENCE + "\nhai ba ở", default_mode)
+    typed(f"{where}: signs that are dead keys on many layouts, each before a letter", "^a`a~a^e", lambda h: plain(h, "^a`a~a^e"))
 
 
 @part
@@ -162,7 +200,7 @@ def another_layout():
         now = sh([str(L)], quiet=True)[1].strip()
         if not check(now == i, f"{name}: the layout is chosen (the check itself works)", (out, now)):
             continue
-        round_(f"{name} layout", name.startswith("US"))
+        round_(f"{name} layout", name.startswith("US"), name not in ("Vietnamese", "Russian"))
         pictures(f"{name} layout")
     sh([str(L), H["layout"]], quiet=True)
 
@@ -292,7 +330,11 @@ def the_web_client():
     # At a person's pace, with the Vietnamese layout chosen on that Mac.
     sh([str(L), "com.apple.keylayout.Vietnamese"], quiet=True)
     time.sleep(1)
-    web("Vietnamese letters one by one at a person's pace, Vietnamese layout", "ưếaệbđộ", lambda: [(keys(c), time.sleep(0.15)) for c in "ưếaệbđộ"])
+    web("Vietnamese letters one by one at a person's pace, Vietnamese layout", "ưếaệbđộếệắộựỳ", lambda: [(keys(c), time.sleep(0.15)) for c in "ưếaệbđộếệắộựỳ"])
+    web("a Vietnamese sentence, Vietnamese layout", SENTENCE, lambda: [(keys(c), time.sleep(0.1)) for c in SENTENCE])
+    sh([str(L), "com.apple.keylayout.French"], quiet=True)
+    time.sleep(1)
+    web("signs that are dead keys there, each before a letter, French layout", "^a`e", lambda: [(keys(c), time.sleep(0.1)) for c in "^a`e"])
     sh([str(L), H["layout"]], quiet=True)
     b.shot("letters-web-after")
     b.end()

@@ -646,14 +646,14 @@
   },
   {
    "name": "mac-letters",
-   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
-   "minutes": 40
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_MINUTES=50 LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "minutes": 75
   },
   {
    "name": "mac-letters-15",
-   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_MINUTES=50 LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
    "os": "macos-15",
-   "minutes": 40
+   "minutes": 75
   },
   {
    "name": "mac-held-15",
@@ -893,21 +893,21 @@
   },
   {
    "name": "mac-letters-signed",
-   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
-   "minutes": 60
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_MINUTES=50 LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "minutes": 75
   },
   {
    "name": "mac-letters-signed-15",
-   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_MINUTES=50 LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
    "os": "macos-15",
-   "minutes": 60
+   "minutes": 75
   },
   {
    "name": "mac-letters-intel",
-   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_MINUTES=50 LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
    "os": "macos-15-intel",
    "arch": "x86_64",
-   "minutes": 80
+   "minutes": 75
   },
   {
    "name": "mac-held-signed",
