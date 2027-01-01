@@ -1,1 +1,10 @@
-win-again-old
+win-msi-service
+win-msi-settings
+win-msi-over
+win-msi-window
+win-msi-told
+win-msi-silent
+win-msi-silent-system
+win-msi-repair-kept
+win-msi-repair-user
+win-msi-repair-admin
