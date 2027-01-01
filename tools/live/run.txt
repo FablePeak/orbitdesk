@@ -1,7 +1,4 @@
-mac-pointer-command
-mac-pointer-window
-mac-pointer-old
-mac-pointer-buttons
-mac-ends-off
-win-ends-two
-# again
+lin-knock
+win-update
+win-update-real
+win-update-real-all
