@@ -124,36 +124,19 @@ def locked_screen():
     sh(["net", "user", me, NEWPW], quiet=True)
     check(session_locked() is False, "not locked before", session_locked())
     i = json.loads((cfgdir() / "config.json").read_text(encoding="utf-8"))["last_id"]
-    v = visitor("v", i, "--action", "ctrl-alt-del", "--wait", "3", "--snapshot", OUT / "service-cad-answer.png", log="v-cad")
-    v.done(40)
-    say(v.text()[-300:])
-    t = reach("the visitor sees what Ctrl+Alt+Del brought", name="cad-screen")
-    note("Ctrl+Alt+Del through the service", ("CtrlAltDel done" in v.text(), v.text()[-250:], "LogonUI.exe" in sh("tasklist", quiet=True)[1]))
-    worked = check(logonui(), "Ctrl+Alt+Del brings Windows' own screen")
-    sas_from_session_0()
-    shot_ok = logonui()
-    check(shot_ok, "control: the same call from session 0 brings it, so this machine can do it")
-    reach("the visitor sees Windows' own screen", name="cad-control")
-    if shot_ok:
-        # Escape leaves that screen.
-        sh("taskkill /F /IM LogonUI.exe", quiet=True)
+
+    def act(a, log):
+        v = visitor("v", i, "--action", a, "--wait", "3", log=log)
+        v.done(40)
         time.sleep(2)
-    # Back from it with Escape is not possible from the command line: lock from here.
-    v = visitor("v", i, "--action", "lock", "--wait", "2", log="v-lock")
-    v.done(40)
-    check(until(session_locked, 10), "lock locks it", v.text()[-250:])
-    time.sleep(2)
-    reach("the visitor sees the lock screen", name="lock-screen")
-    v = visitor("v", i, "--action", "ctrl-alt-del", "--wait", "3", "--snapshot", OUT / "service-lock-cad.png", log="v-lock-cad")
-    v.done(40)
-    time.sleep(2)
-    reach("the visitor sees the place for the password", name="lock-password")
+        return v.text()
+
     def unlock(what):
         v = visitor("v", i, "--type", NEWPW + "\n", "--wait", "3", log="v-unlock")
         v.done(40)
         v.stop()
         v.f.close()
-        ok = until(lambda: session_locked() is False, 8)
+        ok = until(lambda: session_locked() is False, 12)
         for _ in range(20):
             try:
                 (OUT / "v-unlock.log").unlink(missing_ok=True)
@@ -162,13 +145,24 @@ def locked_screen():
                 time.sleep(0.5)
         return check(ok, what)
 
-    if not unlock("the visitor presses Ctrl+Alt+Del, types the password: unlocked"):
+    said = act("lock", "v-lock")
+    check(until(session_locked, 10), "lock locks it", said[-250:])
+    reach("the visitor sees the lock screen", name="lock-screen")
+    said = act("ctrl-alt-del", "v-lock-cad")
+    note("Ctrl+Alt+Del on the lock screen: what is said", re.findall(r"CtrlAltDel[^\n]*|[^\n]*Ctrl[^\n]*", said))
+    reach("the visitor sees the place for the password", name="lock-password")
+    if not unlock("locked: the visitor presses Ctrl+Alt+Del, types the password, and it is unlocked"):
         sas_from_session_0()
         reach("control: after the call from session 0 the visitor sees the place for the password", name="lock-password-control")
-        if not unlock("control: with Ctrl+Alt+Del from session 0 the typed password unlocks"):
-            sh(f"tscon {ses} /dest:console" if (ses := (re.search(r">?\S*\s+" + re.escape(me) + r"\s+(\d+)", sh("query session", quiet=True)[1]) or [0, "1"])[1]) else "ver", quiet=False)
+        unlock("control: with Ctrl+Alt+Del from session 0 the typed password unlocks")
     reach("and sees the desktop again", name="unlocked")
-    note("host's own log", "")
+    said = act("ctrl-alt-del", "v-cad")
+    reach("the visitor sees what Ctrl+Alt+Del brought", name="cad-screen")
+    note("Ctrl+Alt+Del on the desktop: what is said", re.findall(r"CtrlAltDel[^\n]*|[^\n]*Ctrl[^\n]*", said))
+    if not check(logonui(), "Ctrl+Alt+Del on the desktop brings Windows' own screen"):
+        sas_from_session_0()
+        check(logonui(), "control: the same call from session 0 brings it, so this machine can do it")
+        reach("the visitor sees Windows' own screen", name="cad-control")
 
 
 @part

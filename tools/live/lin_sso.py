@@ -148,7 +148,7 @@ def in_the_window():
     H["w"] = w
     w.click(36, w.geo()[3] - 41, wait=2)
     w.shot("sso-account")
-    w.click_text("Live check", wait=6)
+    w.click_text("with Live check", wait=6)
     f = w.shot("sso-browser")
     code = None
     for x in words(f):
@@ -159,7 +159,7 @@ def in_the_window():
     w.shot("sso-page")
     w.at(*CONTINUE, wait=4)
     w.shot("sso-provider")
-    w.click_text("Let in", wait=5)
+    w.click_text("Let in", wait=5, must=False, t=2) or w.at(873, 340, wait=5)
     w.shot("sso-done")
     w.front()
     check(w.sees("testperson", 8), "signed in through a real browser; the window says as whom", text_of(w.shot("sso-signed-in"))[:300])
@@ -177,14 +177,14 @@ def signed_in_of(n):
 def window_refused_and_cancelled():
     w = H["w"]
     H["idp"].mode = "accept"
-    w.click_text("Live check", wait=4)
+    w.click_text("with Live check", wait=4)
     until(lambda: where(w.shot("look"), "The app shows this code"), 15)
     w.at(*CONTINUE, wait=4)
     w.click_text("Refuse", wait=5)
     w.shot("sso-refused-page")
     w.front()
     check(w.sees("didn't let you sign in", 8) or w.sees("let you sign in", 2), "refused: the window says so", text_of(w.shot("sso-refused"))[:400])
-    w.click_text("Live check", wait=5)
+    w.click_text("with Live check", wait=5)
     w.front()
     w.click_text("Cancel", wait=2)
     w.shot("sso-cancelled")

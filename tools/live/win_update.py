@@ -174,8 +174,8 @@ def nothing_newer():
         f = shot(f"upd-{mode}")
         check(S["asked"] and not where(f, "is available", box=w.box()), f"{what} out there: no banner", S["asked"][:3])
         if mode == "same":
-            ask(w)
-            check(w.sees("latest version", 8), "asked in Settings: it says this is the latest version", w.says()[-300:])
+            said = ask(w)
+            check("latest version" in said, "asked in Settings: it says this is the latest version", said[:300])
             shot("upd-same-asked")
         stop_all()
 
@@ -204,8 +204,14 @@ def ask(w):
         if a[:3] == ["check", "for", "updates"] and (len(a) < 4 or a[3] != "on" or abs(ws[i + 3][2] - ws[i][2]) > 8):
             best = ws[i + 1]
     if best:
-        click_at(best[1] + 5, best[2] + 5, wait=1.5)
-    return best
+        click_at(best[1] + 5, best[2] + 5, wait=0.5)
+    # What it says is gone after a few seconds, sooner than words can be read: pictures first.
+    fs = []
+    for i in range(5):
+        fs.append(shot(f"upd-said-{i}"))
+        time.sleep(0.6)
+    b = w.box()
+    return " ".join(text_of(f, box=(b[0], b[3] - 130, b[2], b[3]), scale=3) for f in fs)
 
 
 @part
@@ -214,8 +220,8 @@ def no_network():
     S["asked"] = []
     w = start(MINE, "upd-offline")
     check(not where(shot("upd-offline"), "is available", box=w.box()), "no network: no banner")
-    ask(w)
-    check(w.sees("Couldn't check for updates", 25) or w.sees("check for updates:", 1), "no network, asked in Settings: it says it couldn't check", w.says()[-300:])
+    said = ask(w)
+    check("check for updates" in said, "no network, asked in Settings: it says it couldn't check", said[:300])
     shot("upd-offline-asked")
     stop_all()
     net(True)

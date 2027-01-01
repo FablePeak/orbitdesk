@@ -1,12 +1,9 @@
-win-update-012
-win-update-012-all
-win-update
+win-nogpu
+win-lock
 win-service
 win-two
-win-restart
-lin-screens
+win-update
 lin-voice
-lin-misc
 lin-sso
 lin-cover
-mac-all
+lin-small

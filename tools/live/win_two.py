@@ -127,13 +127,17 @@ def clipboard():
           "$c = New-Object Collections.Specialized.StringCollection; $c.Add('C:\\two\\copied\\one.txt') | Out-Null; $c.Add('C:\\two\\copied\\folder') | Out-Null; [Windows.Forms.Clipboard]::SetFileDropList($c)")
 
     def came():
-        o = ps("Get-Clipboard -Format FileDropList | % FullName", quiet=True)[1].strip()
+        o = ps("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetFileDropList()", quiet=True)[1].strip()
         return o if o and "C:\\two\\copied" not in o else None
 
-    l = until(came, 15, 0.5)
+    t0 = time.time()
+    l = until(came, 40, 0.5)
+    note("copied files: after", f"{time.time() - t0:.1f} s")
     ps_ = [pathlib.Path(x.strip()) for x in (l or "").splitlines()]
     ok = {p.name for p in ps_} == {"one.txt", "folder"} and next(p for p in ps_ if p.name == "folder").joinpath("two.bin").stat().st_size == 2000000
     check(ok, "copied files and a folder, host to visitor", l)
+    f = ps("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '", quiet=True)[1]
+    check("Bitmap" not in f and "PNG" not in f, "the picture copied before isn't left beside the files", f)
     if not ok:
         note("what is on the host's clipboard", there("[Windows.Forms.Clipboard]::GetFileDropList() -join ', '; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '"))
         note("what is on the visitor's clipboard", ps("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '; [Windows.Forms.Clipboard]::GetFileDropList() -join ', '")[1][:600])

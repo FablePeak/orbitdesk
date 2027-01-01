@@ -52,6 +52,10 @@
   {
    "name": "lin-cover",
    "run": "python3 tools/live/lin_cover.py"
+  },
+  {
+   "name": "lin-small",
+   "run": "python3 tools/live/lin_small.py"
   }
  ],
  "windows": [
@@ -69,7 +73,7 @@
   },
   {
    "name": "win-service",
-   "run": "python tools/live/win_service.py"
+   "run": "python tools/live/win_service.py -locked_screen"
   },
   {
    "name": "win-misc",
@@ -86,6 +90,14 @@
   {
    "name": "win-restart",
    "run": "python tools/live/win_actions.py begin restart_for_real"
+  },
+  {
+   "name": "win-lock",
+   "run": "python tools/live/win_service.py begin service locked_screen"
+  },
+  {
+   "name": "win-nogpu",
+   "run": "python tools/live/win_nogpu.py"
   }
  ],
  "macos": [

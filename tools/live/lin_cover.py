@@ -173,11 +173,11 @@ def held_key():
         w.connect(H["id"])
         x, y, W_, H_ = w.geo()
         w.click(W_ // 2, H_ // 2 + 60, wait=1)
-        on(d, "xdotool keydown a")
+        on(d, "xdotool keydown Left")
         time.sleep(1)
         if not check(until(down, 5), f"{who} killed: the key is held on the host", (down(), on(H["d"], "for i in $(xinput list --id-only | tr -dc '0-9\\n'); do xinput query-state $i | grep -B40 down | head -3; done")[1][:400])):
             w.shot(f"held-{who}")
-            on(d, "xdotool keyup a")
+            on(d, "xdotool keyup Left")
             w.p.kill()
             continue
         if who == "host":
@@ -186,7 +186,7 @@ def held_key():
             w.p.kill()
         if who != "nobody":
             check(until(lambda: not down(), 30, 1), f"{who} killed: the key is let go though nobody released it", down())
-        on(d, "xdotool keyup a")
+        on(d, "xdotool keyup Left")
         check(until(lambda: not down(), 5, 1), f"{who} killed, released: the key is let go", down())
         w.p.kill()
         if who == "host":

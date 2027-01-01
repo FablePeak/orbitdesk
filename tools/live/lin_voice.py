@@ -4,7 +4,7 @@ from live import *
 import x11
 from x11 import *
 
-packages(*BASE, "pulseaudio", "pulseaudio-utils")
+packages(*BASE, "dbus-daemon", "pulseaudio", "pulseaudio-utils")
 H = {}
 HOST, VIS, HOSTMIC, VISMIC = ("host", "spk.monitor"), ("vis", "spk.monitor"), ("host", "mic"), ("vis", "mic")
 
@@ -21,7 +21,7 @@ def sound_server(side):
     d = WORK / f"pulse-{side}"
     d.mkdir(exist_ok=True)
     d.chmod(0o700)
-    H[f"pa-{side}"] = Proc(["pulseaudio", "-n", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", f"--load=module-native-protocol-unix socket={d}/native auth-anonymous=1",
+    H[f"pa-{side}"] = Proc(["dbus-run-session", "--", "pulseaudio", "-n", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=true", f"--load=module-native-protocol-unix socket={d}/native auth-anonymous=1",
                             "--load=module-null-sink sink_name=spk", "--load=module-null-sink sink_name=micpipe", "--load=module-remap-source master=micpipe.monitor source_name=mic"],
                            f"pulse-{side}", dict(os.environ, PULSE_RUNTIME_PATH=str(d), XDG_CONFIG_HOME=str(d), HOME=str(d)))
     ok = until(lambda: "mic" in pa("pactl list short sources", side)[1], 15, 0.5)
@@ -33,7 +33,7 @@ def level(where_, hz, secs=2.0):
     """How loud a tone of `hz` is on a source, and everything together (0 to 1)."""
     f = WORK / "heard.raw"
     side, source = where_
-    pa(f"timeout {secs + 0.5} parec -d {source} --format=s16le --rate=48000 --channels=1 --raw > {f}", side)
+    pa(f"timeout {secs + 0.5} parec -d {source} --latency-msec=50 --format=s16le --rate=48000 --channels=1 --raw > {f}", side)
     a = array.array("h", f.read_bytes()[: int(secs * 48000) * 2 // 2 * 2])
     if len(a) < 4800:
         return 0.0, 0.0
@@ -49,7 +49,7 @@ def tone(side, hz):
     if not f.exists():
         a = array.array("h", (int(9000 * math.sin(2 * math.pi * hz * i / 48000)) for i in range(48000 * 4)))
         f.write_bytes(a.tobytes() * 60)
-    return Proc(["pacat", "-d", "micpipe", "--format=s16le", "--rate=48000", "--channels=1", "--raw", f], f"tone-{side}", dict(os.environ, PULSE_SERVER=f"unix:{WORK}/pulse-{side}/native"))
+    return Proc(["pacat", "-d", "micpipe", "--latency-msec=100", "--format=s16le", "--rate=48000", "--channels=1", "--raw", f], f"tone-{side}", dict(os.environ, PULSE_SERVER=f"unix:{WORK}/pulse-{side}/native"))
 
 
 @part
@@ -198,8 +198,7 @@ def no_devices():
     for p in H["tones"]:
         p.kill()
     A = H["A"]
-    H["pa-host"].kill()
-    H["pa-vis"].kill()
+    sh("pkill -x pulseaudio", quiet=True)
     time.sleep(1)
     B = H["B"] = Win("visitor", H["B"].d, PULSE_SERVER="unix:/nowhere")
     check(B.connect(H["id"]), "connected")
