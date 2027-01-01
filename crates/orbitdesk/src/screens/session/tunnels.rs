@@ -91,6 +91,12 @@ pub fn forward(local: &str, host: &str, port: &str) -> Result<Forward, &'static 
     }
 }
 
+/// The address as a Mac's Remote Desktop app is handed it: `open` takes it for
+/// no address at all with a colon written as it is after the scheme.
+fn mac_link(address: &str) -> String {
+    format!("rdp://full%20address=s%3A{}", address.replace(':', "%3A"))
+}
+
 /// Starts this computer's Remote Desktop client on `address`: mstsc on
 /// Windows, elsewhere the usual apps. Whether one started. Blocking on a Mac,
 /// whose `open` always starts: whether an app took the address is in how it ends.
@@ -98,7 +104,7 @@ pub fn start_client(address: &str) -> bool {
     let tries: Vec<(&str, Vec<String>)> = if cfg!(windows) {
         vec![("mstsc.exe", vec![format!("/v:{address}")])]
     } else if cfg!(target_os = "macos") {
-        vec![("open", vec![format!("rdp://full%20address=s:{address}")])]
+        vec![("open", vec![mac_link(address)])]
     } else {
         vec![
             ("xfreerdp3", vec![format!("/v:{address}")]),
@@ -292,6 +298,13 @@ mod tests {
 
     fn to(local_port: u16, host: &str, port: u16) -> Forward {
         Forward { local_port, host: host.into(), port }
+    }
+
+    #[test]
+    fn a_mac_is_handed_an_address_its_open_takes() {
+        assert_eq!(mac_link("127.0.0.1:49999"), "rdp://full%20address=s%3A127.0.0.1%3A49999");
+        // No colon is left after the scheme, whatever the address.
+        assert!(!mac_link("[::1]:3389")["rdp://".len()..].contains(':'));
     }
 
     #[test]
