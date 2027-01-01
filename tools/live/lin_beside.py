@@ -99,6 +99,30 @@ def an_older_one_left_running():
         check(owner == os.getuid(), f"the settings still belong to the person{' after a command as root' if sudo else ''}", owner)
         p.stop()
         sh(["sudo", "chown", "-R", str(os.getuid()), WORK / n], quiet=True)
+    # Root first, with the person's own folder, where there is nothing yet; then the person starts the program.
+    n = "root-first"
+    (WORK / n).mkdir()
+    quiet_config(n)
+    c0 = (WORK / n / "config.json").read_text()
+    for first in ("with settings there", "with none there"):
+        if first == "with none there":
+            shutil.rmtree(WORK / n)
+            (WORK / n).mkdir()
+        c, out = sh(["sudo", "env", f"ORBITDESK_CONFIG_DIR={WORK / n}", f"ORBITDESK_SERVER=ws://{SERVER}", new, "set-password", "Another-long-pass-8"], 30)
+        st = {f.name: (f.stat().st_uid, oct(f.stat().st_mode & 0o777)) for f in (WORK / n).iterdir() if f.is_file()}
+        note(f"sudo orbitdesk set-password first, {first}: what it leaves", (c, out[-200:], st))
+        p = Proc([new, "host"], f"{n}-{first[:9].strip()}", env_of(n, DISPLAY=H["d"]))
+        ok = until(lambda: re.search(r"ID: ([\d ]+\d)", p.text()), 20)
+        i = ok and ok.group(1).replace(" ", "")
+        if check(ok, f"sudo orbitdesk set-password first, {first}: then the person's own program starts", p.text()[-400:]):
+            v = visitor("v", i, "--wait", "1", log=f"v-{n}", pw="Another-long-pass-8")
+            v.done(25)
+            check("connected;" in v.text(), f"sudo orbitdesk set-password first, {first}: and the password holds", v.text()[-200:])
+            c, out = cli(n, "set-password", "Another-long-pass-9")
+            v = visitor("v", i, "--wait", "1", log=f"v-{n}-2", pw="Another-long-pass-9")
+            v.done(25)
+            check(c == 0 and "connected;" in v.text(), f"sudo orbitdesk set-password first, {first}: a change by the person afterwards counts, and says so", (c, out[-300:], v.text()[-120:]))
+        p.stop()
     # Here 0.1.2 only looks at another computer; nobody is shared under these settings.
     live.APP = old_program()
     hp, i = host("left-other", DISPLAY=H["d"])

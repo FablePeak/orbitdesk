@@ -168,6 +168,24 @@
   {
    "name": "lin-deb",
    "run": "ONLY='ubuntu|debian' python3 tools/live/lin_rpm.py"
+  },
+  {
+   "name": "lin-proxy",
+   "run": "python3 tools/live/lin_promises.py +proxy"
+  },
+  {
+   "name": "lin-books",
+   "run": "python3 tools/live/lin_promises.py +books"
+  },
+  {
+   "name": "lin-docker",
+   "run": "LIVE_MINUTES=45 python3 tools/live/lin_promises.py +docker",
+   "minutes": 50
+  },
+  {
+   "name": "lin-cargo",
+   "run": "LIVE_MINUTES=75 python3 tools/live/lin_promises.py +cargo",
+   "minutes": 80
   }
  ],
  "windows": [
@@ -379,7 +397,7 @@
   },
   {
    "name": "mac-session",
-   "run": "python3 tools/live/mac_session.py"
+   "run": "LIVE_DMG=1 python3 tools/live/mac_session.py"
   },
   {
    "name": "mac-scaled",

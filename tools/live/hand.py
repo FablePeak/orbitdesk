@@ -6,6 +6,8 @@ live.OUT.mkdir(parents=True, exist_ok=True)
 what, rest = sys.argv[1], sys.argv[2:]
 from win32 import *
 
+os.environ["PATH"] += r";C:\Program Files\Tesseract-OCR"
+
 
 class ICON(C.Structure):
     _fields_ = [("n", W.DWORD), ("h", W.HWND), ("id", W.UINT), ("g", C.c_byte * 16)]

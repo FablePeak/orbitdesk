@@ -97,5 +97,21 @@ def not_possible():
     ns("rvis", "iptables -D FORWARD -p udp ! --dport 21800 -j DROP")
 
 
+@part
+def always_by_the_relay():
+    """ORBITDESK_ALWAYS_USE_RELAY=Y at the server: what went straight a moment ago doesn't."""
+    ok, said, flow, v, flows = go("before-relay")
+    check(ok and flow, "without it the session goes straight (the check itself works)", (said, flows if not flow else ""))
+    live.SRV.stop()
+    time.sleep(1)
+    server(ORBITDESK_STUN_BIND="203.0.113.1:21800", ORBITDESK_ALWAYS_USE_RELAY="Y")
+    for n in range(3):
+        ok, said, flow, v, flows = go(f"relay-{n}")
+        check(ok and not said[0] and not any("hole punching" in x for x in said[1]) and not flow, f"ORBITDESK_ALWAYS_USE_RELAY, time {n + 1}: a session, and none of it straight", (said, flows if flow else "", v.text()[-300:] if not ok else ""))
+    say(live.SRV.text()[:1500])
+    c, out = sh([find("orbitdeskd"), "doctor"], 30, dict(os.environ, ORBITDESK_DATA=str(WORK / "srv"), ORBITDESK_BIND=SERVER, ORBITDESK_ALWAYS_USE_RELAY="Y"))
+    check("every session goes through a relay" in out, "doctor says so", out[-500:])
+
+
 if __name__ == "__main__":
     main()

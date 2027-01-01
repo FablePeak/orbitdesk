@@ -68,7 +68,7 @@ def too_long():
 def main():
     import threading
     name = pathlib.Path(sys.argv[0]).stem
-    limit = 42 if name.startswith(("win_update", "win_everyone")) else 22
+    limit = int(os.environ.get("LIVE_MINUTES") or (42 if name.startswith(("win_update", "win_everyone")) else 22))
     if "bench" not in name:
         t = threading.Timer(limit * 60, too_long)
         t.daemon = True

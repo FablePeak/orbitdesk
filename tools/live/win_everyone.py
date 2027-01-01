@@ -475,24 +475,72 @@ if KIND == "exe":
         w = settings_page(ALL)
         f = shot("everyone-settings")
         check(not near(f, L["en"]["again"], w.box()), f"{what}: Settings doesn't warn", text_of(f, box=w.box())[:500])
-        # Off and on again there: asked by Windows, not by the program.
-        switch(w)
-        off = until(lambda: not service(), 20, 1)
-        said_off = until(lambda: near(shot("look"), "Not installed.", w.box()), 20, 1)
-        time.sleep(1)
-        switch(w)
-        on_ = until(lambda: (service() or {}).get("state") == "Running", 25, 1)
-        shot("everyone-settings-pressed-once")
-        note(f"{what}: switched on again by the first press, after Settings said that it is off", (on_, bool(said_off)))
-        if not on_:
+        # Off and on again there: asked by Windows, not by the program. A person presses again after 3 s, whatever it says by then.
+        for n in range(1, 4):
             switch(w)
+            time.sleep(3)
+            f, s1 = shot(f"everyone-settings-off-{n}"), service()
+            switch(w)
+            time.sleep(3)
+            g, s2 = shot(f"everyone-settings-on-{n}"), service()
             on_ = until(lambda: (service() or {}).get("state") == "Running", 25, 1)
-        shot("everyone-settings-on-again")
-        check(off and on_ and from_(service(), PF), f"{what}: switched off and on again in Settings", (off, on_, service()))
+            time.sleep(2)
+            e = shot(f"everyone-settings-end-{n}")
+            says = [re.sub(r"\s+", " ", text_of(x, box=w.box()))[:600] for x in (f, g, e)]
+            check(on_ and from_(service(), PF), f"{what}: switched off in Settings and, 3 s later, on again, time {n}: it runs", (s1, s2, service(), says))
+            check("marked for deletion" not in says[1] + says[2] and re.search("Installed|running", says[2], re.I), f"{what}: off and on again, time {n}: Settings says at the end that it is on", says)
+            if not on_:
+                switch(w)
+                until(lambda: (service() or {}).get("state") == "Running", 25, 1)
+        quick(what)
         unattended(c0["last_id"], what)
         mended_in_place()
         nothing_left(what)
         be(WHO, "me")
+
+    def quick(what):
+        """One thing right after another, as a script of an administrator does it."""
+        before = service()
+        plain = lambda x: x.replace("\\\\?\\", "").replace('"', "").strip().lower()
+        real = ps(r"(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Orbitdesk').ImagePath", quiet=True)[1].strip()
+        c, out = sh([ALL, "service", "install", "--print"], 30, dict(os.environ, ORBITDESK_CONFIG_DIR=before["dir"]))
+        check(c == 0 and plain(out) == plain(real) and service() == before, f"{what}: service install --print shows the line that is registered, and changes nothing", (c, out, real))
+        runs = lambda t=25: until(lambda: (service() or {}).get("state") == "Running", t, 0.5)
+        for n in range(1, 4):
+            c1, o1 = sh([ALL, "service", "stop"], 60)
+            c2, o2 = sh([ALL, "service", "start"], 60)
+            time.sleep(1)
+            check(c1 == 0 and c2 == 0 and runs(), f"{what}: service stop and at once start, time {n}: it runs", (c1, o1[-200:], c2, o2[-200:], service()))
+            runs(1) or sh("sc start Orbitdesk", quiet=True)
+            runs()
+            time.sleep(3)
+        for n in range(1, 4):
+            c1, o1 = sh([ALL, "service", "uninstall"], 60)
+            gone = service()
+            c2, o2 = sh([ALL, "service", "install", "--config-dir", before["dir"]], 60)
+            s = runs() and service()
+            check(c1 == 0 and not gone and c2 == 0 and s and s["dir"] == before["dir"], f"{what}: service uninstall and at once install, time {n}: it runs", (c1, o1[-200:], gone, c2, o2[-300:], s))
+            s or sh([ALL, "service", "install", "--config-dir", before["dir"]], 60)
+            runs()
+            time.sleep(3)
+        for n in range(1, 3):
+            t0 = time.time()
+            c1 = subprocess.run(f'start /wait "" "{ALL.parent}\\uninstall.exe" /S', shell=True, timeout=120).returncode
+            took = round(time.time() - t0, 1)
+            left, gone = ALL.exists(), service()
+            c2 = subprocess.run(f'start /wait "" "{PUB}\\setup-new.exe" /S /ALLUSERS /SERVICE /NORUN', shell=True, timeout=120).returncode
+            s = runs() and service()
+            time.sleep(8)
+            s2 = service()
+            check(c1 == 0 and not gone and c2 == 0 and version(ALL) == NEXT and s and s2 and s2["state"] == "Running" and s2["auto"] and from_(s2, PF), f"{what}: removed and at once installed for everyone with its service, time {n}: all there, it runs", (c1, took, left, gone, c2, version(ALL), s, s2))
+            note(f"{what}: the settings folder of that service", s2 and s2["dir"])
+            if not s2:
+                sh([ALL, "service", "install", "--config-dir", before["dir"]], 60)
+        # As it was for what comes next.
+        sh([ALL, "service", "install", "--config-dir", before["dir"]], 60)
+        runs()
+        now_ = service()
+        say("after all that:", now_)
 
     def mended_in_place():
         """The folder in Program Files belongs to the person, as a deployment tool under their account left it with 0.1.2: Set up again makes it right where it is."""
@@ -803,7 +851,7 @@ if KIND == "msi":
             check("running" in out and "set it up again" not in out, f"{what}: service status is content", (c, out))
 
     def have_msi(*more):
-        V.clean()
+        fresh()
         # A service of SYSTEM's own looks for its server here, and only for ours.
         SYS.mkdir(parents=True, exist_ok=True)
         (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
@@ -849,8 +897,19 @@ if KIND == "msi":
         out = ps(f"$i = New-Object -ComObject WindowsInstaller.Installer; $d = $i.OpenDatabase('{file}', {1 if add else 0}); {put}" + "$v = $d.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''REBOOT'''); $v.Execute(); $r = $v.Fetch(); if ($r) { $r.StringData(1) }")[1]
         return "ReallySuppress" in out
 
-    def new_msi(*more, file="new.msi"):
+    def fresh():
+        """No package left from the part before: over one that is there an .msi only mends, and nobody starts a service that was killed."""
         V.clean()
+        for _ in range(2):
+            code = product()
+            if not str(code).startswith("{"):
+                break
+            subprocess.run(f"msiexec /x {code} /qn /norestart", shell=False, timeout=300)
+            time.sleep(3)
+        sh("sc stop Orbitdesk & sc delete Orbitdesk", quiet=True)
+
+    def new_msi(*more, file="new.msi"):
+        fresh()
         SYS.mkdir(parents=True, exist_ok=True)
         (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
         if file == "kept.msi":
@@ -995,7 +1054,7 @@ if KIND == "msi":
         return "kept.msi"
 
     def with_service_on(file="new.msi"):
-        V.clean()
+        fresh()
         SYS.mkdir(parents=True, exist_ok=True)
         (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
         check(msi(file, "SERVICE=1") == 0 and service(), "installed, with the service", service())
@@ -1549,7 +1608,9 @@ if KIND == "msi":
                 x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)
                 (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
                 as_admin(f'"{ALL}" service install')
+                time.sleep(8)
                 i = until(lambda: settings_now().get("last_id"), 40, 1)
+                note(f"{what}: the ID in the settings before, and now", (x.get("last_id"), i))
             else:
                 i = set_up_as_deployed()
             before = service()

@@ -46,8 +46,13 @@ def as_a_service():
     c = json.loads(f.read_text())
     c.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False, language="en", last_id=None)
     f.write_text(json.dumps(c))
+    plist = pathlib.Path.home() / "Library/LaunchAgents/app.orbitdesk.host.plist"
+    c, out = own("service", "install", "--print")
+    none = not plist.exists() and "app.orbitdesk.host" not in sh("launchctl list", quiet=True)[1]
     if not check(own("service", "install")[0] == 0, "service install"):
         return
+    made = plist.read_text() if plist.exists() else ""
+    check(c == 0 and "<plist" in out and none and made.strip() == out.strip(), "service install --print: shows the file it would write, and writes nothing", (c, none, out[-300:] if made.strip() != out.strip() else ""))
 
     def again():
         sh(f"launchctl kickstart -k gui/{os.getuid()}/app.orbitdesk.host", 60, quiet=True)

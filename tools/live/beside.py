@@ -73,8 +73,20 @@ def beside(what, run, file, restart, admin, second):
     restart()
     check(until(lambda: not open_(port), 6, 0.5), f"{what}: direct-access off: after a new start the port is closed")
 
+    run("book", "add", "123456789", "--name", "Till by the door", "--tag", "shop")
+    time.sleep(1.5)
+    wrote = saves()
+    had = lambda: ("123456789" in cfg().get("book", []), cfg().get("peers", {}).get("123456789", {}).get("alias"), "shop" in str(cfg().get("peers", {}).get("123456789", {}).get("tags")))
+    check(had() == (True, "Till by the door", True), f"{what}: book add: still in the settings after the running host saved its own", dict(has=had(), it_saved=wrote))
+    restart()
+    check(had() == (True, "Till by the door", True), f"{what}: book add: after a new start", had())
+    c, out = run("book", "remove", "123456789")
+    time.sleep(1.5)
+    saves()
+    check("123456789" not in cfg().get("book", []), f"{what}: book remove: still gone after the running host saved its own", (c, out.strip()[-120:]))
+
     online = lambda p, n: re.search(rf"device {i} online", p.text()[n:])
-    for how in ("--config", "--import-config"):
+    for how in ("--config", "--import-config", "set-server"):
         arg = f"ws://{OTHER}"
         if how == "--import-config":
             f = WORK / "server.txt"

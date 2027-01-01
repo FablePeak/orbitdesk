@@ -239,16 +239,37 @@ def two_windows_restart_and_012():
     start_there()
     live.APP = str(old)
     quiet_config("old-visitor", default_password=PW)
-    w = Win("old-visitor", x=780, y=300)
-    w.connect(H["id"])
-    w.menu("keyboard", "when the session ends", wait=1.2)
-    keys("esc", 0.4)
-    time.sleep(8)
-    shot("ends-old-visitor")
-    check("ended" not in H["p"].text()[-500:] and w.p.alive(), "a 0.1.2 visitor: the session stays up with the line ticked", H["p"].text()[-300:])
-    case("a 0.1.2 visitor, Disconnect pressed", lambda: hang_up(w))
-    w.connect(H["id"])
-    case("a 0.1.2 visitor killed (as in 0.1.2)", w.p.kill, 15, 0)
+    change_config("old-visitor", peers={H["id"]: {"view": {"lock_after": True}}})
+
+    def old_session(n):
+        """0.1.2's own windows: the ID typed on its first page, and the session in a second window or in the same."""
+        p = Proc([str(old)], "old-visitor", env_of("old-visitor"))
+        mine = lambda: [x for x in windows(p.pid) if x[3] and x[4][2] > 200]
+        first = until(mine, 30, 0.5)
+        time.sleep(3)
+        say("its windows:", mine())
+        h = first[0][0]
+        send(key_event(0x87), key_event(0x87, flags=2))
+        u.SetForegroundWindow(h)
+        time.sleep(0.6)
+        k = len(H["p"].text())
+        type_text(H["id"])
+        keys("enter", 1)
+        up = until(lambda: "session from" in H["p"].text()[k:] or "session with" in H["p"].text()[k:], 30, 0.5)
+        time.sleep(9)
+        shot(f"ends-old-visitor-{n}")
+        say("its windows now:", mine(), H["p"].text()[k:][-600:])
+        check(up and "ended" not in H["p"].text()[k:] and p.alive(), f"a 0.1.2 visitor, time {n}: the session stays up with the line ticked", H["p"].text()[k:][-400:])
+        return p, [x for x in mine() if x[0] != h]
+    p, more = old_session(1)
+
+    def closed():
+        for x in more or [(next(x[0] for x in windows(p.pid) if x[3]),)]:
+            u.PostMessageW(W.HWND(x[0]), 0x10, 0, 0)
+    case("a 0.1.2 visitor, the session's window closed", closed)
+    p.kill()
+    p, more = old_session(2)
+    case("a 0.1.2 visitor killed (as in 0.1.2)", p.kill, 15, 0)
     live.APP = new
 
 

@@ -3,6 +3,7 @@ from live import *
 
 BUNDLE = "io.github.fablepeak.orbitdesk"
 APPDIR = pathlib.Path("/Applications/Orbitdesk.app")
+DMG = os.environ.get("LIVE_DMG")
 
 
 def tools():
@@ -11,9 +12,26 @@ def tools():
 
 
 def install_app():
-    """The packaged program in /Applications, as a person puts it there."""
-    z = find("*.zip")
-    sh(f"rm -rf {APPDIR}; ditto -x -k {z} /Applications; ls -la /Applications/Orbitdesk.app/Contents; codesign -dv {APPDIR} 2>&1 | head -5; spctl -a -vv {APPDIR} 2>&1 | head -3")
+    """The packaged program in /Applications, as a person puts it there: out of the .dmg, opened in Finder, and dragged onto Applications (DMG), or out of the .zip."""
+    sh(f"rm -rf {APPDIR}")
+    if DMG:
+        d = pathlib.Path(find("*.dmg"))
+        before = set(pathlib.Path("/Volumes").iterdir())
+        sh(["open", str(d)])
+        v = until(lambda: next((x for x in set(pathlib.Path("/Volumes").iterdir()) - before if (x / "Orbitdesk.app").exists()), None), 60, 1)
+        time.sleep(3)
+        shot("dmg-open")
+        to = v / "Applications" if v else None
+        check(v and to.is_symlink() and os.readlink(to) == "/Applications", "the .dmg opened as a file: Orbitdesk.app, and Applications beside it", sorted(x.name for x in v.iterdir()) if v else d)
+        # Finder does the copying, as by dragging it there.
+        c, out = sh(["osascript", "-e", f'tell application "Finder" to duplicate POSIX file "{v}/Orbitdesk.app" to POSIX file "/Applications" with replacing'], 60)
+        if c != 0:
+            note("Finder can't be asked to copy here", out[-300:])
+            sh(f'ditto "{v}/Orbitdesk.app" {APPDIR}')
+        sh(["hdiutil", "detach", str(v)], 60)
+    else:
+        sh(f"ditto -x -k {find('*.zip')} /Applications")
+    sh(f"ls -la /Applications/Orbitdesk.app/Contents; codesign --verify --deep --strict -v {APPDIR} 2>&1 | head -5; codesign -dv {APPDIR} 2>&1 | head -5; spctl -a -vv {APPDIR} 2>&1 | head -3")
     os.environ["LIVE_APP"] = str(APPDIR / "Contents/MacOS/orbitdesk")
     return (APPDIR / "Contents/MacOS/orbitdesk").exists()
 
