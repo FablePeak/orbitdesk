@@ -376,6 +376,10 @@
   {
    "name": "win-held-012",
    "run": "LIVE_HOST_012=1 python tools/live/held.py"
+  },
+  {
+   "name": "win-ctrlc",
+   "run": "python tools/live/win_ctrlc.py"
   }
  ],
  "macos": [

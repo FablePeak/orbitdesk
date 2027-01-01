@@ -70,7 +70,7 @@ def running():
 
 def opened(shell, d):
     """One of Windows' own terminals in front, in the folder of the program."""
-    line = 'cmd.exe /k "mode con cols=120 lines=45 & prompt $G"' if shell == "cmd" else "powershell.exe -NoProfile -NoExit -Command \"function prompt { '> ' }\""
+    line = 'cmd.exe /k "mode con cols=120 lines=45 & prompt $G"' if shell == "cmd" else f"{'pwsh' if shell == 'pwsh' else 'powershell'}.exe -NoProfile -NoExit -Command \"function prompt {{ '> ' }}\""
     was = {w[0] for w in windows()}
     p = subprocess.Popen(line, cwd=d, env=env_of("t"), creationflags=subprocess.CREATE_NEW_CONSOLE)
     w = until(lambda: next((w for w in windows() if w[2] == "ConsoleWindowClass" and w[0] not in was), None), 20, 0.5)
