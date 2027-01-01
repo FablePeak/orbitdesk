@@ -92,7 +92,8 @@ pub fn forward(local: &str, host: &str, port: &str) -> Result<Forward, &'static 
 }
 
 /// Starts this computer's Remote Desktop client on `address`: mstsc on
-/// Windows, elsewhere the usual apps. Whether one started.
+/// Windows, elsewhere the usual apps. Whether one started. Blocking on a Mac,
+/// whose `open` always starts: whether an app took the address is in how it ends.
 pub fn start_client(address: &str) -> bool {
     let tries: Vec<(&str, Vec<String>)> = if cfg!(windows) {
         vec![("mstsc.exe", vec![format!("/v:{address}")])]
@@ -105,7 +106,11 @@ pub fn start_client(address: &str) -> bool {
             ("remmina", vec!["-c".into(), format!("rdp://{address}")]),
         ]
     };
-    tries.into_iter().any(|(program, args)| Command::new(crate::actions::system_program(program)).args(args).spawn().is_ok())
+    tries.into_iter().any(|(program, args)| {
+        let mut client = Command::new(crate::actions::system_program(program));
+        client.args(args);
+        if cfg!(target_os = "macos") { client.status().is_ok_and(|ended| ended.success()) } else { client.spawn().is_ok() }
+    })
 }
 
 // --- the view ----------------------------------------------------------------
