@@ -186,7 +186,9 @@ def network_gone():
     the_host("window")
     port = SERVER.split(":")[-1]
     sh(f"sudo ip netns add far; sudo ip link add fa type veth peer name fb netns far; sudo ip addr add 10.77.0.1/24 dev fa; sudo ip link set fa up; sudo ip netns exec far sh -c 'ip addr add 10.77.0.2/24 dev fb; ip link set fb up; ip link set lo up'; "
-       f"sudo sysctl -q -w net.ipv4.conf.fa.route_localnet=1; sudo iptables -t nat -A PREROUTING -i fa -p tcp --dport {port} -j DNAT --to 127.0.0.1:{port}")
+       f"sudo sysctl -q -w net.ipv4.conf.fa.route_localnet=1; sudo iptables -t nat -A PREROUTING -i fa -p tcp --dport {port} -j DNAT --to 127.0.0.1:{port}; "
+       # The host is told the address that the visitor uses.
+       f"sudo iptables -t nat -A OUTPUT -d 10.77.0.1 -p tcp --dport {port} -j DNAT --to 127.0.0.1:{port}")
     quiet_config("far")
     e = env_of("far", DISPLAY=H["vd"], ORBITDESK_SERVER=f"ws://10.77.0.1:{port}")
     keep = " ".join(f"{k}='{v}'" for k, v in e.items() if k.startswith(("ORBITDESK", "RUST_LOG", "DISPLAY", "HOME", "PATH")))

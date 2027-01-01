@@ -104,6 +104,18 @@
   {
    "name": "lin-seen-follow",
    "run": "python3 tools/live/lin_seen.py begin follow_the_window_in_front follow_side_by_side follow_one_above_the_other a_desktop_scaled_to_twice"
+  },
+  {
+   "name": "lin-cli",
+   "run": "python3 tools/live/lin_cli.py"
+  },
+  {
+   "name": "lin-quality",
+   "run": "python3 tools/live/lin_quality.py"
+  },
+  {
+   "name": "lin-ends-network",
+   "run": "python3 tools/live/lin_ends.py +network"
   }
  ],
  "windows": [
@@ -300,6 +312,10 @@
   {
    "name": "mac-ends-agent",
    "run": "python3 tools/live/mac_ends.py +agent"
+  },
+  {
+   "name": "mac-session",
+   "run": "python3 tools/live/mac_session.py"
   }
  ],
  "bench": [
@@ -436,6 +452,18 @@
   {
    "name": "win-everyone-msi",
    "run": "python tools/live/win_everyone.py msi"
+  },
+  {
+   "name": "win-system-upgrade",
+   "run": "python tools/live/win_everyone.py msi +set_up_by_system_with_012"
+  },
+  {
+   "name": "win-system-blocked",
+   "run": "python tools/live/win_everyone.py msi +settings_that_cannot_be_moved"
+  },
+  {
+   "name": "win-system-steps",
+   "run": "python tools/live/win_everyone.py msi +the_steps_in_the_documents"
   }
  ],
  "watched": [

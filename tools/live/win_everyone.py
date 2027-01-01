@@ -15,6 +15,23 @@ PLAIN = "liveplain"
 H = {}
 
 
+class Admin:
+    """The administrator in the server's console."""
+
+    def __init__(self):
+        import http.cookiejar, urllib.parse
+        self.b = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.base = f"http://{SERVER}"
+        self.post("/login", "/login", username="admin", password="live-admin-pass-9")
+        self.post("/account/password", "/account/password", current="live-admin-pass-9", new="live-admin-pass-10", new2="live-admin-pass-10")
+
+    def post(self, p, page, **f):
+        import urllib.parse
+        csrf = re.search(r'name="csrf" value="([^"]+)"', self.b.open(self.base + page).read().decode()).group(1)
+        r = self.b.open(self.base + p, urllib.parse.urlencode(dict(f, csrf=csrf)).encode())
+        return r.geturl(), r.read().decode()
+
+
 # --- who, and how Windows asks ---------------------------------------------------
 def be(who, scope):
     """Whose program the checks of win_update_012 look at, and for whom it is installed."""
@@ -268,7 +285,7 @@ def says_within(w, phrase, t, name):
 # --- the parts ---------------------------------------------------------------------
 def fetch():
     """The released files, before this machine's GitHub is ours."""
-    for end in ("windows-x86_64.msi",):
+    for end in ("windows-x86_64.msi", "windows-x86_64-setup.exe"):
         urllib.request.urlretrieve(f"https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-{end}", WORK / f"released-0.1.2-{end}")
     S["control"] = True
 
@@ -1177,80 +1194,311 @@ if KIND == "msi":
         check(not left, f"{what}: nothing waits for a restart", left)
         be(WHO, "me")
 
+    DEF = pathlib.Path(r"C:\Users\Default\AppData\Roaming\orbitdesk")
+    PUBLIC = pathlib.Path(r"C:\Users\Public")
+    SECRETS = ("keypair", "secret", "uuid", "last_id", "permanent")
+    LINES = {"the .msi": f'msiexec /i "{PUB}\\new.msi" /qn SERVICE=1', "setup /S /ALLUSERS /SERVICE": f'start /wait "" "{PUB}\\setup-new.exe" /S /ALLUSERS /SERVICE /NORUN /RESULT={PUB}\\deploy-said.txt',
+             "0.1.2's .msi": f'msiexec /i "{PUB}\\012.msi" /qn SERVICE=1', "0.1.2's setup": f'start /wait "" "{PUB}\\setup-012.exe" /S /ALLUSERS /SERVICE'}
+    WAYS_IN = ("a scheduled task", "a Windows service")
+
+    def deployed(way, line):
+        """A line that SYSTEM runs, as deployment tools do: (what it ended with, whose folders it was given)."""
+        b, r, e = PUB / "deploy.cmd", PUB / "deploy.txt", PUB / "deploy-env.txt"
+        for f in (r, e, PUB / "deploy-said.txt"):
+            f.unlink(missing_ok=True)
+        b.write_text(f'@echo off\r\nset > "{e}"\r\n{line}\r\necho %errorlevel% > "{r}"\r\n')
+        if way == "a scheduled task":
+            sh(f'schtasks /create /tn live-deploy /tr "cmd /c {b}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-deploy', quiet=True)
+        else:
+            # It isn't a real service, so Windows gives up on the first cmd; the second one goes on.
+            sh(f'sc create live-deploy binPath= "cmd.exe /c start /b cmd.exe /c {b}" type= own start= demand & sc start live-deploy & sc delete live-deploy', quiet=True)
+        until(lambda: r.exists() and r.read_text().strip(), 240, 1)
+        time.sleep(6)
+        env = e.read_text(errors="replace") if e.exists() else ""
+        return r.read_text().strip() if r.exists() else None, re.findall(r"^(?:USERPROFILE|APPDATA|USERNAME)=.*", env, re.M)
+
+    def taken_away():
+        s = service()
+        if product():
+            msi("new.msi" if version(ALL) == NEXT else "012.msi", do="/x")
+        elif (PF / "uninstall.exe").exists():
+            sh([PF / "uninstall.exe", "/S"], quiet=True)
+            time.sleep(6)
+        for d in {DEF, SYS, pathlib.Path(s["dir"]) if s and s["dir"] else DEF}:
+            shutil.rmtree(d, ignore_errors=True)
+        V.clean()
+
+    def of_account(u):
+        f = pathlib.Path("C:/Users") / u / "AppData/Roaming/orbitdesk/config.json"
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+    def new_account(u):
+        """An account made now, signed in once so that Windows gives it its folders."""
+        sh(["net", "user", u, WPW, "/add", "/y"], quiet=True)
+        be(u, "me")
+        try:
+            as_person("whoami > %USERPROFILE%\\who.txt", 60)
+            return V.HOME.exists()
+        finally:
+            be(WHO, "me")
+
+    def in_common(x, a):
+        return [k for k in SECRETS if x.get(k) and x[k] == a.get(k)]
+
+    def readable_by_all(d):
+        """Who besides SYSTEM and administrators is named on the folder and its settings."""
+        t = "".join(sh(["icacls", str(p)], quiet=True)[1].replace(str(p), "") for p in (d, d / "config.json"))
+        who = re.findall(r"^\s*(\S[^:\n]*):\(", t, re.M)
+        return sorted({w.strip() for w in who} - {"NT AUTHORITY\\SYSTEM", "BUILTIN\\Administrators"})
+
+    def ours_in_shared_profiles():
+        found = [str(x) for x in DEF.rglob("*")] if DEF.exists() else []
+        return found + [str(x) for x in PUBLIC.rglob("*rbitdesk*") if x.parent.name not in ("Desktop",) and x.parent != PUB and PUB not in x.parents]
+
+    def status_says():
+        return as_admin(f'"{ALL}" service status')[1]
+
+    def answers(i, pw=PW):
+        """A visitor gets in with this ID and password."""
+        def once():
+            v = visitor("vis", i, "--wait", "1", log="vis-system", pw=pw)
+            v.done(40)
+            return "connected;" in v.text() and "yes" or None
+        return until(once, 50, 3)
+
+    def older_setup():
+        shutil.copy(WORK / "released-0.1.2-windows-x86_64-setup.exe", PUB / "setup-012.exe")
+
     @part
     def installed_by_system():
         """Where the service keeps its settings when SYSTEM installs it, as deployment tools do: from a scheduled task, and from a Windows service. And what an account made afterwards begins with."""
-        DEF = pathlib.Path(r"C:\Users\Default\AppData\Roaming\orbitdesk")
-        b, r, e = PUB / "deploy.cmd", PUB / "deploy.txt", PUB / "deploy-env.txt"
-
-        def deployed(way, line):
-            for f in (r, e):
-                f.unlink(missing_ok=True)
-            b.write_text(f'@echo off\r\nset > "{e}"\r\n{line}\r\necho %errorlevel% > "{r}"\r\n')
-            if way == "a scheduled task":
-                sh(f'schtasks /create /tn live-deploy /tr "cmd /c {b}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-deploy', quiet=True)
-            else:
-                # It isn't a real service, so Windows gives up on the first cmd; the second one goes on.
-                sh(f'sc create live-deploy binPath= "cmd.exe /c start /b cmd.exe /c {b}" type= own start= demand & sc start live-deploy & sc delete live-deploy', quiet=True)
-            until(lambda: r.exists() and r.read_text().strip(), 240, 1)
-            time.sleep(6)
-            env = e.read_text(errors="replace") if e.exists() else ""
-            return r.read_text().strip() if r.exists() else None, re.findall(r"^(?:USERPROFILE|APPDATA|USERNAME)=.*", env, re.M)
-
-        def taken_away():
-            s = service()
-            if product():
-                msi("new.msi" if version(ALL) == NEXT else "012.msi", do="/x")
-            elif (PF / "uninstall.exe").exists():
-                sh([PF / "uninstall.exe", "/S"], quiet=True)
-                time.sleep(6)
-            for d in {DEF, SYS, pathlib.Path(s["dir"]) if s and s["dir"] else DEF}:
-                shutil.rmtree(d, ignore_errors=True)
-            V.clean()
-
-        def same_as_the_service(d, n):
-            """An account made now: what its settings have in common with the service's."""
-            u = f"livenew{n}"
-            sh(["net", "user", u, WPW, "/add", "/y"], quiet=True)
-            be(u, "me")
-            try:
-                as_person("whoami > %USERPROFILE%\\who.txt", 60)
-                f = V.SETTINGS / "config.json"
-                a = json.loads((d / "config.json").read_text(encoding="utf-8"))
-                x = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-                return V.HOME.exists(), [k for k in ("keypair", "secret", "uuid", "last_id", "permanent") if x.get(k) and x[k] == a.get(k)]
-            finally:
-                be(WHO, "me")
-
+        uac(0)
         taken_away()
-        old = WORK / "released-0.1.2-setup.exe"
-        if old.exists():
-            shutil.copy(old, PUB / "setup-012.exe")
-        lines = {"the .msi": f'msiexec /i "{PUB}\\new.msi" /qn SERVICE=1', "setup /S /ALLUSERS /SERVICE": f'start /wait "" "{PUB}\\setup-new.exe" /S /ALLUSERS /SERVICE /NORUN /RESULT={PUB}\\deploy-said.txt',
-                 "0.1.2's .msi": f'msiexec /i "{PUB}\\012.msi" /qn SERVICE=1', "0.1.2's setup": f'start /wait "" "{PUB}\\setup-012.exe" /S /ALLUSERS /SERVICE'}
         k = 0
-        for way in ("a scheduled task", "a Windows service"):
-            for n, line in lines.items():
-                if "012.exe" in line and not (PUB / "setup-012.exe").exists():
-                    continue
+        for way in WAYS_IN:
+            for n in ("the .msi", "setup /S /ALLUSERS /SERVICE"):
                 k += 1
                 what = f"{n}, run as SYSTEM by {way}"
-                c, env = deployed(way, line)
+                c, env = deployed(way, LINES[n])
                 s = until(service, 20, 1)
                 note(f"{what}: answered, its surroundings, and the service", (c, env, s))
+                check(c == "0" and s and s["state"] == "Running" and s["dir"] and pathlib.Path(s["dir"]) == SYS, f"{what}: the service runs, with its settings in SYSTEM's own profile", (c, s))
                 if s and s["dir"]:
                     d = pathlib.Path(s["dir"])
                     until(lambda: (d / "config.json").exists(), 20, 1)
-                    acl = sh(["icacls", str(d / "config.json")], quiet=True)[1]
-                    everybody = re.findall(r"(?:BUILTIN\\Users|Everyone|Authenticated Users|INTERACTIVE):\S*", acl)
-                    there, same = same_as_the_service(d, k)
-                    if "0.1.2" in n:
-                        note(f"{what}: where the service's settings are, who besides administrators can read them, and what an account made afterwards has of them", (str(d), everybody, there, same))
-                    else:
-                        check(not everybody, f"{what}: only administrators can read the service's settings", (str(d), everybody))
-                        check(there and not same, f"{what}: an account made afterwards has nothing of the service's settings", (there, same))
+                    others = readable_by_all(d)
+                    check(not others, f"{what}: only SYSTEM and administrators are named on the folder and the settings", others or sh(["icacls", str(d / "config.json")], quiet=True)[1].strip())
+                    c2, out = said(f'type "{d}\\config.json"')
+                    check(c2 != 0 and "keypair" not in out, f"{what}: the person at the computer can't read them", out[:200])
+                    check(not ours_in_shared_profiles(), f"{what}: nothing of ours in the Default or the Public profile", ours_in_shared_profiles())
+                    check("other accounts can read" not in status_says(), f"{what}: service status has nothing to say about it", status_says())
+                    there, same = new_account(f"livenew{k}"), in_common(of_account(f"livenew{k}"), config_of(s))
+                    check(there and not same and not of_account(f"livenew{k}"), f"{what}: an account made afterwards has nothing of the service's settings", (there, same))
                 taken_away()
                 check(not service(), f"{what}: taken away again", service())
+
+    @part
+    def set_up_by_system_with_012():
+        """The released 0.1.2 installed by SYSTEM with a password, upgraded by SYSTEM, each way in with each package."""
+        uac(0)
+        older_setup()
+        n = 0
+        for way in WAYS_IN:
+            for new in ("the .msi", "setup /S /ALLUSERS /SERVICE"):
+                n += 1
+                what = f"0.1.2's .msi by SYSTEM, upgraded with {new} by {way}"
+                taken_away()
+                c, _ = deployed("a scheduled task", LINES["0.1.2's .msi"])
+                before = until(service, 20, 1)
+                if not check(c == "0" and before and pathlib.Path(before["dir"]) == DEF, f"{what}: 0.1.2 is there, its settings in the Default profile", (c, before)):
+                    continue
+                i = set_up_as_deployed()
+                check(answers(i), f"{what}: 0.1.2 is reachable with its password", i)
+                a = config_of(service())
+                (DEF / "somebody-elses.txt").write_text("not ours")
+                new_account(f"livecopy{n}")
+                note(f"{what}: what an account made while 0.1.2 was there has of it", in_common(of_account(f"livecopy{n}"), a))
+                c, _ = deployed(way, LINES[new])
+                s = until(service, 20, 1)
+                r = PUB / "deploy-said.txt"
+                check(c == "0" and version(ALL) == NEXT, f"{what}: upgraded", (c, version(ALL), r.read_text(errors="replace")[:300] if r.exists() else ""))
+                check(from_(s, PF) and s["state"] == "Running" and s["dir"] and pathlib.Path(s["dir"]) == SYS, f"{what}: the service runs, with its settings in SYSTEM's own profile", s)
+                b_ = config_of(s)
+                check(set(in_common(b_, a)) == {k for k in SECRETS if a.get(k)} and b_.get("permanent"), f"{what}: the same ID, key, secret and password", in_common(b_, a))
+                check(answers(i), f"{what}: reachable with the same ID and password", i)
+                left = [x.name for x in DEF.rglob("*")] if DEF.exists() else []
+                check(left == ["somebody-elses.txt"], f"{what}: our files are gone from the Default profile, somebody else's stays", left)
+                others = readable_by_all(SYS)
+                check(not others, f"{what}: only SYSTEM and administrators are named on the folder and the settings", others)
+                out = status_says()
+                check("running" in out and "other accounts can read" not in out, f"{what}: service status is content", out)
+                there, same = new_account(f"liveafter{n}"), in_common(of_account(f"liveafter{n}"), b_)
+                check(there and not same, f"{what}: an account made afterwards has nothing of it", same)
+                shutil.rmtree(DEF, ignore_errors=True)
+        # 0.1.2's setup was not concerned: it goes on where it is.
+        if (PUB / "setup-012.exe").exists():
+            what = "0.1.2's setup by SYSTEM, upgraded with the new setup by SYSTEM"
+            taken_away()
+            c, _ = deployed("a scheduled task", LINES["0.1.2's setup"])
+            before = until(service, 20, 1)
+            i = set_up_as_deployed()
+            c, _ = deployed("a scheduled task", LINES["setup /S /ALLUSERS /SERVICE"])
+            s = until(service, 20, 1)
+            check(c == "0" and version(ALL) == NEXT and s and s["state"] == "Running" and s["dir"] == before["dir"] and answers(i), f"{what}: the same folder, ID and password", (c, before, s))
+        taken_away()
+
+    @part
+    def settings_that_cannot_be_moved():
+        """A folder named config.json where the settings should go."""
+        uac(0)
+        for n, new in enumerate(("the .msi", "setup /S /ALLUSERS /SERVICE")):
+            what = f"the way for the settings is blocked, upgraded with {new}"
+            taken_away()
+            deployed("a scheduled task", LINES["0.1.2's .msi"])
+            i = set_up_as_deployed()
+            a = config_of(service())
+            (SYS / "config.json").mkdir(parents=True)
+            (SYS / "config.json" / "in-the-way.txt").write_text("x")
+            c, _ = deployed("a scheduled task", LINES[new])
+            s = until(service, 20, 1)
+            r = PUB / "deploy-said.txt"
+            note(f"{what}: it ended with, and said", (c, r.read_text(errors="replace")[:600] if r.exists() else ""))
+            check(version(ALL) == NEXT and from_(s, PF) and s["state"] == "Running" and pathlib.Path(s["dir"]) == DEF, f"{what}: the new version's service goes on from the old place", (version(ALL), s))
+            check(set(in_common(config_of(s), a)) == {k for k in SECRETS if a.get(k)}, f"{what}: with the same ID and keys", in_common(config_of(s), a))
+            check(answers(i), f"{what}: reachable with the same ID and password", i)
+            out = status_says()
+            check("other accounts can read" in out and str(DEF).lower() in out.lower(), f"{what}: service status says so", out)
+            left = sorted(x.name for x in SYS.iterdir())
+            check(left == ["config.json"], f"{what}: nothing half done is left where they should go", left)
+            shutil.rmtree(SYS / "config.json")
+            # What it advises: run the installer again. The .msi that is there only repairs itself when asked to.
+            again_ = f'msiexec /fa "{PUB}\\new.msi" /qn' if n == 0 else LINES[new]
+            c, _ = deployed("a scheduled task", again_)
+            s = until(service, 20, 1)
+            ok = s and s["state"] == "Running" and pathlib.Path(s["dir"]) == SYS and not (DEF / "config.json").exists()
+            check(ok, f"{what}: the way is free and the installer is run again: moved", (c, s, (DEF / "config.json").exists()))
+            if not ok:
+                c, out = as_admin(f'"{ALL}" service install')
+                s = service()
+                note(f"{what}: then by service install", (c, out, s))
+            check(answers(i), f"{what}: and still reachable with the same ID and password", i)
+        taken_away()
+
+    def blocks_of(file, heading):
+        """The PowerShell lines of a document, under a heading, as they stand there."""
+        t = (ROOT / file).read_text(encoding="utf-8").split(heading, 1)[1]
+        return re.search(r"```powershell\n(.*?)```", t, re.S).group(1)
+
+    def pasted(text, name):
+        """Copied into the PowerShell 5.1 that comes with Windows, in a window of an administrator, by Ctrl+V; gives its transcript."""
+        log, done = OUT / f"{name}-transcript.txt", PUB / f"{name}-done.txt"
+        for f in (log, done):
+            f.unlink(missing_ok=True)
+        e = {k: v for k, v in os.environ.items() if not k.startswith("ORBITDESK")}
+        p = subprocess.Popen(["powershell.exe", "-NoExit", "-Command", f"$Host.UI.RawUI.WindowTitle = 'live-paste'; Start-Transcript '{log}'; $PSVersionTable.PSVersion.ToString(); $Error.Clear()"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=e)
+        w = until(lambda: next((w for w in windows() if "live-paste" in w[3]), None), 30, 0.5)
+        time.sleep(3)
+        x, y, ww, hh = w[4]
+        click_at(x + 200, y + 12)
+        ps(f"Set-Clipboard -Value (Get-Content -Raw -Encoding UTF8 '{PUB}\\{name}.txt')", quiet=True) if (PUB / f"{name}.txt").write_text(text, encoding="utf-8") else None
+        keys("ctrl+v", wait=3)
+        shot(f"{name}-pasted")
+        keys("enter", wait=1)
+        # What comes last is typed: how many errors there were, and that it came this far.
+        time.sleep(25)
+        type_text(f"'errors: ' + $Error.Count; $Error | Select-Object -First 5 | Out-String; 'done' > '{done}'; Stop-Transcript")
+        keys("enter", wait=1)
+        until(done.exists, 60, 0.5)
+        time.sleep(1)
+        shot(f"{name}-done")
+        sh(f"taskkill /F /T /PID {p.pid}", quiet=True)
+        t = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        m = re.findall(r"^errors: (\d+)", t, re.M)
+        return t, int(m[-1]) if m else None
+
+    @part
+    def the_steps_in_the_documents():
+        """README's and SECURITY.md's PowerShell, pasted as they stand; only the address of the server is ours, and where README has it in a comment, it is taken out of the comment."""
+        uac(0)
+        taken_away()
+        mine = f"ws://{SERVER}"
+        ad = Admin()
+        # README: a service set up by SYSTEM, its password and ID.
+        what = "README, a service set up by SYSTEM"
+        deployed("a scheduled task", LINES["the .msi"])
+        before = config_of(service())
+        text = blocks_of("README.md", "#### A service set up by SYSTEM")
+        text = text.replace('# With your own server: & $orbitdesk', '& $orbitdesk').replace("wss://remote.example.com", mine)
+        t, bad = pasted(text, "readme")
+        pw = re.search(r'set-password "([^"]+)"', text).group(1)
+        s, c = service(), config_of(service())
+        note(f"{what}: what the window shows", t[-1500:])
+        check(bad == 0, f"{what}: pasted into PowerShell 5.1, no error", (bad, re.findall(r"PSVersion: .*|^5\.1.*", t, re.M)[:2]))
+        check(s and s["state"] == "Running" and pathlib.Path(s["dir"]) == SYS, f"{what}: the service runs again", s)
+        i = until(lambda: config_of(service()).get("last_id"), 40, 1)
+        shown = [re.sub(r"\D", "", l) for l in t.splitlines()]
+        note(f"{what}: the ID it printed is the computer's", (i and i in shown, bool(before.get("last_id"))))
+        check(i and answers(i, pw), f"{what}: reachable with the password that was set", i)
+        e = [l for l in ps("[Environment]::GetEnvironmentVariable('ORBITDESK_CONFIG_DIR','User'); [Environment]::GetEnvironmentVariable('ORBITDESK_CONFIG_DIR','Machine')", quiet=True)[1].split() if l]
+        check(not e, f"{what}: nothing stays set", e)
+        taken_away()
+
+        # SECURITY.md: a computer that 0.1.2's .msi left readable.
+        what = "SECURITY.md, a computer set up by SYSTEM with 0.1.2"
+        deployed("a scheduled task", LINES["0.1.2's .msi"])
+        i = set_up_as_deployed()
+        sh("sc stop Orbitdesk", quiet=True)
+        until(lambda: (service() or {}).get("state") == "Stopped", 30, 1)
+        c, out = sh([ALL, "login", "admin"], 40, dict(os.environ, ORBITDESK_CONFIG_DIR=str(DEF), ORBITDESK_PASSWORD="live-admin-pass-10", ORBITDESK_SERVER=mine))
+        note(f"{what}: signed in to an account there", (c, out[-200:]))
+        sh("sc start Orbitdesk", quiet=True)
+        check(answers(i), f"{what}: 0.1.2 is reachable with its password", i)
+        old = config_of(service())
+        for u in ("livetook1", "livetook2"):
+            new_account(u)
+        check(all(in_common(of_account(u), old) for u in ("livetook1", "livetook2")), f"{what}: two accounts hold a copy", [in_common(of_account(u), old) for u in ("livetook1", "livetook2")])
+        new_account("liveown")
+        own = pathlib.Path("C:/Users/liveown/AppData/Roaming/orbitdesk/config.json")
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.write_text(json.dumps(dict(uuid="of-its-own", theme="dark", last_id="111222333")), encoding="utf-8")
+        whose_before = (V.SETTINGS / "config.json").read_bytes() if (V.SETTINGS / "config.json").exists() else None
+        took = WORK / "took"
+        shutil.rmtree(took, ignore_errors=True)
+        took.mkdir()
+        shutil.copy("C:/Users/livetook1/AppData/Roaming/orbitdesk/config.json", took / "config.json")
+        c, _ = deployed("a scheduled task", LINES["the .msi"])
+        check(c == "0" and answers(i), f"{what}: upgraded, reachable as before", (c, service()))
+        text = blocks_of("SECURITY.md", "### Computers set up by SYSTEM with the 0.1.x").replace("wss://remote.example.com", mine)
+        pw = re.search(r'set-password "([^"]+)"', text).group(1)
+        t, bad = pasted(text, "security")
+        note(f"{what}: what the window shows", t[-2500:])
+        check(bad == 0, f"{what}: pasted into PowerShell 5.1, no error", bad)
+        s = service()
+        check(s and s["state"] == "Running" and pathlib.Path(s["dir"]) == SYS, f"{what}: the service runs again", s)
+        j = until(lambda: config_of(service()).get("last_id"), 40, 1)
+        now_ = config_of(service())
+        check(j and not in_common(now_, old) and all(now_.get(k) for k in SECRETS), f"{what}: a new ID, key, secret, identity and password", (j != i, in_common(now_, old), [k for k in SECRETS if not now_.get(k)]))
+        check(j and answers(j, pw), f"{what}: reachable with the new ID and the new password", j)
+        check(not of_account("livetook1") and not of_account("livetook2"), f"{what}: the copies in other accounts are gone", [bool(of_account(u)) for u in ("livetook1", "livetook2")])
+        whose_after = (V.SETTINGS / "config.json").read_bytes() if (V.SETTINGS / "config.json").exists() else None
+        check(of_account("liveown").get("uuid") == "of-its-own" and whose_after == whose_before, f"{what}: other accounts' own settings are untouched", (of_account("liveown"), whose_after == whose_before))
+        # A copy that somebody took, before and after the old computer is disabled.
+        def as_the_old_one(n):
+            p = Proc([ALL, "host"], f"took-{n}", dict({k: v for k, v in os.environ.items() if not k.startswith("ORBITDESK")}, ORBITDESK_CONFIG_DIR=str(took), ORBITDESK_TEST_NO_REBOOT="1"))
+            time.sleep(10)
+            r = reachable(i)
+            p.kill()
+            return r[0], p.text()[-500:]
+        in_, log = as_the_old_one("before")
+        note(f"{what}: a copy that was taken, before the old computer is disabled: reachable as the old ID", (in_, log))
+        c, out = sh([ALL, "books"], 40, dict(os.environ, ORBITDESK_CONFIG_DIR=str(took)))
+        check("log" in out.lower() or c != 0, f"{what}: the copy's login to the account is over", (c, out[-300:]))
+        where_to, page = ad.post(f"/devices/{i}/disable", f"/devices/{i}")
+        check("isabled" in page, f"{what}: the old computer disabled in the console", where_to)
+        in_, log = as_the_old_one("after")
+        check(not in_ and not re.search(r"online as", log.split("took")[-1]), f"{what}: then the copy can't sign in as it", (in_, log))
+        check(answers(j, pw), f"{what}: and the computer itself goes on", j)
+        taken_away()
 
     @part
     def silently_by_an_administrator():

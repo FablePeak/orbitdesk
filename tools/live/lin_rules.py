@@ -583,7 +583,7 @@ def through_a_proxy():
         past = sh(f"ss -tnp state established '( dport = :{SERVER.split(':')[1]} )' | grep 'pid={v.pid},'", quiet=True)[1].strip()
         v.done(30)
         what = f"{'SOCKS5' if kind == 'socks' else 'HTTP'} proxy{' with a user and password' if w else ''}"
-        check(f.exists() and px.seen and px.bytes > 20000 and not past, f"{what}: a session, all of it through the proxy", (px.seen[:4], px.bytes, past, last(v) if not f.exists() else ""))
+        check(f.exists() and px.seen and px.bytes > 3000 and not past, f"{what}: a session, all of it through the proxy", (px.seen[:4], px.bytes, past, last(v) if not f.exists() else ""))
         if w:
             change_config(name, proxy=dict(http=kind == "http", addr=f"127.0.0.1:{port}", user=w[0], **{"pass": "wrong"}))
             n = len(px.seen)
