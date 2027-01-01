@@ -20,6 +20,11 @@ static void told(const char *what, NSEvent *e) {
 - (void)otherMouseDown:(NSEvent *)e { told("down", e); }
 - (void)otherMouseUp:(NSEvent *)e { told("up", e); }
 - (void)otherMouseDragged:(NSEvent *)e { told("drag", e); }
+- (void)scrollWheel:(NSEvent *)e {
+  // Given to the window under the pointer, which is the one over this display; the event's own place is where it was turned.
+  CGPoint p = CGEventGetLocation(e.CGEvent);
+  if (e.scrollingDeltaY != 0) { printf("scroll 0 %.0f %.0f count=%ld\n", p.x, p.y, lround(e.scrollingDeltaY)); fflush(stdout); }
+}
 @end
 @interface W : NSWindow @end
 @implementation W

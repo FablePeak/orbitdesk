@@ -1,6 +1,6 @@
 //! hands <ip:port> <password>
 //!
-//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt down|up | show n |
+//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt down|up | scroll n | show n |
 //! res n w h | follow on|off | block on|off | bye | gone (the connection is cut without a word)
 //! It prints a line for whatever is new: picture, cursor, displays, follow, action, ended.
 use anyhow::{bail, Result};
@@ -77,6 +77,7 @@ async fn main() -> Result<()> {
                         key: match w.get(1).copied() { Some("cmd") => Key::Meta, Some("shift") => Key::Shift, Some("ctrl") => Key::Control, _ => Key::Alt },
                         down: w.get(2) == Some(&"down"),
                     },
+                    Some("scroll") => Msg::Scroll { dx: 0, dy: n(1) },
                     Some("show") => Msg::SelectDisplay(n(1) as u8),
                     Some("res") => Msg::SetResolution { display: n(1) as u8, width: n(2) as u32, height: n(3) as u32 },
                     Some("follow") => Msg::SetFollow { cursor: w.get(1) == Some(&"on"), window: false },

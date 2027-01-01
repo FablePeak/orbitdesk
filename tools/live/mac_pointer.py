@@ -101,7 +101,7 @@ def fresh():
 
 def told():
     """What the window on the screen was given: [(what, button, x, y, count, keys)]."""
-    return [(m[0], int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5].split()) for m in re.findall(r"^(down|up|drag) (\d+) (-?\d+) (-?\d+) count=(\d+)([ a-z]*)$", (OUT / "target.log").read_text(), re.M)]
+    return [(m[0], int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5].split()) for m in re.findall(r"^(down|up|drag|scroll) (\d+) (-?\d+) (-?\d+) count=(-?\d+)([ a-z]*)$", (OUT / "target.log").read_text(), re.M)]
 
 
 def look(h, what):
@@ -324,6 +324,33 @@ def buttons():
     g = given(*one, f"move {Q[0]} {Q[1]}", *one)
     d2 = [x for x in g if x[0] == "down"]
     check([x[4] for x in d2] == [1, 1] and near(d2[1], Q), "two quick clicks on two things far apart are two single clicks", g)
+    off = lambda x, y: (P[0] + x * d[4], P[1] + y * d[4])
+    for x, y, want in ((20, 0, 1), (0, 20, 1), (-20, -20, 1), (3, 0, 2), (4, 4, 2), (-6, 5, 2)):
+        q = off(x, y)
+        g = [e for e in given(*one, f"move {q[0]} {q[1]}", *one) if e[0] == "down"]
+        check([e[4] for e in g] == [1, want] and near(g[0], P) and near(g[1], q), f"a quick second click {x}, {y} points from the first is " + ("another single click" if want == 1 else "a double click"), g)
+    g = given("down left", "up left", "down right", "up right", *one)
+    check([(e[1], e[4]) for e in g if e[0] == "down"] == [(0, 1), (1, 1), (0, 1)], "left, right, left, quickly: none of them is a double click", g)
+    # The person moves the mouse; the visitor presses without moving.
+    for pause in (0.5, 2):
+        h.do(f"move {P[0]} {P[1]}", wait=0.4)
+        their = (d[0] + 400, d[1] + 350)
+        sh(["cliclick", f"m:{their[0]},{their[1]}"], quiet=True)
+        time.sleep(pause)
+        n0 = len(told())
+        h.do(*one, wait=0.6)
+        g = [e for e in told()[n0:] if e[0] in ("down", "up")]
+        check([e[0] for e in g] == ["down", "up"] and all(abs(e[2] - their[0]) <= 1 and abs(e[3] - their[1]) <= 1 for e in g), f"the person moved the mouse {pause} s ago and the visitor presses without moving: the click is where the person left it", (their, g))
+    # A scroll right behind its move.
+    late = []
+    for r in range(10):
+        p = spots[r % 5]
+        n0 = len(told())
+        h.do(f"move {p[0]} {p[1]}", "scroll -3", wait=0.5)
+        g = [e for e in told()[n0:] if e[0] == "scroll"]
+        if not g or not all(near(e, p) for e in g):
+            late.append((p, g))
+    check(not late, "a move and a scroll sent together, 10 times: turned at the new place", late[:4])
     for b, n in (("left", 0), ("right", 1)):
         steps = [f"move {P[0] + (Q[0] - P[0]) * k // 5} {P[1] + (Q[1] - P[1]) * k // 5}" for k in range(1, 6)]
         for how in ("with pauses", "all at once"):
