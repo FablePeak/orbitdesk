@@ -17,6 +17,11 @@ use orbitdesk_proto::msg::Key;
 #[cfg(target_os = "macos")]
 pub use system::{table, watch};
 
+/// The keypad's codes.
+const KEYPAD: std::ops::RangeInclusive<u16> = 65..=92;
+/// Where 0 to 9 are on a Mac keyboard's row, whatever a layout types there.
+const DIGIT_ROW: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25];
+
 /// The keys of a layout, by what they type alone and with Shift.
 #[derive(Default)]
 struct Keys {
@@ -51,6 +56,11 @@ impl Keys {
     fn any(&self, letter: char) -> Option<u16> {
         self.with(letter, false).or_else(|| self.with(letter, true))
     }
+
+    /// The key that types `digit` outside the keypad, alone or with Shift.
+    fn beside_keypad(&self, digit: char) -> Option<u16> {
+        [false, true].into_iter().filter_map(|shift| self.with(digit, shift)).find(|key| !KEYPAD.contains(key))
+    }
 }
 
 /// The keys of the layouts a letter can be pressed by.
@@ -67,6 +77,12 @@ impl Table {
     /// How `letter`, as it was sent, is typed while `held` is.
     fn press(&self, letter: char, held: &[Key]) -> Press {
         if held.contains(&Key::Meta) || held.contains(&Key::Control) {
+            // A digit is its key in the row, which macOS's own shortcuts go
+            // by: French wants Shift there, and Vietnamese types letters.
+            if let Some(digit) = letter.to_digit(10) {
+                let key = self.layout.beside_keypad(letter).or_else(|| self.ascii.beside_keypad(letter));
+                return Press::Key(key.unwrap_or(DIGIT_ROW[digit as usize]));
+            }
             // A shortcut is the letter's key, whatever Shift is. It has to
             // come out as that letter's under any layout, so the ASCII capable
             // one is asked too; text would be no shortcut.
@@ -79,8 +95,9 @@ impl Table {
         let typed = if shift { capital(letter) } else { letter };
         let key = if held.contains(&Key::Alt) {
             // Option makes other characters of a key, so it is the letter's
-            // own key, of the layout in use.
-            self.layout.any(letter)
+            // own key, of the layout in use: a digit's in the row, as above.
+            let row = if letter.is_ascii_digit() { self.layout.beside_keypad(letter) } else { None };
+            row.or_else(|| self.layout.any(letter))
         } else {
             // Merely typed: only a key that gives just that, with Shift as it is.
             self.layout.with(typed, shift)
@@ -314,6 +331,7 @@ mod tests {
         (8, 'c', 'C'),
         (18, '1', '!'),
         (19, '2', '@'),
+        (21, '4', '$'),
         (24, '=', '+'),
         (43, ',', '<'),
         (44, '/', '?'),
@@ -323,8 +341,11 @@ mod tests {
         (75, '/', '/'),
         (77, '\u{1e}', '/'),
         (83, '1', '1'),
+        (86, '4', '4'),
     ];
-    const FRENCH: &[(u16, char, char)] = &[(0, 'q', 'Q'), (12, 'a', 'A'), (19, 'é', '2'), (43, ';', '.'), (46, ',', '?'), (65, ',', '.')];
+    const FRENCH: &[(u16, char, char)] =
+        &[(0, 'q', 'Q'), (12, 'a', 'A'), (19, 'é', '2'), (21, '\'', '4'), (43, ';', '.'), (46, ',', '?'), (65, ',', '.'), (86, '4', '4')];
+    const VIETNAMESE: &[(u16, char, char)] = &[(0, 'a', 'A'), (18, 'ă', '!'), (21, 'ô', '$'), (86, '4', '4')];
     const RUSSIAN: &[(u16, char, char)] = &[(0, 'ф', 'Ф'), (8, 'с', 'С'), (22, '6', ',')];
 
     fn of(layout: &[(u16, char, char)]) -> Keys {
@@ -403,7 +424,25 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_with_a_digit_is_the_rows_key_and_not_the_keypads() {
+        // French wants Shift for it there.
+        let french = latin(FRENCH);
+        // Vietnamese types a letter there: the ASCII layout says where the
+        // digit is, and where that is the Vietnamese one itself, the row does.
+        let vietnamese = Table { layout: of(VIETNAMESE), ascii: of(US) };
+        let only_vietnamese = latin(VIETNAMESE);
+        for table in [&french, &vietnamese, &only_vietnamese] {
+            for held in [COMMAND, &[Key::Meta, Key::Shift], &[Key::Control]] {
+                assert_eq!(press(table, '4', held), Press::Key(21), "{held:?}");
+            }
+        }
+        // Merely typed, it is whichever key gives it.
+        assert_eq!(press(&french, '4', &[]), Press::Key(86));
+    }
+
+    #[test]
     fn with_option_it_is_the_letters_own_key() {
+        assert_eq!(press(&latin(FRENCH), '4', OPTION), Press::Key(21), "the row's");
         assert_eq!(press(&latin(US), '@', OPTION), Press::Key(19));
         assert_eq!(press(&latin(US), 'ø', OPTION), Press::Text('ø'));
         // Of the layout in use only: Option makes its own characters of a key.
