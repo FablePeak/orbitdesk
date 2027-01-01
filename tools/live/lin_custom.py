@@ -83,7 +83,21 @@ def both(name, d):
 
 
 def has(t, *ws):
-    return [w for w in ws if w.lower() in t.lower()]
+    """Spaces don't count: "Signin" is what is often read."""
+    t = re.sub(r"\s", "", t).lower()
+    return [w for w in ws if re.sub(r"\s", "", w).lower() in t]
+
+
+def rail(w):
+    """What stands in the column at the left."""
+    gx = w.geo()[0]
+    return " ".join(x[0] for x in words(w.shot("look")) if x[1] + x[3] < gx + 76)
+
+
+def other_host():
+    if not H.get("p") or not H["p"].alive():
+        H["p"], H["other"] = host("other", DISPLAY=H["d"])
+    return H["other"]
 
 
 CONNECT = ("Control Remote", "Enter Remote ID", "Recent sessions", "Address book")
@@ -127,8 +141,19 @@ def incoming_only():
     v = visitor("v", i, "--wait", "1", log="v-incoming")
     v.done(20)
     check("connected;" in v.text(), "incoming only: others get in", v.text()[-200:])
+    # Asked to switch sides it would have to open a session itself.
+    d2 = xvfb(91, "1300x900")
+    sv = Win("sv", d2, **BUS)
+    if check(sv.connect(i), "incoming only: a visitor with a window gets in", sv.p.text()[-300:]):
+        n = len(w.p.text())
+        sv.menu("actions", "Switch sides")
+        time.sleep(2)
+        t = says(w, "custom-incoming-switch")
+        sv.shot("custom-incoming-switch-visitor")
+        check("connected to" not in w.p.text()[n:] and has(t, "only takes incoming sessions"), "incoming only, asked to switch sides: it refuses and says why", (t[:300], w.p.text()[n:][-300:]))
+    sv.p.kill()
     w.p.kill()
-    H["p"], other = host("other", DISPLAY=H["d"])
+    other = other_host()
     old, live.APP = live.APP, str(WORK / "pkg-incoming/acme-remote/orbitdesk")
     c, out = cli("incoming", "connect", other, "--password", PW, "--wait", "1", ORBITDESK_SERVER=None)
     live.APP = old
@@ -140,11 +165,35 @@ def outgoing_only():
     w, new, old = both("outgoing", made("outgoing", direction="outgoing"))
     check(not has(old, *OWN), "outgoing only, 0.1.2: no ID and password", has(old, *OWN))
     check(not has(new, *OWN), "outgoing only: no ID and password", has(new, *OWN))
-    check(has(new, "Control Remote") and has(new, "Recent sessions"), "outgoing only: it can connect", new[:200])
+    check(has(new, "Enter Remote ID") and has(new, "Recent sessions"), "outgoing only: the box to connect is there", new[:200])
+    check(len(has(new, "Settings", "Sign in")) == 2, "outgoing only: Settings and Sign in stay", new[:400])
     check(not has(new, "Incoming"), "outgoing only: no Incoming beside it", new[:200])
     v = visitor("v", config("outgoing").get("last_id") or "000", "--wait", "1", log="v-outgoing")
     v.done(20)
     check("connected;" not in v.text(), "outgoing only: nobody gets in", v.text()[-200:])
+    w.home()
+    w.enter(other_host())
+    k = len(w.p.text())
+    w.key("Return", wait=1)
+    w.password(k)
+    check(until(lambda: "connected to" in w.p.text()[k:], 20), "outgoing only: it really connects", w.p.text()[k:][-300:])
+    time.sleep(2)
+    w.shot("custom-outgoing-session")
+    w.p.kill()
+
+
+@part
+def incoming_off_by_a_rule():
+    """By the organization's rule, not by how the client was made: that it is off is said, and Incoming stays."""
+    w = Win("ruled", H["d"], **BUS)
+    w.home()
+    a = H["a"]
+    for step, f, line in (("before", {}, False), ("off", dict(allow_incoming="0"), True), ("off, hide-help-cards", dict(allow_incoming="0", options="hide-help-cards=Y"), False), ("off, the line wanted again", dict(allow_incoming="0"), True), ("on again", {}, False)):
+        a.rule(**f)
+        time.sleep(1)
+        t = says(w, "custom-rule-" + re.sub(r"\W+", "-", step))
+        check(bool(has(t, "turned off by your organization")) == line, f"incoming sessions by a rule, {step}: {'says' if line else 'nothing says'} that they are off", t[:400])
+        check("Incoming" in rail(w), f"incoming sessions by a rule, {step}: Incoming stays in the rail", rail(w))
     w.p.kill()
 
 
@@ -164,6 +213,11 @@ def settings_locked_and_hidden():
     w.p.kill()
     w, new, old = both("hidden", made("hidden", settings="hidden"))
     check("Settings" not in new, "settings hidden: no Settings beside Home", has(new, "Settings"))
+    w.home()
+    w.click(36, w.geo()[3] - 41, wait=0.8)
+    t = says(w, "custom-hidden-account")
+    check(has(new, "Sign in") and has(t, "managed by your organization") and has(t, "Enter Remote ID"), "settings hidden: the account stays in the rail and only says that the settings are managed", t[:400])
+    time.sleep(6)
     t = settings_of(w, "custom-hidden-settings")
     check("Theme" not in t and "Language" not in t, "settings hidden: none are shown", t[:300])
     w.p.kill()
@@ -174,8 +228,8 @@ def parts_hidden_at_the_start():
     for f, p in PHRASES.items():
         w, new, old = both(f, made(f, overrides={f: "Y"}))
         if f != "disable-settings":
-            check(p not in old and "Not logged in" not in old if f == "disable-account" else p not in old, f"{f} at the start, 0.1.2: no \"{p}\" on Home", old[:200])
-        check(p not in new, f"{f} at the start: no \"{p}\" on Home", has(new, p))
+            check(not has(old, p, "Not logged in"), f"{f} at the start, 0.1.2: no \"{p}\" on Home", old[:200])
+        check(not has(new, p), f"{f} at the start: no \"{p}\" on Home", has(new, p))
         w.p.kill()
 
 
@@ -201,7 +255,7 @@ def the_rest_at_the_start():
     note("disable-change-permanent-password: Security says", t[:600])
     check(config("security").get("theme") == "dark", "an override: the theme is the organization's", config("security").get("theme"))
     w.p.kill()
-    H["p"], other = (H["p"], config("other")["last_id"]) if H.get("p") else host("other", DISPLAY=H["d"])
+    other = other_host()
     for f in (None, "Y"):
         n = f"cards-{f or 'none'}"
         w = opened(n, made(n, **(dict(overrides={"hide-username-on-card": f}) if f else {})) / "orbitdesk")
@@ -276,6 +330,44 @@ def arriving_while_it_is_open():
         w.home()
         got.append(p in says(w, f"custom-live-{f}-taken-back"))
         check(got == [True, False, False, False, True], f"{f} arriving: \"{p}\" is there before, at once, after another page, at the next start, taken back", got)
+    w.p.kill()
+
+
+@part
+def arriving_at_that_very_place():
+    """The flag comes while what it hides is being looked at, and is taken back again."""
+    w = Win("there", H["d"], **BUS)
+    bottom = w.geo()[3]
+    settings, account = (lambda: w.click(36, bottom - 101, wait=1.5)), (lambda: w.click(36, bottom - 41, wait=1.5))
+
+    def section(s):
+        def go():
+            settings()
+            w.click_text(s, wait=1.2)
+        return go
+    # The flag, the way there, a word only that place has, where one is afterwards, and the entry that goes and comes.
+    for f, name, go, there, then, entry in (
+            ("disable-settings", "Settings", settings, "3D scene", "Enter Remote ID", "Settings"),
+            ("disable-settings", "Sign in", account, None, "Enter Remote ID", "Settings"),
+            ("disable-account", "Sign in", account, None, "Enter Remote ID", "Sign in"),
+            ("disable-ab", "Address book", lambda: (w.home(), w.click_text("Address book", wait=1.2)), None, "Enter Remote ID", "Address book"),
+            ("disable-discovery-panel", "Discovered", lambda: (w.home(), w.click_text("Discovered", wait=1.2)), None, "Enter Remote ID", "Discovered"),
+            ("hide-general-settings", "General", settings, "3D scene", "Permissions", "General"),
+            ("hide-security-settings", "Security", section("Security"), "Permissions", "3D scene", "Security"),
+            ("hide-network-settings", "Network", section("Network"), "direct IP access", "3D scene", "Network")):
+        n = f"custom-there-{f}-{name.lower().replace(' ', '-')}"
+        go()
+        a = says(w, n + "-before")
+        H["a"].rule(options=f"{f}=Y")
+        time.sleep(1)
+        b = says(w, n + "-arrived")
+        H["a"].rule()
+        time.sleep(1)
+        c = says(w, n + "-back")
+        ok = (not there or has(a, there)) and has(a, entry) and has(b, then) and not has(b, entry) and (not there or not has(b, there)) and has(c, entry)
+        check(ok and w.p.alive(), f"{f} arriving while {name} is open: it is left for {'Home' if then.startswith('Enter') else 'the first section there is'}, and the entry comes back", dict(before=a[:160], arrived=b[:160], back=c[:160]))
+        w.home()
+    w.p.kill()
 
 
 if __name__ == "__main__":

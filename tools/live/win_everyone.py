@@ -478,9 +478,15 @@ if KIND == "exe":
         # Off and on again there: asked by Windows, not by the program.
         switch(w)
         off = until(lambda: not service(), 20, 1)
-        time.sleep(3)
+        said_off = until(lambda: near(shot("look"), "Not installed.", w.box()), 20, 1)
+        time.sleep(1)
         switch(w)
         on_ = until(lambda: (service() or {}).get("state") == "Running", 25, 1)
+        shot("everyone-settings-pressed-once")
+        note(f"{what}: switched on again by the first press, after Settings said that it is off", (on_, bool(said_off)))
+        if not on_:
+            switch(w)
+            on_ = until(lambda: (service() or {}).get("state") == "Running", 25, 1)
         shot("everyone-settings-on-again")
         check(off and on_ and from_(service(), PF), f"{what}: switched off and on again in Settings", (off, on_, service()))
         unattended(c0["last_id"], what)

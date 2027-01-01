@@ -212,17 +212,17 @@ def remote_desktop():
     forms = {}
     d = WORK / "to.rdp"
     d.write_text("full address:s:127.0.0.1:49999\r\n")
-    for n, line in (("open, as Orbitdesk does", "open 'rdp://full%20address=s:127.0.0.1:49999'"), ("open, colons encoded", "open 'rdp://full%20address=s%3A127.0.0.1%3A49999'"), ("open, plain", "open 'rdp://127.0.0.1:49999'"),
+    for n, line in (("open, as 0.1.2 does", "open 'rdp://full%20address=s:127.0.0.1:49999'"), ("open, colons encoded", "open 'rdp://full%20address=s%3A127.0.0.1%3A49999'"), ("open, plain", "open 'rdp://127.0.0.1:49999'"),
                     ("AppleScript's open location", "osascript -e 'open location \"rdp://full%20address=s:127.0.0.1:49999\"'"), ("open, a file", f"open {d}")):
         went.write_text("")
         c, out = sh(line)
         time.sleep(4)
         forms[n] = (c, out.strip()[:160], went.read_text().strip())
     note("which ways reach an app for rdp:// on this macOS", forms)
-    check(forms["open, as Orbitdesk does"][2] != "", "the address Orbitdesk gives to open reaches the app", forms["open, as Orbitdesk does"])
+    check(forms["open, colons encoded"][2] != "", "the address Orbitdesk gives to open reaches the app", forms["open, colons encoded"])
     went.unlink()
     t = rdp("rdp-with-app")
-    check(went.exists() and re.search(r"127\.0\.0\.1:\d+", went.read_text()), "with an app for it: it opens, with the tunnel's address", went.read_text() if went.exists() else t[:400])
+    check(went.exists() and re.search(r"127\.0\.0\.1(:|%3A)\d+", went.read_text()), "with an app for it: it opens, with the tunnel's address", went.read_text() if went.exists() else t[:400])
     check("No " not in t[:0] and not re.search(r"no (rdp|remote desktop|app)", t, re.I), "and nothing says that there is none", t[:500])
     w.p.stop()
     # Microsoft's own app, which is what people have.

@@ -286,6 +286,13 @@ def newer_for_this_user():
     c0 = json.loads((SETTINGS / "config.json").read_text(encoding="utf-8"))
     f = shot("upd-banner")
     check(where(f, f"{NEXT} is available", box=w.box()) or where(f, "is available", box=w.box()), "a newer version: the banner says so", text_of(f, box=w.box())[:200])
+    from admin import Admin
+    a, got = Admin(), []
+    for o in ("hide-help-cards=Y", ""):
+        a.rule(**(dict(options=o) if o else {}))
+        time.sleep(1)
+        got.append(bool(where(shot(f"upd-banner-{'hidden' if o else 'back'}"), "is available", box=w.box())))
+    check(got == [False, True], "hide-help-cards: the line about the newer version goes at once, and comes back", got)
     press_update(w)
     for i in range(12):
         shot(f"upd-progress-{i:02}")

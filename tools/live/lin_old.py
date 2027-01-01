@@ -29,8 +29,8 @@ def sound_with_gaps():
     for which in ("0.1.2", "this version"):
         os.environ["LIVE_HOST_012"] = "1" if which == "0.1.2" else ""
         p, i = host(f"host-{which}", DISPLAY=H["d"], PULSE_SERVER=ps["host"])
-        play = Proc(["pacat", "-d", "spk", "--latency-msec=100", "--format=s16le", "--rate=48000", "--channels=1", "--raw", WORK / "tone440.raw"], "tone-spk", dict(os.environ, PULSE_SERVER=ps["host"]))
-        # The visitor of 0.1.2 has the same sound as today's: what is measured is the host.
+        play = Proc(["pacat", "-d", "spk", "--format=s16le", "--rate=48000", "--channels=1", "--raw", WORK / "tone440.raw"], "tone-spk", dict(os.environ, PULSE_SERVER=ps["host"]))
+        live.APP = old_program() if which == "0.1.2" else H["new"]
         v = visitor("v", i, "--wait", "16", log=f"v-sound-{which}", PULSE_SERVER=ps["vis"])
         v.wait_for("connected;", 15)
         time.sleep(7)
@@ -38,6 +38,7 @@ def sound_with_gaps():
         v.kill()
         play.stop()
         p.stop()
+    live.APP = H["new"]
 
 
 @part
@@ -86,7 +87,16 @@ def the_visitor_hangs():
             on(H["d"], ["xdotool", "windowactivate", "--sync", c])
         f = w.shot(f"old-connection-{hangs}")
         n, t0 = len(w.p.text()), time.time()
-        ok = w.click_text("Disconnect", t=5, must=False)
+        # White words on red aren't read: the button is the red field low in the window for connections.
+        ok = False
+        from PIL import Image
+        im = Image.open(f).convert("RGB")
+        px = im.load()
+        red = [(x, y) for y in range(0, im.height, 3) for x in range(0, im.width, 3) if px[x, y][0] > 150 and px[x, y][1] < 60 and px[x, y][2] < 60]
+        if red:
+            x, y = (sum(p[i] for p in red) // len(red) for i in (0, 1))
+            ok = (x, y)
+            w.at(x, y)
         end = until(lambda: re.search(r"session from .* ended", w.p.text()[n:]), 60, 0.1)
         took = round(time.time() - t0, 1)
         w.shot(f"old-disconnected-{hangs}")

@@ -59,7 +59,9 @@ class Browser:
     def keys(self, t):
         a = []
         for c in t:
-            a += [dict(type="keyDown", value=c), dict(type="keyUp", value=c)]
+            # A person holds Shift for a large letter.
+            s = c.isupper() or c in ">~"
+            a += [dict(type="keyDown", value="\ue008")] * s + [dict(type="keyDown", value=c), dict(type="keyUp", value=c)] + [dict(type="keyUp", value="\ue008")] * s
         self.call("POST", self.s + "/actions", dict(actions=[dict(type="key", id="k", actions=a)]))
 
     def press(self, css, fx, fy):
@@ -156,6 +158,8 @@ def by(kind):
     b.click("#w-chat-x")
     # Files.
     b.click("#w-files-btn")
+    until(lambda: "/home" in b.text("#w-files-list"), 10)
+    b.js("[...document.querySelectorAll('#w-files-list button')].find(e=>e.textContent.includes('/home')).click()")
     until(lambda: "for you.txt" in b.text("#w-files-list"), 10)
     b.shot(f"web-{kind}-files")
     b.js("[...document.querySelectorAll('#w-files-list button, #w-files-list a')].find(e=>/for you|Download/.test(e.textContent+e.title)&&e.closest('li').textContent.includes('for you.txt')).click()")

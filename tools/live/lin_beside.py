@@ -72,5 +72,44 @@ def as_a_service():
         sh((["sudo", app()] if system else [app()]) + ["service", "uninstall"] + (["--system"] if system else []), 60, e)
 
 
+@part
+def an_older_one_left_running():
+    """0.1.2 doesn't follow the file: the command has to say so, but only where that one shares the computer."""
+    new = app()
+    cfg = lambda n: json.loads((WORK / n / "config.json").read_text())
+    for sudo in (False, True):
+        n = "left-sudo" if sudo else "left"
+        live.APP = old_program()
+        p, i = host(n, DISPLAY=H["d"])
+        live.APP = new
+        time.sleep(2)
+        root = ["sudo", "env", f"ORBITDESK_CONFIG_DIR={WORK / n}"] if sudo else []
+        c, out = sh([*root, new, "set-password", "Another-long-pass-7"], 30, env_of(n))
+        check(c != 0 and "older version" in out, f"0.1.2 left running{', the command as root' if sudo else ''}: set-password says that it isn't in effect, and fails", (c, out[-300:]))
+        p.stop()
+        # The new version in its place, with what that left in the folder.
+        p, i = host(n, DISPLAY=H["d"])
+        time.sleep(2)
+        st = {f.name: (f.stat().st_uid, oct(f.stat().st_mode & 0o777)) for f in (WORK / n).iterdir() if f.is_file()}
+        c, out = sh([*root, new, "set-password", "Another-long-pass-8"], 30, env_of(n))
+        v = visitor("v", i, "--wait", "1", log=f"v-{n}", pw="Another-long-pass-8")
+        v.done(25)
+        check(c == 0 and "connected;" in v.text(), f"this version in its place{', the command as root' if sudo else ''}: set-password works and says so", (c, out[-300:], v.text()[-100:], st))
+        owner = (WORK / n / "config.json").stat().st_uid
+        check(owner == os.getuid(), f"the settings still belong to the person{' after a command as root' if sudo else ''}", owner)
+        p.stop()
+        sh(["sudo", "chown", "-R", str(os.getuid()), WORK / n], quiet=True)
+    # Here 0.1.2 only looks at another computer; nobody is shared under these settings.
+    live.APP = old_program()
+    hp, i = host("left-other", DISPLAY=H["d"])
+    v = visitor("left-visitor", i, "--wait", "15", log="left-visitor")
+    v.wait_for("connected;", 20)
+    live.APP = new
+    c, out = cli("left-visitor", "set-password", "Another-long-pass-7")
+    check(c == 0, "0.1.2 that only looks at another computer: the command works", (c, out[-300:]))
+    v.kill()
+    hp.stop()
+
+
 if __name__ == "__main__":
     main()

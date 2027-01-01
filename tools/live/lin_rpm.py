@@ -49,15 +49,27 @@ def packages_made():
     sh("sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends rpm | tail -1", 300)
     d = H["d"] = WORK / "pkg"
     d.mkdir()
-    for kind in ("rpm", "deb"):
+    only = os.environ.get("ONLY", "fedora|ubuntu|debian")
+    if "fedora" in only:
+        urllib.request.urlretrieve(OLD_ + "orbitdesk-0.1.2-1.x86_64.rpm", d / "old.rpm")
         for n, v in (("one", "0.9.80"), ("two", "0.9.90")):
-            t = WORK / f"{kind}-{n}"
+            t = WORK / f"rpm-{n}"
             t.mkdir()
-            c, out = sh(["cargo", "xtask", kind, v, find("orbitdesk"), str(t)], 600, quiet=True)
-            check(c == 0, f"the .{kind} of {v} is made", "" if c == 0 else out[-300:])
-            shutil.copy(next(t.glob(f"*.{kind}")), d / f"{n}.{kind}")
-    urllib.request.urlretrieve(OLD_ + "orbitdesk-0.1.2-1.x86_64.rpm", d / "old.rpm")
-    urllib.request.urlretrieve(OLD_ + "orbitdesk_0.1.2_amd64.deb", d / "old.deb")
+            c, out = sh(["cargo", "xtask", "rpm", v, find("orbitdesk"), str(t)], 600, quiet=True)
+            check(c == 0, f"the .rpm of {v} is made", "" if c == 0 else out[-300:])
+            shutil.copy(next(t.glob("*.rpm")), d / f"{n}.rpm")
+    if "ubuntu" in only or "debian" in only:
+        urllib.request.urlretrieve(OLD_ + "orbitdesk_0.1.2_amd64.deb", d / "old.deb")
+        # The one the build made, with its own list of what it needs; only the version is another.
+        t = WORK / "deb"
+        sh(["dpkg-deb", "-R", find("*.deb"), str(t)])
+        control = t / "DEBIAN/control"
+        words_ = control.read_text()
+        note("the .deb asks for", re.findall(r"^Depends:.*", words_, re.M))
+        for n, v in (("one", "0.9.80"), ("two", "0.9.90")):
+            control.write_text(re.sub(r"(?m)^Version:.*", f"Version: {v}", words_))
+            c, out = sh(["dpkg-deb", "--root-owner-group", "-b", str(t), str(d / f"{n}.deb")], 300)
+            check(c == 0, f"the .deb of {v} is made", "" if c == 0 else out[-300:])
 
 
 @part

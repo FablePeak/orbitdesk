@@ -51,23 +51,35 @@ def the_host(kind="window", name="host"):
         H["p"], H["id"] = host(name, ORBITDESK_TEST_NO_REBOOT="1")
 
 
+def find_bar(w):
+    """Where the session's bar is: its last button is the only dark red thing in the upper right; 0.1.2's buttons are nearer to each other."""
+    for _ in range(10):
+        im = image(shot("look")).convert("RGB")
+        px = im.load()
+        red = [(x, y) for y in range(70, 190) for x in range(im.width // 2, im.width) if px[x, y][0] > 150 and px[x, y][1] < 90 and px[x, y][2] < 90]
+        if len(red) > 15:
+            top = [(x, y) for x, y in red if y <= red[0][1] + 30]
+            right = max(x for x, y in top)
+            top = [(x, y) for x, y in top if x > right - 34]
+            x, y = (sum(p[i] for p in top) / len(top) for i in (0, 1))
+            step = 38 if w.name.startswith("old-v") else 46
+            H["last"] = (x, y)
+            H["nth"] = lambda i: (x - (11 - i) * step, y)
+            return True
+        click_at(im.width // 2, 400, 1)
+    raise RuntimeError("no bar with a red button: " + w.words()[:300])
+
+
 def open_menu(w, phrase="when the session ends"):
-    """The menu of the session's bar that has this line; keeps where the bar's last button is, which ends the session."""
+    """The menu of the session's bar that has this line: the keyboard's is the third button, the actions' the eighth."""
     dismiss(2)
-    for _ in range(2):
+    for turn in range(4):
         w.front()
-        b = w.box()
-        mid, y = b[0] + 72 + (b[2] - b[0] - 72) / 2, b[1] + (b[3] - b[1] - 720 if b[3] - b[1] > 720 else 28) + 98
-        for k in range(-9, 2):
-            click_at(mid + k * 23, y, wait=0.8)
-            if w.find(phrase, t=0.4):
-                # The keyboard's menu is the third button, so this is how many there are.
-                many = 5 - k
-                H["last"] = (mid + (many - 1) / 2 * 46, y)
-                H["nth"] = lambda i: (mid + (i - (many - 1) / 2) * 46, y)
-                H["many"] = many
-                return
-            key("esc", 0.3)
+        find_bar(w)
+        click_at(*H["nth"](2 if phrase == "when the session ends" else 7), wait=0.8)
+        if w.find(phrase, t=1.5 + turn):
+            return
+        key("esc", 0.5)
     raise RuntimeError(f"no menu with {phrase!r}: {w.words()[:400]}")
 
 
@@ -96,6 +108,7 @@ def visitor_window(name="visitor", ticked=True):
 
 def hang_up(w):
     w.front()
+    find_bar(w)
     click_at(*H["last"], 0.2)
 
 
@@ -217,9 +230,13 @@ def ends():
         the_host()
         w = visitor_window()
         w.front()
-        click_at(*H["nth"](6), 3)
+        for _ in range(3):
+            # The first press may only shut a menu that is still open.
+            click_at(*H["nth"](6), 3)
+            if "privacy mode on" in H["p"].text():
+                break
         shot("ends-black")
-        if not check(cover(), "privacy mode: black before", (H["many"], windows()[:4], H["p"].text()[-300:])):
+        if not check(cover(), "privacy mode: black before", (windows()[:4], H["p"].text()[-300:])):
             return
         f = WORK / "watch.js"
         out = OUT / "ends-watch.txt"

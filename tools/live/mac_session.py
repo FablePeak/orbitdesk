@@ -87,8 +87,9 @@ def files_and_the_rest():
     v.kill()
     v = visitor("v", H["id"], "--record", "--chat", "hello Mac", "--wait", "6", log="v-rec")
     v.done(40)
-    c, out = cli("v", "recordings")
-    check("orbitdesk-rec" in out, "a recording is saved", out[-300:])
+    cli("v", "recordings")
+    recs = [(p.name, p.stat().st_size) for p in (WORK / "rec-v").rglob("*.orbitdesk-rec")]
+    check(recs and recs[0][1] > 5000, "a recording is saved", recs)
     note("the message", "hello Mac" in H["p"].text())
 
 

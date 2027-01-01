@@ -388,6 +388,10 @@
   {
    "name": "mac-cover-012",
    "run": "LIVE_HOST_012=1 python3 tools/live/mac_cover.py"
+  },
+  {
+   "name": "mac-beside",
+   "run": "python3 tools/live/mac_beside.py"
   }
  ],
  "bench": [
