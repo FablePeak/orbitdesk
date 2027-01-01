@@ -590,6 +590,36 @@
    "name": "mac-letter-15",
    "run": "python3 tools/live/mac_letter.py",
    "os": "macos-15"
+  },
+  {
+   "name": "mac-letters",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "minutes": 40
+  },
+  {
+   "name": "mac-letters-15",
+   "run": "rustup target add wasm32-unknown-unknown; cargo xtask web \"$PWD/web\" && LIVE_HEADLESS=1 python3 tools/live/mac_letters.py",
+   "os": "macos-15",
+   "minutes": 40
+  },
+  {
+   "name": "mac-held-15",
+   "run": "python3 tools/live/held.py",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-input-15",
+   "run": "python3 tools/live/input_round.py",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-letter-new",
+   "run": "LIVE_NEW=1 python3 tools/live/mac_letter.py"
+  },
+  {
+   "name": "mac-letter-new-15",
+   "run": "LIVE_NEW=1 python3 tools/live/mac_letter.py",
+   "os": "macos-15"
   }
  ],
  "bench": [
@@ -808,10 +838,9 @@
   },
   {
    "name": "mac-release-intel",
-   "run": "cargo build --release --locked -p orbitdeskd && cp target/release/orbitdeskd prog/ && LIVE_ARCH=x86_64 LIVE_OF=53146332051 python3 tools/live/mac_release.py",
+   "run": "cargo build --release --locked -p orbitdeskd && cp target/release/orbitdeskd prog/ && LIVE_ARCH=x86_64 python3 tools/live/mac_release.py",
    "os": "macos-15-intel",
    "arch": "x86_64",
-   "of": 53146332051,
    "minutes": 50
   }
  ]

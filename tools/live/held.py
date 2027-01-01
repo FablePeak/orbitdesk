@@ -225,7 +225,8 @@ def the_person_after(what):
     """A letter that is still down: does it write by itself, and does the person's own one come through?"""
     f = WORK / "after.txt"
     f.unlink(missing_ok=True)
-    sh(["cliclick", "ku:cmd,ctrl,shift"], 20, quiet=True)
+    # Nothing is let go of here: what is still down then is what the person has.
+    before = sorted(held())
     sh(f"clang -fobjc-arc -framework Cocoa {ROOT}/tools/live/typed.m -o {WORK}/typed", quiet=True)
     p = Proc([WORK / "typed", f], "after")
     time.sleep(4)
@@ -235,7 +236,7 @@ def the_person_after(what):
     alone = got()
     sh(["osascript", "-e", 'tell application "System Events" to keystroke "xcqcqx"'], 20, quiet=True)
     time.sleep(1.5)
-    check((alone, got()) == ("", "xcqcqx"), f"{what}: the person then types as always, and nothing writes by itself", (alone, got()))
+    check((alone, got()) == ("", "xcqcqx"), f"{what}: the person then types as always, and nothing writes by itself", (alone, got(), "still held before it:", before))
     p.kill()
 
 

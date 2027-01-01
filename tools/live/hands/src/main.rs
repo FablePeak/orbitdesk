@@ -1,7 +1,7 @@
 //! hands <ip:port> <password> [terminal]
 //!
 //! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt|enter|backspace|left|<letter> down|up | text <words> | clip <words> | scroll n | show n |
-//! res n w h | follow on|off | block on|off | bye | gone (the connection is cut without a word)
+//! res n w h | follow on|window|off | clip-image <file.png> | block on|off | bye | gone (the connection is cut without a word)
 //! With `terminal` it is a visitor's terminal: type <words> | enter | ctrl-c | bye | gone; what the shell prints comes as lines "shell ...".
 //! It prints a line for whatever is new: picture, cursor, displays, follow, action, ended.
 use anyhow::{bail, Result};
@@ -54,6 +54,7 @@ async fn main() -> Result<()> {
                 Ok(Some(m @ (Msg::ActionDone { .. } | Msg::Bye(_)))) => println!("said {m:?}"),
                 Ok(Some(Msg::TermData(b))) => println!("shell {}", String::from_utf8_lossy(&b).escape_debug()),
                 Ok(Some(Msg::Clipboard(t))) => println!("clipboard {t}"),
+                Ok(Some(Msg::ClipboardImage { png, more })) => println!("clipboard-image {} {more} {:02x?}", png.len(), &png[..8.min(png.len())]),
                 Ok(Some(m @ Msg::TermExit { .. })) => println!("said {m:?}"),
                 Ok(Some(_)) => {}
                 r => {
@@ -81,7 +82,7 @@ async fn main() -> Result<()> {
                         down: d == "down",
                     },
                     Some("key") => Msg::Key {
-                        key: match w.get(1).copied() { Some("cmd") => Key::Meta, Some("shift") => Key::Shift, Some("ctrl") => Key::Control, Some("enter") => Key::Enter, Some("backspace") => Key::Backspace, Some("left") => Key::Left, Some(c) if c.chars().count() == 1 => Key::Char(c.chars().next().unwrap()), _ => Key::Alt },
+                        key: match w.get(1).copied() { Some("cmd") => Key::Meta, Some("shift") => Key::Shift, Some("ctrl") => Key::Control, Some("enter") => Key::Enter, Some("backspace") => Key::Backspace, Some("left") => Key::Left, Some("right") => Key::Right, Some("space") => Key::Space, Some(c) if c.chars().count() == 1 => Key::Char(c.chars().next().unwrap()), _ => Key::Alt },
                         down: w.get(2) == Some(&"down"),
                     },
                     Some("clip") => Msg::Clipboard(l["clip ".len()..].to_string()),
@@ -92,7 +93,8 @@ async fn main() -> Result<()> {
                     Some("scroll") => Msg::Scroll { dx: 0, dy: n(1) },
                     Some("show") => Msg::SelectDisplay(n(1) as u8),
                     Some("res") => Msg::SetResolution { display: n(1) as u8, width: n(2) as u32, height: n(3) as u32 },
-                    Some("follow") => Msg::SetFollow { cursor: w.get(1) == Some(&"on"), window: false },
+                    Some("follow") => Msg::SetFollow { cursor: w.get(1) == Some(&"on"), window: w.get(1) == Some(&"window") },
+                    Some("clip-image") => Msg::ClipboardImage { png: std::fs::read(l["clip-image ".len()..].trim())?, more: false },
                     Some("block") => Msg::Action(if w.get(1) == Some(&"on") { RemoteAction::BlockInputOn } else { RemoteAction::BlockInputOff }),
                     Some("bye") => {
                         tx.send(&Msg::Bye("done".into())).await?;

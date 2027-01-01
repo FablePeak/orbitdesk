@@ -83,6 +83,8 @@ def this_version():
 
 @part
 def the_released():
+    if os.environ.get("LIVE_NEW"):
+        return skip("0.1.2", "seen in mac-letter 164605644025")
     old = pathlib.Path(old_program()).parents[2]
     sh(f"rm -rf {APPDIR}; ditto {old} {APPDIR}; xattr -dr com.apple.quarantine {APPDIR}", 60)
     note("its version", sh(["defaults", "read", str(APPDIR / "Contents/Info"), "CFBundleShortVersionString"], quiet=True)[1].strip())

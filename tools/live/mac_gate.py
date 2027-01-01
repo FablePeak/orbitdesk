@@ -193,6 +193,10 @@ def settings_offer(what, name):
             note(f"{what}: Open Anyway pressed, step {n}: macOS says", (w[:600], on_top, text_of(g)[:500]))
             if "password" in (w + text_of(g)).lower():
                 note(f"{what}: it asks for the password; this check goes no further", n)
+                c = where(g, "Cancel")
+                if c:
+                    click_at(*c)
+                    time.sleep(2)
                 break
             if "pressed" not in press("CoreServicesUIAgent", "Open Anyway"):
                 q = next((x for x in (where(g, "Open Anyway", i) for i in range(3)) if x and x != q), None)

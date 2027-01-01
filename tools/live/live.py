@@ -352,6 +352,12 @@ def words(f, scale=2, box=None):
     t = WORK / "ocr.png"
     im.save(t)
     found = []
+    if MAC and not shutil.which("tesseract"):
+        r = subprocess.run([str(WORK / "reads"), str(t)], capture_output=True, timeout=120)
+        for line in r.stdout.decode("utf-8", "replace").splitlines():
+            n, x, y, w, h, word = line.split("\t", 5)
+            found.append((word, ox + int(x) // scale, oy + int(y) // scale, int(w) // scale, int(h) // scale, ((), "0", "0", n)))
+        return found
     for extra in ((), ("inv",)):
         if extra:
             from PIL import ImageOps

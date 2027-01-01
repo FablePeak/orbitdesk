@@ -18,7 +18,7 @@ class Browser:
         self.base = f"http://127.0.0.1:{port}"
         time.sleep(2)
         if kind == "chrome":
-            more = {"goog:loggingPrefs": {"browser": "ALL"}, "goog:chromeOptions": {"args": ["--no-sandbox", "--window-size=1500,950"], "prefs": {"download.default_directory": str(self.down), "profile.content_settings.exceptions.clipboard": {"*": {"setting": 1}}}}}
+            more = {"goog:loggingPrefs": {"browser": "ALL"}, "goog:chromeOptions": {"args": ["--no-sandbox", "--window-size=1500,950", *(["--headless=new"] if os.environ.get("LIVE_HEADLESS") else [])], "prefs": {"download.default_directory": str(self.down), "profile.content_settings.exceptions.clipboard": {"*": {"setting": 1}}}}}
         elif kind == "safari":
             more, self.down = {}, pathlib.Path.home() / "Downloads"
         else:

@@ -7,7 +7,12 @@ DMG = os.environ.get("LIVE_DMG")
 
 
 def tools():
-    sh("brew install -q cliclick tesseract 2>&1 | tail -3", 600)
+    # On an Intel Mac tesseract has to be built first, which takes too long: macOS' own reader there (live.words).
+    import platform
+    intel = platform.machine() == "x86_64"
+    sh(f"HOMEBREW_NO_AUTO_UPDATE=1 brew install -q cliclick {'' if intel else 'tesseract'} 2>&1 | tail -3", 600)
+    if intel:
+        sh(f"swiftc -O -o {WORK}/reads {ROOT}/tools/live/reads.swift", 300)
     sh("python3 -m pip install -q --break-system-packages pillow 2>&1 | tail -1", 300)
 
 

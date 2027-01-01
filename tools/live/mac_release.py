@@ -99,7 +99,8 @@ def as_downloaded():
         v = sh(["defaults", "read", str(a / "Contents/Info"), "CFBundleShortVersionString"], quiet=True)[1].strip()
         check(v == H["version"], f"{what}: its version", v)
         up, w = tried(f"{what}, as downloaded", f"release-{e}", a)
-        check(not up and "damaged" not in w and "Not Opened" in w, f"{what}: macOS doesn't call it damaged, but asks to check it", w[:500])
+        seen = w + " " + text_of(OUT / f"gate-release-{e}.png")
+        check(not up and "damaged" not in seen and re.search(r"Not\s+Opened", seen), f"{what}: macOS doesn't call it damaged, but asks to check it", seen[-400:])
         offered = settings_offer(what, f"release-{e}") if not up else None
         note(f"{what}: System Settings offers Open Anyway", offered)
         if e == "zip" and not up:
@@ -136,7 +137,7 @@ def a_custom_client():
     # As pasted into Terminal: the Mac's own shell, from the person's home.
     c, out = sh(["zsh", "-c", line], 20)
     check(c == 0 and not out.strip(), "the line runs without a word", (c, out))
-    mark = sh(f"xattr -r '/Applications' 2>/dev/null | grep -i \"brien\" | grep quarantine", quiet=True)[1]
+    mark = sh(f"find \"{to}\" -exec xattr {{}} + 2>/dev/null | grep quarantine", quiet=True)[1]
     check(not mark.strip(), "and the mark is off everything in the app", mark[:300])
     up, w = tried("the client after its README's line", "client-after", to)
     check(up, "after that line the client opens", w[:400])
@@ -188,6 +189,17 @@ def what_macos_asks():
     sh("killall 'System Settings'", quiet=True)
 
 
+def box_in_front():
+    for _ in range(3):
+        ws = [x for x in windows() if x[2] == "typed" and x[4][2] > 100]
+        if ws:
+            x, y, w, h = ws[0][4]
+            click_at(x + w // 2, y + 12)
+            click_at(x + w // 2, y + h // 2)
+            return
+        time.sleep(2)
+
+
 @part
 def a_session():
     """With the rights given, for the signature macOS wrote down."""
@@ -200,17 +212,13 @@ def a_session():
     note("rights that macOS hadn't asked for by itself", missing)
     if missing:
         allow(*missing)
+    # What macOS asked before the rights were given still stands there and would take the keys.
+    sh("killall UserNotificationCenter universalAccessAuthWarn", quiet=True)
     H["p"], H["id"] = hosting("host", answer=True)
     session(H["id"], "first", "warming up")
     dismiss(4)
-    for _ in range(3):
-        ws = [x for x in windows() if x[2] == "typed" and x[4][2] > 100]
-        if ws:
-            x, y, w, h = ws[0][4]
-            click_at(x + w // 2, y + 12)
-            click_at(x + w // 2, y + h // 2)
-            break
-        time.sleep(2)
+    shot("release-before-session")
+    box_in_front()
     r = session(H["id"], "with", "Plain keys & CAPITALS")
     shot("release-session-truth")
     check(r[0] and r[1] and r[2], "a session into the released app: connected, the picture shows this Mac's window, the keys arrive", r)
@@ -231,8 +239,10 @@ def rights_given_to_the_old_one():
     p.stop()
     note("what macOS wrote down for 0.1.2", [(r[0], r[1], r[3], requirement(r[4]) if r[4] else None) for r in asked_rows()])
     give()
+    sh("killall UserNotificationCenter universalAccessAuthWarn", quiet=True)
     p, i = hosting("host", answer=True)
     dismiss(3)
+    box_in_front()
     note("0.1.2 with its rights: connected, the window seen, the keys there", session(i, "old", "typed by the old one"))
     p.stop()
     sh(f"rm -rf {APPDIR}; ditto {new} {APPDIR}", 60)
