@@ -102,7 +102,6 @@ impl std::fmt::Display for Status {
     }
 }
 
-/// `orbitdesk service ...`
 /// Whether the Windows service that started this process asks it to quit.
 pub fn quit_asked() -> bool {
     #[cfg(windows)]
@@ -111,6 +110,7 @@ pub fn quit_asked() -> bool {
     false
 }
 
+/// `orbitdesk service ...`
 pub fn cli(args: &[String]) -> Result<()> {
     let has = |f: &str| args.iter().any(|a| a == f);
     match args.first().map(String::as_str) {

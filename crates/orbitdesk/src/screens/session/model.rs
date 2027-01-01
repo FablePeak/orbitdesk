@@ -178,7 +178,6 @@ impl State {
         }
     }
 
-    /// Mouse and keyboard go to the other computer.
     /// The other computer locks by itself when the session ends, once told to.
     fn host_locks_itself(&self) -> bool {
         self.info.as_ref().is_some_and(|i| i.version.ends_with(LOCKS_AT_END))
@@ -197,6 +196,7 @@ impl State {
         (wanted && !self.host_locks_itself()).then_some(Msg::Action(RemoteAction::LockScreen))
     }
 
+    /// Mouse and keyboard go to the other computer.
     pub fn input_on(&self) -> bool {
         self.connected && self.perms.input && self.kind == SessionKind::Control && !self.opts.view_only
     }

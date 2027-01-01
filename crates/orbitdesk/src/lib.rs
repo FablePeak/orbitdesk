@@ -561,7 +561,20 @@ async fn quit_when_told(core: core::CoreRef) {
         _ = told_to_quit() => {}
         _ = tokio::time::sleep(core::QUIT_LIMIT) => {}
     }
-    std::process::exit(0);
+    end_now();
+}
+
+/// Ends the program from a thread beside its main one, which may be drawing.
+/// On Linux and macOS without running what libraries and graphics drivers do
+/// at exit, which the other threads aren't ready for: the signal itself ran
+/// none of it either.
+fn end_now() -> ! {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    unsafe {
+        libc::_exit(0)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    std::process::exit(0)
 }
 
 async fn headless_host(core: core::CoreRef, service: bool) -> Result<()> {

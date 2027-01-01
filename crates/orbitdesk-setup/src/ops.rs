@@ -389,7 +389,8 @@ fn version(text: &str) -> Vec<u32> {
 }
 
 /// The administrator's half of a move: installs for everyone what lies beside
-/// this program, with the service. When it fails, what it made is taken back.
+/// this program, with the service. When it fails, what it made is taken back,
+/// unless the service runs from it by then.
 pub fn promote(config: Option<PathBuf>, desktop: bool) -> Result<(), String> {
     if !is_admin() {
         return Err("Installing for everyone needs administrator rights.".into());
