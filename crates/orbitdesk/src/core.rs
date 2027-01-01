@@ -829,6 +829,7 @@ impl Core {
         loop {
             self.set_link(Link::Connecting);
             let started = std::time::Instant::now();
+            let made_with = self.state.lock().unwrap().cfg.connected_by();
             let err = match self.clone().rendezvous_once().await {
                 Ok(()) => "disconnected".to_string(),
                 Err(e) => format!("{e:#}"),
@@ -849,6 +850,12 @@ impl Core {
             self.set_link(Link::Offline(err));
             if started.elapsed() > Duration::from_secs(30) {
                 backoff = 1;
+            }
+            // Pointed elsewhere meanwhile (in the window, or by a command):
+            // there at once, however long the old server was waited for.
+            if self.state.lock().unwrap().cfg.connected_by() != made_with {
+                backoff = 1;
+                continue;
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(backoff)) => {}
