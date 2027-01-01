@@ -22,7 +22,7 @@ def begin():
         sh(f"""set -e; sudo ip netns add {r}; sudo ip netns add {c}
 sudo ip link add w{side} type veth peer name wan0 netns {r}; sudo ip link set w{side} master wan up
 sudo ip netns exec {r} ip link add lan0 type veth peer name eth0 netns {c}
-sudo ip netns exec {r} sh -c 'ip link set lo up; ip addr add {NET}{k + 1}/24 dev wan0; ip link set wan0 up; ip addr add 10.{k}.0.1/24 dev lan0; ip link set lan0 up; sysctl -qw net.ipv4.ip_forward=1; iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; iptables -A FORWARD -i wan0 -m state --state NEW -j DROP'
+sudo ip netns exec {r} sh -c 'ip link set lo up; ip addr add {NET}{k + 1}/24 dev wan0; ip link set wan0 up; ip addr add 10.{k}.0.1/24 dev lan0; ip link set lan0 up; sysctl -qw net.ipv4.ip_forward=1; iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; iptables -A FORWARD -i wan0 -m state --state NEW -j DROP; iptables -A INPUT -i wan0 -m state --state NEW -j DROP'
 sudo ip netns exec {c} sh -c 'ip link set lo up; ip addr add 10.{k}.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.{k}.0.1'""")
     a = ns("chost", "ping -c1 -W2 203.0.113.1")[0] == 0 and ns("cvis", "ping -c1 -W2 203.0.113.1")[0] == 0
     b = ns("cvis", "ping -c1 -W2 10.1.0.2")[0] != 0
@@ -64,8 +64,21 @@ def go(what, **kv):
 
 @part
 def straight():
-    ok, said, flow, v, flows = go("on")
-    check(ok and any("hole punching" in x for x in said[0]) and any("hole punching" in x for x in said[1]) and flow, "both behind routers: the session goes straight from one to the other", (said, flows if not flow else "", v.text()[-200:] if not ok else ""))
+    """Several times: who knocks first is chance. The routers drop what nobody asked for, as those at home do."""
+    for n in range(6):
+        ok, said, flow, v, flows = go(f"on-{n}")
+        check(ok and any("hole punching" in x for x in said[0]) and any("hole punching" in x for x in said[1]) and flow, f"both behind routers, time {n + 1}: the session goes straight from one to the other", (said, flows if not flow else "", v.text()[-200:] if not ok else ""))
+    # A router that answers such a knock itself and keeps it in mind, as a bare Linux one does.
+    for r in ("rhost", "rvis"):
+        ns(r, "iptables -D INPUT -i wan0 -m state --state NEW -j DROP")
+    n = 0
+    for k in range(4):
+        ok, said, flow, v, flows = go(f"bare-{k}")
+        n += bool(flow)
+        check(ok, f"routers that answer themselves, time {k + 1}: a session, straight or by the relay", said)
+    note("of four times straight there", n)
+    for r in ("rhost", "rvis"):
+        ns(r, "iptables -A INPUT -i wan0 -m state --state NEW -j DROP")
 
 
 @part

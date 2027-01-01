@@ -109,7 +109,8 @@ def when_the_session_ends():
     mid, y, k = bar(w, "when the session ends")
     shot("lock-end-menu")
     w.click_text("when the session ends", wait=0.8)
-    mid, y, k = bar(w, "when the session ends")
+    # The ticked line is bold, which the reader of words misses: only the picture is kept.
+    click_at(mid + k * 23, y, wait=0.8)
     shot("lock-end-ticked")
     key("esc", 0.5)
     check(not locked(1), "not locked while the session goes on", state()[:200])

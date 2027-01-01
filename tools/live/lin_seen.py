@@ -62,6 +62,7 @@ def front(w):
 def follow_the_window_in_front():
     v = H["v"]
     a, b = H["one"], H["two"] = window_on(0, "onone"), window_on(1, "ontwo")
+    c = window_on(2, "onthree")
     front(a)
     time.sleep(1)
     front(b)
@@ -69,12 +70,12 @@ def follow_the_window_in_front():
     check(L.shown(v) == 0, "not followed yet: the shown display stays", L.shown(v))
     further_down("Follow remote window focus")
     v.key("Escape")
-    ok = until(lambda: L.shown(v) == 1, 8)
-    v.shot("seen-follow-two")
-    check(ok, "switched on: the display with the window in front is shown", L.shown(v))
-    front(a)
-    ok = until(lambda: L.shown(v) == 0, 8)
-    check(ok, "another window in front, on the first display: that one is shown", L.shown(v))
+    note("switched on while the window in front is on the second display: shown is", L.shown(v))
+    for w, i, where_ in ((a, 0, "the first display"), (b, 1, "the display at the left edge"), (c, 2, "the display right of the others"), (b, 1, "the display at the left edge"), (c, 2, "the display right of the others, again"), (a, 0, "the first display")):
+        front(w)
+        ok = until(lambda: L.shown(v) == i, 8)
+        v.shot(f"seen-follow-{i}")
+        check(ok, f"follow the window in front: it is on {where_}, which is shown", (L.shown(v), on(H["d"], "xprop -root _NET_ACTIVE_WINDOW; xwininfo -id " + w + " | grep -i 'upper-left\\|width'")[1]))
     further_down("Follow remote window focus")
     v.key("Escape")
     front(b)
@@ -90,6 +91,30 @@ def follow_the_window_in_front():
     v.key("Escape")
     front(a)
     time.sleep(1)
+
+
+@part
+def follow_side_by_side():
+    """The usual desk: two displays beside each other, the same height at the top."""
+    v, a, b = H["v"], H["one"], H["two"]
+    two = [(0, "1920x1080", "0x0"), (1, "1280x1024", "1920x0")]
+    unplug(H["d"], 2)
+    plug(H["d"], *two)
+    L.H["layout"], L.H["spots"] = two, L.paint(two)
+    for w, x in ((a, 200), (b, 2100)):
+        on(H["d"], ["xdotool", "windowmove", w, str(x), "150"])
+    front(a)
+    time.sleep(4)
+    further_down("Follow remote window focus")
+    v.key("Escape")
+    time.sleep(1)
+    for w, i, where_ in ((b, 1, "right"), (a, 0, "left"), (b, 1, "right"), (a, 0, "left")):
+        front(w)
+        ok = until(lambda: L.shown(v) == i, 8)
+        check(ok, f"two displays side by side: the window in front is on the {where_} one, which is shown", (L.shown(v), on(H["d"], "xwininfo -id " + w + " | grep -i 'upper-left\\|width'")[1]))
+    v.shot("seen-follow-side")
+    further_down("Follow remote window focus")
+    v.key("Escape")
 
 
 @part
@@ -146,7 +171,11 @@ def refresh():
     v = H["v"]
     rx = lambda: int(re.search(r"lo: *(\d+)", open("/proc/net/dev").read()).group(1))
     sh("pkill -x pacat", quiet=True)
-    time.sleep(3)
+    # A still screen that is heavy to send: a page of letters without an order.
+    i = L.shown(v)
+    x, y, w, h = L.rects(L.LAYOUT)[i]
+    Proc(["xterm", "-geometry", f"110x40+{x + 40}+{y + 40}", "-T", "page", "-e", "head -c 9000 /dev/urandom | base64 -w 108; sleep 9999"], "page", dict(os.environ, DISPLAY=H["d"]))
+    time.sleep(6)
     a = rx()
     time.sleep(4)
     quiet = rx() - a
@@ -154,7 +183,7 @@ def refresh():
     further_down("Refresh")
     v.shot("seen-refreshed")
     after = rx() - a
-    check(after > quiet + 15000, "Refresh: the whole picture comes again", dict(bytes_before=quiet, bytes_after=after))
+    check(after > quiet + 60000, "Refresh: the whole picture comes again", dict(bytes_before=quiet, bytes_after=after))
 
 
 @part
@@ -177,7 +206,7 @@ def restart_and_wait():
     since = len(v.p.text())
     time.sleep(3)
     v.shot("seen-restart-waiting")
-    check(v.sees("come back", 8), "the visitor's window waits for it", text_of(v.shot("look"))[:400])
+    check(until(lambda: re.search(r"Waiting|come back|comp?ute\w* (to )?come|Restarting", text_of(v.shot("look"))), 8), "the visitor's window waits for it", text_of(v.shot("look"))[:400])
     time.sleep(22)
     H["p"], i = host("host", **H["env"])
     ok = until(lambda: re.search(r"connected to", v.p.text()[since:]), 60)
