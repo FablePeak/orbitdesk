@@ -17,6 +17,7 @@ mod shell;
 mod sign_in;
 mod store;
 mod tray;
+pub use tray::open_hidden;
 mod updates;
 
 #[cfg(test)]

@@ -211,6 +211,30 @@ fn scratch(name: &str) -> Result<PathBuf> {
     Ok(work)
 }
 
+/// What the packages' scripts share (see the file).
+const PACKAGE_SH: &str = include_str!("../../../packaging/linux/package.sh");
+
+/// The Debian maintainer scripts: what each does besides what they all share.
+/// `remove` and `purge` stop the services; an upgrade restarts them.
+const DEB_SCRIPTS: [(&str, &str); 3] = [
+    ("prerm", "case \"${1:-}\" in remove) when_safe remove_now ;; esac"),
+    ("postinst", "case \"${1:-}\" in configure) [ -n \"${2:-}\" ] && when_safe restart_now ;; esac"),
+    ("postrm", "case \"${1:-}\" in purge) when_safe purge_now ;; esac"),
+];
+
+/// The same as RPM scriptlets, which get the number of versions that stay.
+/// RPM has no purge: settings stay.
+const RPM_SCRIPTS: [(&str, &str); 2] = [
+    ("post", "[ \"${1:-1}\" -ge 2 ] && when_safe restart_now"),
+    ("preun", "[ \"${1:-1}\" = 0 ] && when_safe remove_now"),
+];
+
+/// One package script. It always succeeds: a failing one would leave the
+/// package half installed or impossible to remove.
+fn package_script(what: &str) -> String {
+    format!("#!/bin/sh\n{}\n{what}\nexit 0\n", PACKAGE_SH.replace("\r\n", "\n"))
+}
+
 fn deb(version: &str, bin: &Path, out: &Path) -> Result {
     let arch = output(Command::new("dpkg").arg("--print-architecture"))?.trim().to_string();
     let work = scratch("deb")?;
@@ -240,6 +264,15 @@ Description: Remote desktop: share this screen or control another computer
 "
         ),
     )?;
+    for (name, what) in DEB_SCRIPTS {
+        let path = pkg.join("DEBIAN").join(name);
+        write(&path, &package_script(what))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        }
+    }
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let file = out.join(format!("orbitdesk_{version}_{arch}.deb"));
     run(Command::new("dpkg-deb").args(["--root-owner-group", "--build"]).arg(&pkg).arg(&file))?;
@@ -282,8 +315,10 @@ cp -a {tree}/usr %{{buildroot}}/
 /usr/share/icons/hicolor/scalable/apps/orbitdesk.svg
 %license /usr/share/doc/orbitdesk/copyright
 %license /usr/share/doc/orbitdesk/BeVietnamPro-OFL.txt
-",
-            tree = tree.display()
+{scripts}",
+            tree = tree.display(),
+            // A % in a scriptlet would be taken for a macro.
+            scripts = RPM_SCRIPTS.map(|(section, what)| format!("\n%{section}\n{}", package_script(what).replace('%', "%%"))).concat()
         ),
     )?;
     let rpms = work.join("rpms");
@@ -372,8 +407,10 @@ fn wxs(version: &str, exe: &Path, license: &Path, font_license: &Path) -> String
     </Feature>
     <CustomAction Id="InstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; --install-service" Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="UninstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; --uninstall-service" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="CloseOrbitdesk" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM orbitdesk.exe" Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="UninstallService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="CloseOrbitdesk" After="UninstallService" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="InstallService" After="InstallFiles" Condition="NOT REMOVE AND SERVICE = &quot;1&quot;" />
     </InstallExecuteSequence>
   </Package>
@@ -511,6 +548,126 @@ mod tests {
         let w = super::wxs("1.2.3", std::path::Path::new("C:\\a&b\\orbitdesk.exe"), std::path::Path::new("LICENSE"), std::path::Path::new(super::FONT_LICENSE));
         assert!(w.contains(r#"Version="1.2.3""#) && w.contains("a&amp;b") && w.contains("BeVietnamPro-OFL.txt"));
         assert!(super::root().join(super::FONT_LICENSE).is_file());
+        // Removing ends the program; an upgrade leaves it be.
+        assert!(w.contains(r#"<Custom Action="CloseOrbitdesk" After="UninstallService" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />"#));
+    }
+
+    #[test]
+    fn package_scripts_are_whole() {
+        for (_, what) in super::DEB_SCRIPTS.into_iter().chain(super::RPM_SCRIPTS) {
+            let s = super::package_script(what);
+            assert!(s.starts_with("#!/bin/sh\n") && s.ends_with("exit 0\n") && !s.contains('\r'));
+            assert!(s.contains(what) && s.contains("remove_now()"));
+        }
+    }
+
+    /// The package scripts on a made-up computer: its accounts, its service
+    /// manager and the program are stand-ins in a folder.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn package_scripts_look_after_the_services() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::Path;
+        use std::process::{Command, Stdio};
+
+        let dir = std::fs::canonicalize(super::scratch("package-scripts-test").unwrap()).unwrap();
+        let at = |p: &str| dir.join(p);
+        let put = |p: &str, text: &str| {
+            std::fs::create_dir_all(at(p).parent().unwrap()).unwrap();
+            std::fs::write(at(p), text).unwrap();
+        };
+        let d = dir.display();
+        let program = at("usr/bin/orbitdesk");
+        let unit = |exe: &Path, user: &str| format!("[Service]\n{user}ExecStart=\"{}\" host --service\nRestart=always\n", exe.display());
+
+        let stub = |name: &str, body: &str| {
+            put(&format!("stubs/{name}"), &format!("#!/bin/sh\n{body}\n"));
+            std::fs::set_permissions(at(&format!("stubs/{name}")), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        stub("getent", &format!("if [ -z \"$2\" ]; then cat {d}/passwd; else grep -E \"^[^:]*:x:$2:\" {d}/passwd; fi"));
+        stub("systemctl", &format!("echo \"systemctl $*\" >>{d}/log"));
+        stub("systemd-run", &format!("echo \"systemd-run $*\" >>{d}/log"));
+        stub("runuser", &format!("echo \"as $2\" >>{d}/log\nshift 3\nexec \"$@\""));
+        put("passwd", &format!("ann:x:1001:1001::{d}/home/ann:/bin/sh\nbob:x:1002:1002::{d}/home/bob:/bin/sh\n"));
+        std::fs::create_dir_all(at("run/systemd/system")).unwrap();
+        std::fs::create_dir_all(at("run/user/1001")).unwrap();
+        // The system's service and Ann's run the package's program; Bob's runs
+        // another copy.
+        let lay_out = || {
+            put("etc/systemd/system/orbitdesk.service", &unit(&program, "User=ann\n"));
+            put("home/ann/.config/systemd/user/orbitdesk.service", &unit(&program, ""));
+            put("home/ann/.config/systemd/user/default.target.wants/orbitdesk.service", "");
+            put("home/bob/.config/systemd/user/orbitdesk.service", &unit(Path::new("/opt/Orbitdesk.AppImage"), ""));
+            for who in ["ann", "bob"] {
+                put(&format!("home/{who}/.config/orbitdesk/config.json"), "{}");
+            }
+            put("log", "");
+        };
+        let moved = |what: &str| {
+            let mut s = super::package_script(what);
+            for (from, to) in [
+                ("PROGRAM=/usr/bin/orbitdesk\n", format!("PROGRAM={}\n", program.display())),
+                ("SYSTEM_UNITS=/etc/systemd/system\n", format!("SYSTEM_UNITS={d}/etc/systemd/system\n")),
+                ("RUN=/run\n", format!("RUN={d}/run\n")),
+            ] {
+                assert!(s.contains(from), "{from}");
+                s = s.replace(from, &to);
+            }
+            put("script", &s);
+            at("script")
+        };
+        let path = format!("{d}/stubs:{}", std::env::var("PATH").unwrap());
+        let run = |what: &str, args: &[&str]| {
+            let ok = Command::new("sh").arg(moved(what)).args(args).env("PATH", &path).status().unwrap();
+            assert!(ok.success(), "{what}: {ok}");
+            std::fs::read_to_string(at("log")).unwrap()
+        };
+        let script = |name: &str| super::DEB_SCRIPTS.iter().find(|s| s.0 == name).unwrap().1;
+        let exists = |p: &str| at(p).exists();
+        // The program, running: a shell under its name, waiting to be told more.
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::copy("/bin/sh", &program).unwrap();
+        let start = || Command::new(&program).args(["-c", "read x"]).stdin(Stdio::piped()).spawn().unwrap();
+
+        // An upgrade restarts what runs the program and ends nothing.
+        lay_out();
+        let mut running = start();
+        let log = run(script("postinst"), &["configure", "0.1.2"]);
+        assert!(log.contains("systemctl try-restart orbitdesk.service") && log.contains("systemctl --user try-restart orbitdesk.service"), "{log}");
+        assert!(!log.contains("disable") && !log.contains("as bob\nsystemctl"), "{log}");
+        assert!(running.try_wait().unwrap().is_none());
+        // A first install and an upgrade's prerm do nothing.
+        put("log", "");
+        assert_eq!(run(script("postinst"), &["configure", ""]), "");
+        assert_eq!(run(script("prerm"), &["upgrade", "0.3.0"]), "");
+
+        // Removing stops and disables, takes the units away and ends the
+        // program; settings stay, and so does the other copy's service.
+        let log = run(script("prerm"), &["remove"]);
+        assert!(log.contains("systemctl disable --now orbitdesk.service") && log.contains("systemctl --user disable --now orbitdesk.service"), "{log}");
+        assert!(!exists("etc/systemd/system/orbitdesk.service"));
+        assert!(!exists("home/ann/.config/systemd/user/orbitdesk.service") && !exists("home/ann/.config/systemd/user/default.target.wants/orbitdesk.service"));
+        assert!(exists("home/bob/.config/systemd/user/orbitdesk.service"));
+        assert!(exists("home/ann/.config/orbitdesk/config.json"));
+        assert!(!running.wait().unwrap().success(), "the program was ended");
+
+        // Purging takes the settings, but not those another copy uses.
+        run(script("postrm"), &["purge"]);
+        assert!(!exists("home/ann/.config/orbitdesk") && exists("home/bob/.config/orbitdesk/config.json"));
+
+        // From one of the program's own sessions, nothing is ended until the
+        // package manager is done: a unit of its own does it then.
+        lay_out();
+        let inside = format!("sh {} remove; :", moved(script("prerm")).display());
+        let ok = Command::new(&program).args(["-c", &inside]).env("PATH", &path).status().unwrap();
+        assert!(ok.success());
+        let log = std::fs::read_to_string(at("log")).unwrap();
+        assert!(log.contains("systemd-run --no-block --collect") && !log.contains("disable"), "{log}");
+        assert!(exists("etc/systemd/system/orbitdesk.service"));
+        let copy = std::fs::read_dir(at("run")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "sh")).unwrap();
+        let ok = Command::new("sh").arg(&copy).args(["later", "999999999", "remove_now"]).env("PATH", &path).status().unwrap();
+        assert!(ok.success() && !exists("etc/systemd/system/orbitdesk.service") && !copy.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
