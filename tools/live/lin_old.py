@@ -142,8 +142,8 @@ def its_package_is_removed():
     urllib.request.urlretrieve("https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk_0.1.2_amd64.deb", deb)
     me = sh("id -un", quiet=True)[1].strip()
     sh("sudo apt-get remove -y -qq orbitdesk 2>&1 | tail -1")
-    sh(f"sudo dpkg -i {deb} 2>&1 | tail -2; dpkg-query -W orbitdesk")
-    sh(f"sudo env ORBITDESK_SERVER=ws://{SERVER} orbitdesk service install --system --user {me}; sleep 3; systemctl is-active orbitdesk")
+    sh(f"sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq {deb} 2>&1 | tail -2; dpkg-query -W orbitdesk; cp /usr/bin/orbitdesk {WORK}/keep")
+    sh(f"sudo env ORBITDESK_SERVER=ws://{SERVER} orbitdesk service install --system --user {me}; sleep 4; systemctl is-active orbitdesk")
     before = sh("systemctl is-active orbitdesk; systemctl is-enabled orbitdesk; pgrep -ax orbitdesk", quiet=True)[1]
     sh("sudo apt-get remove -y -qq orbitdesk 2>&1 | tail -3; sleep 5")
     after = sh("systemctl is-active orbitdesk; systemctl is-enabled orbitdesk; pgrep -ax orbitdesk; ls /etc/systemd/system/orbitdesk.service", quiet=True)[1]

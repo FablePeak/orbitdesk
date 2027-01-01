@@ -7,6 +7,7 @@ from x11 import *
 from admin import *
 
 live.PARTS.clear()
+packages(*BASE)
 H = {}
 UID = os.getuid()
 BUS = dict(XDG_RUNTIME_DIR=f"/run/user/{UID}", DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{UID}/bus")
@@ -22,10 +23,7 @@ def begin():
     H["a"] = Admin()
     H["d"] = xvfb(90, "1300x900")
     on(H["d"], "xsetroot -solid '#306090'")
-    (WORK / "012").mkdir()
-    urllib.request.urlretrieve("https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-linux-x86_64.tar.gz", WORK / "012/old.tar.gz")
-    sh(f"tar xzf {WORK}/012/old.tar.gz -C {WORK}/012", quiet=True)
-    H["old"] = next(p for p in (WORK / "012").rglob("orbitdesk") if p.is_file())
+    H["old"] = pathlib.Path(old_program())
     from PIL import Image
     b = io.BytesIO()
     Image.new("RGB", (64, 64), MARK).save(b, "PNG")

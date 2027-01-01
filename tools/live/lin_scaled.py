@@ -180,10 +180,7 @@ def as_in_012():
     if "+beside" not in live.WAYS:
         return
     import urllib.request
-    (WORK / "012").mkdir()
-    urllib.request.urlretrieve("https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-linux-x86_64.tar.gz", WORK / "012/old.tar.gz")
-    sh(f"tar xzf {WORK}/012/old.tar.gz -C {WORK}/012", quiet=True)
-    new, old = live.APP or app(), str(next(p for p in (WORK / "012").rglob("orbitdesk") if p.is_file()))
+    new, old = live.APP or app(), old_program()
     paint(LAYOUTS["beside"])
     for dpi in (96, 192):
         on(H["d"], f"printf 'Xft.dpi:\\t{dpi}\\n' | xrdb -load")

@@ -290,6 +290,9 @@ def old_program():
             sh(["ditto", "-x", "-k", str(z), str(d)], 60)
         else:
             shutil.unpack_archive(z, d)
+            if not WIN:
+                # What its own package asks for, and the new one doesn't need any more.
+                sh("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libxkbcommon-x11-0 libxcb1 libvulkan1 libxcb-cursor0 2>&1 | tail -1", 200)
         OLD = str(next(p for p in d.rglob("orbitdesk.exe" if WIN else "orbitdesk") if p.is_file()))
         os.chmod(OLD, 0o755)
     return OLD
