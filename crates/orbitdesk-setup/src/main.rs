@@ -21,7 +21,8 @@
 //! `/S` installs or removes without any window (exit code 0 when it worked),
 //! `/ALLUSERS` installs for everyone (run it as administrator), `/SERVICE`
 //! also installs the service (implies `/ALLUSERS`), `/DESKTOP` adds the
-//! desktop shortcut and `/D=` picks another folder. Orbitdesk opens when the
+//! desktop shortcut and `/D=` picks another folder: without it, an upgrade goes
+//! where Orbitdesk is installed already. Orbitdesk opens when the
 //! install is done, also after `/S` and also when it failed (what was there runs
 //! again), unless `/NORUN` says not to; `/TRAY` opens it in the tray, which is
 //! what the app asks for when it updates itself from there.

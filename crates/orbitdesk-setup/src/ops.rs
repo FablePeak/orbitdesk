@@ -64,12 +64,18 @@ impl Places {
         Ok(Places {
             dir: match dir {
                 Some(d) => d.to_path_buf(),
-                None => known(programs)?.join(&brand().name),
+                None => folder(installed_dir(all_users), known(programs)?.join(&brand().name)),
             },
             start_menu: known(start)?.join(format!("{}.lnk", brand().name)),
             desktop: known(desktop)?.join(format!("{}.lnk", brand().name)),
         })
     }
+}
+
+/// Where to install when no folder is said: over what is installed already, as
+/// an update does, and else `default`.
+fn folder(there: Option<PathBuf>, default: PathBuf) -> PathBuf {
+    there.filter(|dir| dir.is_dir()).unwrap_or(default)
 }
 
 fn system32(exe: &str) -> PathBuf {
@@ -122,9 +128,10 @@ fn plain(path: &str) -> String {
     }
 }
 
-/// Whether `found` is the folder `dir`.
+/// Whether `found` is the folder `dir`, however each is written.
 fn same_dir(found: Option<PathBuf>, dir: &Path) -> bool {
-    found.is_some_and(|found| plain(&found.display().to_string()) == plain(&dir.display().to_string()))
+    let full = |path: &Path| plain(&fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).display().to_string());
+    found.is_some_and(|found| full(&found) == full(dir))
 }
 
 /// Whether a service's command line starts the orbitdesk.exe in `dir`.
@@ -720,6 +727,24 @@ mod tests {
         assert!(asked.get(), "Orbitdesk was to be closed first");
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert!(beside(&file, ".old").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn goes_over_what_is_installed_already() {
+        let dir = scratch("folder");
+        let default = dir.join("default");
+        assert_eq!(folder(None, default.clone()), default);
+        assert_eq!(folder(Some(dir.clone()), default.clone()), dir);
+        // What was written down and is gone counts for nothing.
+        assert_eq!(folder(Some(dir.join("gone")), default.clone()), default);
+        // And a folder is the same however it was written down.
+        let written = dir.display().to_string();
+        for spelled in [format!(r"{written}\"), format!(r"\\?\{written}"), written.to_uppercase(), written.replace('\\', "/")] {
+            assert!(same_dir(Some(PathBuf::from(&spelled)), &dir), "{spelled}");
+        }
+        assert!(!same_dir(Some(default), &dir));
+        assert!(!same_dir(None, &dir));
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -21,6 +21,9 @@ full feature list and rounds.
   rights already: the installer hands the folder and its files to
   Administrators. The entries were tried on folders in a temporary directory;
   the owner, which takes an administrator, and a real Program Files were not.
+- Updating a copy installed somewhere else with `/D=`: whether it is for
+  everyone and where it is come from its registry entry. The comparisons are
+  tested; no installer was run over such a copy.
 - Starting on a Windows with nothing installed. The C runtime is linked in and
   Media Foundation is looked for only when called, which `cargo xtask imports`
   checks; no build was started here on a clean Windows, a Server or an N
