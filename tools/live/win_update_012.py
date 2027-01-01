@@ -141,12 +141,19 @@ def same(c0, what):
     note(f"{what}: other settings that are gone or changed", sorted(x for x in c0 if c.get(x) != c0[x] and x not in VITAL and x != "peers"))
 
 
+def newer(pid):
+    """Windows gives a number again soon after its program has ended: it is another program if it was started after the file was replaced."""
+    t = ps(f"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; if ($p) {{ ($p.StartTime - (Get-Item -LiteralPath '{EXE}').CreationTime).TotalSeconds; $p.MainModule.FileVersionInfo.ProductVersion }}", quiet=True)[1].split()
+    note("the number of the old program again: seconds since the file was made, version", t)
+    return len(t) > 1 and t[1].startswith(NEXT)
+
+
 def after(what, c0, old, expect, tray=False, t=90):
     """What runs once everything is over."""
     i = c0.get("last_id")
     if expect == NEXT:
         check(until(lambda: version(EXE) == NEXT, t, 1), f"{what}: the new version is in place", version(EXE))
-    mine = lambda: [p for p in now() if p[1].lower() == str(EXE).lower() and "service run" not in p[2] and "--service" not in p[2] and p[0] != (old if expect == NEXT else -1)]
+    mine = lambda: [p for p in now() if p[1].lower() == str(EXE).lower() and "service run" not in p[2] and "--service" not in p[2] and (expect != NEXT or p[0] != old or newer(p[0]))]
     back = until(mine, 40, 1)
     time.sleep(6)
     shot("upd012-" + re.sub(r"[^a-z]+", "-", what.lower()).strip("-"))

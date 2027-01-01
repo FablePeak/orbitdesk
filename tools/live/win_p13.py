@@ -67,14 +67,42 @@ def typed_shows(pid, name):
     u.SetForegroundWindow(h)
     time.sleep(1.5)
     click_at(36, 130, wait=1)
-    p = where(shot("look"), "Remote ID", box=(0, 40, 1100, 700))
+    f = shot("look")
+    p = where(f, "Remote ID", box=(0, 40, 1100, 700))
+    if not p:
+        # Something is in the box already: it is above its button.
+        b = where(f, "Connect", box=(60, 150, 400, 150))
+        p = (b[0], b[1] - 58) if b else None
     if p:
         click_at(*p, wait=0.5)
+        keys("ctrl+a")
         type_text("123456789")
         time.sleep(1.5)
     f = shot(f"{name}-typed")
     u.SetWindowPos(h, W.HWND(1), 0, 0, 0, 0, 0x3)
     return "123456789" in re.sub(r"\s", "", text_of(f, box=(0, 40, 1100, 700)))
+
+
+class ICON(C.Structure):
+    _fields_ = [("cb", W.DWORD), ("hwnd", W.HWND), ("id", W.UINT), ("guid", C.c_byte * 16)]
+
+
+def icons(pid):
+    """The windows of a program that have an icon in the tray (nsh puts it on the window, as number 1)."""
+    r = []
+    for w in windows(pid, every=True):
+        i, at = ICON(C.sizeof(ICON), w[0], 1), W.RECT()
+        if C.windll.shell32.Shell_NotifyIconGetRect(C.byref(i), C.byref(at)) >= 0:
+            r.append(w[0])
+    return r
+
+
+def icon_clicked(pid):
+    """What Windows tells the program when its icon is clicked: NIN_SELECT."""
+    i = icons(pid)
+    for h in i[:1]:
+        u.PostMessageW(W.HWND(h), 0x8006, 0, 0x10400)
+    return i
 
 
 def copy(name, *args, **more):
@@ -149,13 +177,22 @@ def round_(secs, n):
     look.going = False
     # The one in the tray: its window is asked for, as by the icon.
     now_ = {a: P[a].pid if P[a].alive() else next((p[0] for p in programs() if p[1] == P[a].pid), None) for a in P}
-    sh([app()], 20, dict(env_of(f"{n}-tray"), RUST_LOG=LOGS))
+    had = icon_clicked(now_["tray"] or 0)
     opened = until(lambda: big(now_["tray"] or 0), 15, 0.5)
-    check(opened, f"{what}: the one in the tray opens its window when asked")
-    if opened:
-        time.sleep(4)
+    check(opened and len(had) == 1, f"{what}: one click on its icon opens the window of the one in the tray", (had, opened))
+    time.sleep(6)
+    shot(f"{n}-tray-opened")
     for a in ("open", "tray", "host", "vis"):
         check(now_[a] and typed_shows(now_[a], f"{n}-{a}"), f"{what}: {a} shows what is typed into it", dict(pid=now_[a], was=pids[a], new_windows=P[a].text()[marks[a]:].count("making new ones")))
+    # The one whose windows were made anew: closed to the tray, and back.
+    o = now_["open"]
+    check(len(icons(o)) == 1, f"{what}: open still has one icon in the tray", icons(o))
+    w = big(o)
+    if w:
+        u.PostMessageW(W.HWND(w[0]), 0x10, 0, 0)
+        hidden = until(lambda: not big(o), 10, 0.5)
+        icon_clicked(o)
+        check(hidden and until(lambda: big(o), 15, 0.5) and typed_shows(o, f"{n}-open-again"), f"{what}: open, closed to the tray and opened from it, shows what is typed into it", (hidden, big(o)))
     busy.kill()
     for p in programs():
         sh(["taskkill", "/F", "/PID", str(p[0])], quiet=True)

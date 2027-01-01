@@ -1,8 +1,4 @@
 win-everyone
-win-everyone-msi
 win-service
 win-update
-win-update-012
-win-update-012-all
-win-clean
-lin-small
+win-p13

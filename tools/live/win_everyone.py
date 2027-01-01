@@ -159,7 +159,7 @@ def bare(t):
     return re.sub(r"[^a-z0-9]", "", "".join(c for c in t if not unicodedata.combining(c)))
 
 
-def near(f, phrase, box=None, least=0.72):
+def near(f, phrase, box=None, least=0.72, lowest=False):
     """Where a phrase stands, read with letters that may be wrong: marks of Vietnamese are."""
     ws, want, best = words(f, box=box), bare(phrase), (0, None)
     for n in range(1, len(phrase.split()) + 2):
@@ -168,7 +168,8 @@ def near(f, phrase, box=None, least=0.72):
             if len({s[5] for s in seg}) > 1:
                 continue
             r = difflib.SequenceMatcher(None, want, bare("".join(s[0] for s in seg))).ratio()
-            if r > best[0]:
+            # A button's words may also stand in the sentence above it.
+            if r > best[0] + (-0.04 if lowest and best[1] and min(s[2] for s in seg) > best[1][1] + 15 else 0):
                 x0, y0 = min(s[1] for s in seg), min(s[2] for s in seg)
                 x1, y1 = max(s[1] + s[3] for s in seg), max(s[2] + s[4] for s in seg)
                 best = (r, ((x0 + x1) // 2, (y0 + y1) // 2))
@@ -176,7 +177,7 @@ def near(f, phrase, box=None, least=0.72):
 
 
 L = {"en": dict(switch="Run as a service", again="Set up again", title="for everyone?", go="Install", no="Cancel", needs="has to be installed for everyone"),
-     "vi": dict(switch="Chạy dưới dạng dịch vụ", again="Thiết lập lại", title="cho mọi người?", go="Cài đặt", no="Hủy", needs="phải được cài cho mọi người")}
+     "vi": dict(switch="Chạy như dịch vụ", again="Thiết lập lại", title="cho mọi người?", go="Cài đặt", no="Hủy", needs="phải được cài cho mọi người")}
 
 
 def settings_page(exe, lang="en", theme="light"):
@@ -205,7 +206,7 @@ def scroll(w, by):
 def press_word(w, word, name, tries=3):
     for n in range(tries):
         f = shot(name)
-        p = near(f, word, w.box())
+        p = near(f, word, w.box(), lowest=True)
         if p:
             click_at(*p, wait=1.2)
             return p
@@ -217,8 +218,17 @@ def dialog_of(w, lang, name):
     """The question: its picture, and where its two buttons are, right of each other at the bottom of the card."""
     time.sleep(1)
     f = shot(name)
-    no = near(f, L[lang]["no"], w.box())
-    return near(f, L[lang]["title"], w.box(), 0.6), no
+    # The orange button of the card; what lies behind the card is darker.
+    im, (x0, y0, x1, y1) = image(f).convert("RGB"), w.box()
+    px = im.load()
+    pts = [(x, y) for y in range(y0 + 150, min(y1, im.height) - 60, 3) for x in range(x0 + 300, min(x1, im.width) - 260, 3) if px[x, y][0] > 240 and 100 < px[x, y][1] < 140 and 70 < px[x, y][2] < 110]
+    if len(pts) < 60:
+        return None, None
+    go = (min(p[0] for p in pts) + max(p[0] for p in pts)) // 2, (min(p[1] for p in pts) + max(p[1] for p in pts)) // 2
+    say("the card's button at", go, "of", len(pts), "points")
+    card = (go[0] - 380, go[1] - 220, go[0] + 70, go[1] + 60)
+    say("the card says:", text_of(f, box=card))
+    return near(f, L[lang]["title"], card, 0.6), (min(p[0] for p in pts) - 48, go[1])
 
 
 def switch(w, lang="en"):
@@ -227,8 +237,8 @@ def switch(w, lang="en"):
 
 
 def install_button(w, no):
-    """Primary is white on orange, which the reader of words misses: right of Cancel."""
-    click_at(no[0] + 75, no[1], wait=1)
+    """Right of Cancel."""
+    click_at(no[0] + 78, no[1], wait=1)
 
 
 def says_within(w, phrase, t, name):
@@ -367,6 +377,19 @@ if KIND == "exe":
         f = shot("set-up-again-settings")
         check(not near(f, L["en"]["again"], w.box()), "afterwards Settings no longer warns", text_of(f, box=w.box())[:500])
         nothing_left(what)
+
+    @part
+    def uninstalled_with_its_old_service():
+        """8: the released 0.1.2 for one person with its service, updated, and uninstalled as it is."""
+        what = "me, 0.1.2 with the service, updated, never set up again"
+        uac(0)
+        have_012(False)
+        if turned_on_in_012(what):
+            c = as_person(f'"{PUB}\\setup-new.exe" /S /CURRENTUSER /NORUN', 90)
+            time.sleep(4)
+            s = service()
+            check(c == 0 and version(V.MINE) == NEXT and from_(s, V.MINE.parent), f"{what}: the new version, its service still from there", (c, version(V.MINE), s))
+            nothing_left(what)
 
     @part
     def installed_for_everyone_beside_it():
@@ -609,7 +632,7 @@ if KIND == "msi":
         if ok:
             check(s["dir"] == before["dir"], f"{what}: with the settings it had", (before["dir"], s["dir"]))
             j = until(lambda: config_of(service()).get("last_id"), 30, 1)
-            check(j == i, f"{what}: with the same ID", "another one" if j else "none")
+            check(j == i, f"{what}: with the same ID", "" if j == i else "another one" if j else "none")
             r = until(lambda: (lambda x: x if x[0] else None)(reachable(i)), 45, 3)
             check(r, f"{what}: reachable with the same ID and password", r or reachable(i)[1])
             c, out = said(f'"{ALL}" service status')
@@ -629,7 +652,8 @@ if KIND == "msi":
             what = "the .msi with its service, upgraded" + (" with SERVICE=0" if more else "")
             have_msi()
             i = set_up_as_deployed()
-            check(i and reachable(i)[0], f"{what}: 0.1.2 answers before (the check itself works)", service())
+            r = until(lambda: (lambda x: x if x[0] else None)(reachable(i)), 45, 3) if i else None
+            check(r, f"{what}: 0.1.2 answers before (the check itself works)", (bool(i), service()))
             upgraded(what, i, service(), *more)
             removed(what)
 
@@ -647,7 +671,7 @@ if KIND == "msi":
             (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
             if turned_on_in_012(what):
                 i = until(lambda: settings_now().get("last_id"), 40, 1)
-                check(reachable(i)[0], f"{what}: 0.1.2 answers before (the check itself works)", service())
+                check(until(lambda: reachable(i)[0], 45, 3), f"{what}: 0.1.2 answers before (the check itself works)", service())
                 upgraded(what, i, service(), *more)
             removed(what)
         be(WHO, "me")

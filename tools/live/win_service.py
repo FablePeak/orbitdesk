@@ -1,5 +1,6 @@
 """Row 110 on Windows: service, start with the system, printer; and with the service the lock screen, the real Ctrl+Alt+Del and unlocking (66)."""
 import secrets
+import live
 from win32 import *
 
 H = {}
@@ -40,6 +41,13 @@ def begin():
     set_resolution(1920, 1080)
     server()
     note("before", leftovers())
+    # Where this machine keeps its work everybody may write: no place for a service.
+    c, out = own("service", "install")
+    check(c != 0 and "Program Files" in out and "service: False" in leftovers(), "from a folder others can change: refused, with the reason", (c, out))
+    d = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk live"
+    d.mkdir(exist_ok=True)
+    shutil.copy(app(), d / "orbitdesk.exe")
+    live.APP = str(d / "orbitdesk.exe")
     own("set-password", PW, quiet=True)
     c = json.loads((cfgdir() / "config.json").read_text(encoding="utf-8"))
     c.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False, language="en")

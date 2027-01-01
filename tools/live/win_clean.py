@@ -61,6 +61,16 @@ def undo():
     shutil.rmtree(MINE.parent, ignore_errors=True)
 
 
+def opens(exe, name, what):
+    (WORK / f"clean-{name}").mkdir(exist_ok=True)
+    p = Proc([exe], f"clean-{name}", {**BARE, "ORBITDESK_CONFIG_DIR": str(WORK / f"clean-{name}"), "ORBITDESK_SERVER": f"ws://{SERVER}"})
+    w = until(lambda: next((w for w in windows(p.pid) if w[3].startswith("Orbitdesk") and w[4][2] > 400), None), 20, 0.5)
+    time.sleep(3)
+    shot(f"clean-window-{name}")
+    check(w and p.alive(), what, (w, p.text()[-300:]))
+    p.stop()
+
+
 @part
 def without_it():
     away = []
@@ -88,12 +98,32 @@ def without_it():
             if MINE.exists():
                 c, out = run([MINE, "help"], f"{n}-help", 20)
                 check(c == 0, f"without the C runtime: {v} runs", (code(c), out[:200]))
+                opens(MINE, n, f"without the C runtime: {v}'s window opens")
+                c, out = run([next(MINE.parent.glob("unins*.exe")), "/S"], f"{n}-uninstall", 60)
+                gone = until(lambda: not MINE.exists(), 20, 1)
+                check(c == 0 and gone, f"without the C runtime: {v}'s uninstaller removes it", (code(c), out, [x.name for x in MINE.parent.glob("*")] if MINE.parent.exists() else None))
                 undo()
-            else:
-                # The program alone, as from a folder.
-                if n == "new":
-                    c, out = run([app(), "help"], "new-program", 20)
-                    check(c == 0, "without the C runtime: this version's program runs by itself", (code(c), out[:200]))
+            if n == "new":
+                # The program alone, as from the .zip.
+                c, out = run([app(), "help"], "new-program", 20)
+                check(c == 0, "without the C runtime: the .zip's program runs", (code(c), out[:200]))
+                opens(app(), "zip", "without the C runtime: the .zip's window opens")
+        m = next(iter(sorted((ROOT / "prog").rglob("*.msi"))), None)
+        if check(m, "there is an .msi", m):
+            all_ = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk" / "orbitdesk.exe"
+            # Its service looks for the server of this machine only.
+            d = SYS / "config" / "systemprofile" / "AppData" / "Roaming" / "orbitdesk"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+            c, out = run(["msiexec", "/i", m, "/qn", "/norestart"], "msi", 120)
+            time.sleep(6)
+            check(c == 0 and all_.exists(), "without the C runtime: the .msi is installed", (code(c), out))
+            if all_.exists():
+                c, out = run([all_, "help"], "msi-help", 20)
+                check(c == 0, "without the C runtime: the .msi's program runs", (code(c), out[:200]))
+                q = sh("sc query Orbitdesk", quiet=True)[1]
+                check("RUNNING" in q, "without the C runtime: the .msi's service runs (Windows' own PATH may have one from another program)", q[-300:])
+            run(["msiexec", "/x", m, "/qn", "/norestart"], "msi-off", 120)
     finally:
         for f, to in away:
             os.rename(to, f)

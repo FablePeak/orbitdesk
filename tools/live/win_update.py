@@ -325,10 +325,10 @@ def by_itself():
     say(p.text()[-800:])
     stop_all()
     settings(auto_update=False)
-    # Its service can be turned on in Settings as well.
-    sh([MINE, "service", "install"], 60)
+    # No service from here: programs of this account can change it.
+    c, out = sh([MINE, "service", "install"], 60)
     time.sleep(3)
-    check("RUNNING" in sh("sc query Orbitdesk", quiet=True)[1], "installed for this user, with the service on")
+    check(c != 0 and "1060" in sh("sc query Orbitdesk", quiet=True)[1], "installed for this user: service install is refused", (c, out))
     sh([MINE.parent / "uninstall.exe", "/S"])
     until(lambda: not MINE.exists(), 30, 1)
     time.sleep(2)
