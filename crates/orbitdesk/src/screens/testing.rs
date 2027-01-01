@@ -43,7 +43,7 @@ pub fn visitor_apart() -> CoreRef {
     core_on(Box::leak(Box::new(rt)).handle().clone(), NOWHERE, |_| {})
 }
 
-fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
+pub fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
     let mut cfg: Config = serde_json::from_value(serde_json::json!({
         "server": server, "uuid": "u", "secret": "s",
         "keypair": orbitdesk_proto::crypto::KeyPair::generate(), "salt": [1, 2]

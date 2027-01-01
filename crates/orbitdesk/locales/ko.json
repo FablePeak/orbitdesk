@@ -313,6 +313,7 @@
   "session.callEnded": "음성 통화를 종료했습니다",
   "session.callStarted": "음성 통화를 시작했습니다",
   "session.calling": "호출하는 중…",
+  "session.callQuiet": "통화 중에는 상대 컴퓨터의 소리가 꺼집니다",
   "session.chat": "채팅",
   "session.chatHint": "메시지는 상대 컴퓨터 앞의 사람에게 전달됩니다.",
   "session.checkingCode": "코드를 확인하는 중…",

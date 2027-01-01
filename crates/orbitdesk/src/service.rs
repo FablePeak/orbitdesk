@@ -167,7 +167,7 @@ pub fn run_elevated(what: &str) -> Result<()> {
         exe.display().to_string().replace('\'', "''"),
         what
     );
-    let st = std::process::Command::new("powershell")
+    let st = crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags_hidden()
         .status()
@@ -664,7 +664,7 @@ pub mod win {
             Some(v) => &["add", &key, "/v", name, "/t", "REG_DWORD", "/d", v, "/f"],
             None => &["delete", &key, "/v", name, "/f"],
         };
-        let _ = std::process::Command::new("reg").args(args).creation_flags_hidden().status();
+        let _ = std::process::Command::new(crate::actions::system_program("reg.exe")).args(args).creation_flags_hidden().status();
     }
 
     pub fn install() -> Result<String> {

@@ -313,6 +313,7 @@
   "session.callEnded": "語音通話已結束",
   "session.callStarted": "語音通話已開始",
   "session.calling": "正在撥號…",
+  "session.callQuiet": "通話期間聽不到對方電腦的聲音",
   "session.chat": "聊天",
   "session.chatHint": "訊息會傳給對方電腦前的人。",
   "session.checkingCode": "正在檢查驗證碼…",

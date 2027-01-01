@@ -313,6 +313,7 @@
   "session.callEnded": "Sprachanruf beendet",
   "session.callStarted": "Sprachanruf gestartet",
   "session.calling": "Anruf…",
+  "session.callQuiet": "Der Ton des anderen Computers ist während des Anrufs aus",
   "session.chat": "Chat",
   "session.chatHint": "Nachrichten gehen an die Person am anderen Computer.",
   "session.checkingCode": "Code wird geprüft…",

@@ -42,7 +42,7 @@ pub fn install() -> Result<()> {
          if (-not (Get-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue)) {{ Add-PrinterPort -Name '{port}' }}; \
          if (-not (Get-Printer -Name '{NAME}' -ErrorAction SilentlyContinue)) {{ Add-Printer -Name '{NAME}' -DriverName 'Microsoft Print To PDF' -PortName '{port}' }}"
     );
-    let out = std::process::Command::new("powershell")
+    let out = crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
@@ -62,7 +62,7 @@ pub fn uninstall() -> Result<()> {
         "Remove-Printer -Name '{NAME}' -ErrorAction SilentlyContinue; \
          Remove-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue"
     );
-    std::process::Command::new("powershell")
+    crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000)
         .output()
@@ -199,7 +199,7 @@ pub fn print(name: &str, data: &[u8]) -> Result<(PathBuf, Option<String>)> {
     let ran = {
         use std::os::windows::process::CommandExt;
         let p = file.display().to_string().replace('\'', "''");
-        std::process::Command::new("powershell")
+        crate::actions::powershell()
             .args(["-NoProfile", "-NonInteractive", "-Command", &format!("Start-Process -FilePath '{p}' -Verb Print")])
             .creation_flags(0x0800_0000)
             .output()

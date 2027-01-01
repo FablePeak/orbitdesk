@@ -313,6 +313,7 @@
   "session.callEnded": "Cuộc gọi thoại đã kết thúc",
   "session.callStarted": "Cuộc gọi thoại đã bắt đầu",
   "session.calling": "Đang gọi…",
+  "session.callQuiet": "Âm thanh của máy kia được tắt trong khi gọi",
   "session.chat": "Trò chuyện",
   "session.chatHint": "Tin nhắn được gửi tới người ở máy kia.",
   "session.checkingCode": "Đang kiểm tra mã…",

@@ -313,6 +313,7 @@
   "session.callEnded": "Sesli arama bitti",
   "session.callStarted": "Sesli arama başladı",
   "session.calling": "Aranıyor…",
+  "session.callQuiet": "Arama sırasında diğer bilgisayarın sesi kapalıdır",
   "session.chat": "Sohbet",
   "session.chatHint": "Mesajlar diğer bilgisayardaki kişiye gider.",
   "session.checkingCode": "Kod denetleniyor…",

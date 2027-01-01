@@ -95,7 +95,7 @@ pub fn forward(local: &str, host: &str, port: &str) -> Result<Forward, &'static 
 /// Windows, elsewhere the usual apps. Whether one started.
 pub fn start_client(address: &str) -> bool {
     let tries: Vec<(&str, Vec<String>)> = if cfg!(windows) {
-        vec![("mstsc", vec![format!("/v:{address}")])]
+        vec![("mstsc.exe", vec![format!("/v:{address}")])]
     } else if cfg!(target_os = "macos") {
         vec![("open", vec![format!("rdp://full%20address=s:{address}")])]
     } else {
@@ -105,7 +105,7 @@ pub fn start_client(address: &str) -> bool {
             ("remmina", vec!["-c".into(), format!("rdp://{address}")]),
         ]
     };
-    tries.into_iter().any(|(program, args)| Command::new(program).args(args).spawn().is_ok())
+    tries.into_iter().any(|(program, args)| Command::new(crate::actions::system_program(program)).args(args).spawn().is_ok())
 }
 
 // --- the view ----------------------------------------------------------------

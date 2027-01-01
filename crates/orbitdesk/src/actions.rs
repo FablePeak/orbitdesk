@@ -52,6 +52,33 @@ pub fn run(a: RemoteAction) -> Result<()> {
     }
 }
 
+/// A program that comes with Windows, by its full path: by its bare name it
+/// is looked for in this program's own folder first, and what lies there would
+/// run with our rights. `name` is taken from the system folder.
+#[cfg(windows)]
+pub fn system_program(name: &str) -> std::path::PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    let mut folder = [0u16; 260];
+    let len = unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut folder)) } as usize;
+    let folder = match folder.get(..len) {
+        Some(found) if !found.is_empty() => std::ffi::OsString::from_wide(found).into(),
+        _ => std::path::PathBuf::from(r"C:\Windows\System32"),
+    };
+    folder.join(name)
+}
+
+/// Elsewhere what is installed is found by name.
+#[cfg(not(windows))]
+pub fn system_program(name: &str) -> std::path::PathBuf {
+    name.into()
+}
+
+/// Windows PowerShell, from the system folder.
+#[cfg(windows)]
+pub fn powershell() -> std::process::Command {
+    std::process::Command::new(system_program(r"WindowsPowerShell\v1.0\powershell.exe"))
+}
+
 #[cfg_attr(windows, allow(dead_code))]
 fn cmd(prog: &str, args: &[&str]) -> Result<()> {
     let out = std::process::Command::new(prog).args(args).output().map_err(|e| anyhow!("{prog}: {e}"))?;
@@ -205,4 +232,15 @@ fn elevate() -> Result<()> {
 #[cfg(not(windows))]
 fn elevate() -> Result<()> {
     bail!("asking for administrator rights is only for Windows computers")
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    #[test]
+    fn windows_own_programs_are_named_in_full() {
+        for name in [r"WindowsPowerShell\v1.0\powershell.exe", "reg.exe", "rundll32.exe", r"..\explorer.exe"] {
+            let found = super::system_program(name);
+            assert!(found.is_absolute() && found.is_file(), "{}", found.display());
+        }
+    }
 }

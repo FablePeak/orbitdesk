@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::testing::{
-    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling, visiting,
+    APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, core_on, go, host_apart, sign_in_server, sign_in_server_telling, visiting,
     start, visitor_apart,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
@@ -1505,6 +1505,54 @@ fn a_call_or_a_message_comes_to_the_front() {
     app.wait_for(&page("text:hello from Bob")).unwrap();
 }
 
+/// While anybody's voice is played here, no visitor is sent this computer's
+/// sound; one who is killed in the middle of a call stops counting.
+#[test]
+fn a_call_holds_the_computer_s_sound_until_it_ends() {
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.sound_hangs = true;
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions { input: false, clipboard: false, ..crate::config::own_perms_default() };
+    }
+    host.ui.store(true, std::sync::atomic::Ordering::Relaxed);
+    let (address, _done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < end, "never {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    // A visitor on a runtime of its own, in a call the person here answered.
+    let call = || {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let visitor = core_on(rt.handle().clone(), NOWHERE, |_| {});
+        visitor.state.lock().unwrap().sound_hangs = true;
+        let handle = crate::controller::start(visitor, address.clone(), password.clone(), SessionKind::Control, false, || {});
+        heard_from(&handle, |e| matches!(e, Event::Connected { .. }).then_some(()));
+        handle.to_host.send(Msg::VoiceCall(true)).unwrap();
+        let ringing = || host.state.lock().unwrap().incoming.iter().find(|i| i.call == Call::Ringing).map(|i| i.session.clone());
+        until("ringing", &|| ringing().is_some());
+        host.incoming_call(&ringing().unwrap(), true);
+        // Told why it is silent.
+        heard_from(&handle, |e| matches!(e, Event::Voice { on: true, quiet: true, .. }).then_some(()));
+        (rt, handle)
+    };
+    assert!(!host.voices.heard());
+    let (one, _one) = call();
+    let (other, _other) = call();
+    assert!(host.voices.heard());
+    one.shutdown_background();
+    until("one gone", &|| host.state.lock().unwrap().incoming.len() == 1);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(host.voices.heard(), "the other is still talking");
+    other.shutdown_background();
+    until("quiet", &|| !host.voices.heard());
+}
+
 /// A sound system that doesn't answer, here or there, holds up nothing else in
 /// a session: the sound joins when it can, or says that it can't.
 #[test]
@@ -1567,8 +1615,8 @@ fn a_permission_taken_back_works_though_the_visitor_hangs() {
 }
 
 /// A window that can't be drawn any more (the display adapter went and came
-/// back) gives way to a new one showing the same; when that one can't be drawn
-/// either, the program starts again.
+/// back) gives way to a new one showing the same; when a few new ones can't be
+/// drawn either, the program starts again.
 #[test]
 fn a_window_that_cannot_be_drawn_is_replaced() {
     let core = core(NOWHERE, |_| {});
@@ -1581,13 +1629,15 @@ fn a_window_that_cannot_be_drawn_is_replaced() {
         app.wait(Duration::from_millis(1500)).unwrap();
         app.settle();
     };
+    for made in 1..=3 {
+        stuck(&mut app);
+        assert_eq!(app.window_ids().unwrap(), [format!("main-again{made}")]);
+        // Still in Settings.
+        app.wait_for("text:Security").unwrap();
+        assert!(!core.state.lock().unwrap().restarted);
+    }
     stuck(&mut app);
-    assert_eq!(app.window_ids().unwrap(), ["main-again1"]);
-    // Still in Settings.
-    app.wait_for("text:Security").unwrap();
-    assert!(!core.state.lock().unwrap().restarted);
-    stuck(&mut app);
-    assert!(core.state.lock().unwrap().restarted, "a second time soon after didn't start again");
+    assert!(core.state.lock().unwrap().restarted, "new windows that didn't help didn't start it again");
 }
 
 /// The app's own terminal, from the Home page to the shell's prompt and back.

@@ -313,6 +313,7 @@
   "session.callEnded": "Panggilan suara berakhir",
   "session.callStarted": "Panggilan suara dimulai",
   "session.calling": "Memanggil…",
+  "session.callQuiet": "Suara komputer lain dimatikan selama panggilan",
   "session.chat": "Obrolan",
   "session.chatHint": "Pesan dikirim ke orang di komputer lain.",
   "session.checkingCode": "Memeriksa kode…",

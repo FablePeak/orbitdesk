@@ -313,6 +313,7 @@
   "session.callEnded": "Zakończono rozmowę głosową",
   "session.callStarted": "Rozpoczęto rozmowę głosową",
   "session.calling": "Dzwonienie…",
+  "session.callQuiet": "Podczas rozmowy dźwięk drugiego komputera jest wyłączony",
   "session.chat": "Czat",
   "session.chatHint": "Wiadomości trafiają do osoby przy drugim komputerze.",
   "session.checkingCode": "Sprawdzanie kodu…",

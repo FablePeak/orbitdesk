@@ -952,6 +952,11 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   session.
 - Text boxes have no cursor you can move: you type and delete at the end,
   and Ctrl/Cmd+A selects everything.
+- While anyone's voice is played in a call, nobody connected is sent the
+  computer's sound, as the recording of the speakers would carry that voice.
+  Keeping the sound would take leaving Orbitdesk's own playing out of the
+  recording: process loopback on Windows, a tap without this process on macOS,
+  the other programs' streams on Linux.
 - `orbitdesk direct-access on|off` changes the saved setting, but a `orbitdesk host`
   that is already running keeps its old setting until it restarts. The
   toggle in Settings → Network takes effect at once.

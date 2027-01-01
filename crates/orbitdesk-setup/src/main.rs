@@ -207,6 +207,12 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(windows)]
 fn main() {
+    // Libraries come from the system folder alone: this may run as
+    // administrator from a folder of downloads, where anything can lie.
+    unsafe {
+        use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match parse(&args, IS_INSTALLER) {
         Ok(Action::Install(i)) if i.silent => {

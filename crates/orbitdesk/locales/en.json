@@ -313,6 +313,7 @@
   "session.callEnded": "Voice call ended",
   "session.callStarted": "Voice call started",
   "session.calling": "Calling…",
+  "session.callQuiet": "The other computer's sound is off during the call",
   "session.chat": "Chat",
   "session.chatHint": "Messages go to the person at the other computer.",
   "session.checkingCode": "Checking the code…",

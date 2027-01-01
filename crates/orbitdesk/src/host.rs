@@ -167,13 +167,22 @@ fn screens(_: &CoreRef) -> Vec<DisplayInfo> {
 }
 
 /// Starts recording what this computer plays, on a thread of its own.
-fn start_capture(core: &CoreRef, out: mpsc::Sender<Vec<u8>>) -> tokio::task::JoinHandle<Result<audio::Capture>> {
+fn start_capture(core: &CoreRef, out: mpsc::Sender<audio::Sound>) -> tokio::task::JoinHandle<Result<audio::Capture>> {
     #[cfg(test)]
     if core.state.lock().unwrap().sound_hangs {
         return audio::unanswered();
     }
-    let _ = core;
-    tokio::task::spawn_blocking(move || audio::Capture::start(out))
+    let voices = core.voices.clone();
+    tokio::task::spawn_blocking(move || audio::Capture::start(out, voices))
+}
+
+/// A packet of what this computer played: a recording made here keeps it, and
+/// it goes to the visitor who listens, unless a voice is among it.
+fn take_sound(sound: audio::Sound, recording: Option<&mut recording::Recorder>, listens: bool) -> Option<Vec<u8>> {
+    if let Some(r) = recording {
+        r.audio(&sound.data);
+    }
+    (listens && !sound.voice).then_some(sound.data)
 }
 
 /// The sizes each display that can switch has.
@@ -704,7 +713,7 @@ async fn serve(
         out.send(Msg::HostRecording(true))?;
     }
     // Sound: captured while the controller listens or this computer records.
-    let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(32);
+    let (audio_tx, mut audio_rx) = mpsc::channel::<audio::Sound>(32);
     let mut audio_cap: Option<audio::Capture> = None;
     let mut audio_failed = false;
     // Started on a thread of its own: a sound system that doesn't answer holds
@@ -913,13 +922,15 @@ async fn serve(
                     // The person here answered or ended a voice call.
                     if let Msg::VoiceState { on, .. } = m {
                         if on && voice.is_none() {
-                            let t = voice_tx.clone();
-                            match tokio::task::spawn_blocking(move || audio::Voice::start(t)).await? {
+                            let (t, voices) = (voice_tx.clone(), core.voices.clone());
+                            match tokio::task::spawn_blocking(move || audio::Voice::start(t, &voices)).await? {
                                 Ok((v, why)) => {
                                     if let Some(w) = why {
                                         info!("voice call with {who} without this microphone: {w}");
                                     }
                                     voice = Some(v);
+                                    // Why the computer goes silent for them.
+                                    m = Msg::VoiceState { on: true, error: Some(orbitdesk_proto::msg::NO_SOUND_IN_CALL.into()) };
                                     flag(&|i| i.call = crate::core::Call::On);
                                     audit(AuditEvent::Action { session: session.to_string(), action: "voice_call".into(), error: None });
                                     info!("voice call with {who}");
@@ -1031,12 +1042,10 @@ async fn serve(
                     }
                 }
                 Some(p) = audio_rx.recv(), if soon => {
-                    if let Some(r) = rec.as_mut() {
-                        r.audio(&p);
-                    }
-                    if want_audio && live.lock().unwrap().audio {
+                    let listens = want_audio && live.lock().unwrap().audio;
+                    if let Some(data) = take_sound(p, rec.as_mut(), listens) {
                         audio_seq = audio_seq.wrapping_add(1);
-                        out.send(Msg::Audio { seq: audio_seq, data: p })?;
+                        out.send(Msg::Audio { seq: audio_seq, data })?;
                     }
                 }
                 Some(d) = follow_rx.recv(), if free => out.send(Msg::FollowDisplay(d))?,
@@ -1626,6 +1635,25 @@ mod tests {
 
     fn goodbye() -> Msg {
         Msg::Bye("session ended".into())
+    }
+
+    /// A recording made here keeps what was played while someone talked; the
+    /// visitor isn't sent it.
+    #[test]
+    fn sound_with_a_voice_in_it_is_recorded_and_not_sent() {
+        let dir = std::env::temp_dir().join(format!("orbitdesk-voice-sound-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut rec = recording::Recorder::create_named(&dir, "visitor", "visitor", true).unwrap();
+        // Nothing is kept before a first full picture.
+        rec.frame(2, 2, true, &[]);
+        let sound = |voice| audio::Sound { data: vec![7], voice };
+        assert_eq!(take_sound(sound(false), Some(&mut rec), true), Some(vec![7]));
+        assert_eq!(take_sound(sound(true), Some(&mut rec), true), None);
+        assert_eq!(take_sound(sound(false), Some(&mut rec), false), None);
+        let (file, _) = rec.finish();
+        let kept = recording::Recording::open(&file).unwrap().entries.iter().filter(|e| e.len == 1).count();
+        assert_eq!(kept, 3);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// With nobody reading, the goodbye is given its time and the link is then

@@ -313,6 +313,7 @@
   "session.callEnded": "Spraakoproep beëindigd",
   "session.callStarted": "Spraakoproep gestart",
   "session.calling": "Bellen…",
+  "session.callQuiet": "Het geluid van de andere computer staat uit tijdens het gesprek",
   "session.chat": "Chat",
   "session.chatHint": "Berichten gaan naar de persoon op de andere computer.",
   "session.checkingCode": "Code controleren…",
