@@ -35,6 +35,16 @@ def begin():
     b.go(H["a"].base + "/")
     check("/login" in at(), "not signed in: the sign-in page", at())
     b.shot("console-login")
+    if b.kind == "chrome":
+        b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.setDeviceMetricsOverride", params=dict(width=375, height=800, deviceScaleFactor=2, mobile=True)))
+        b.js("location.reload()")
+        time.sleep(2)
+        b.shot("console-375-phone-login")
+        w = b.js("return [document.documentElement.scrollWidth-document.documentElement.clientWidth,innerWidth]")
+        check(w[0] <= 1 and w[1] == 375, "the sign-in page at 375 points on a phone isn't wider than it", w)
+        b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.clearDeviceMetricsOverride", params={}))
+        b.js("location.reload()")
+        time.sleep(2)
     b.type("input[name=username]", "admin")
     b.type("input[name=password]", "not-the-password\ue007")
     time.sleep(2)
@@ -78,16 +88,31 @@ def every_page():
     check(len(seen) > 20 and not wrong, f"{len(seen)} pages: each has its title and its rail, no word is cut off", wrong[:6])
     note("the pages", sorted(seen))
     check(not wide, "none is wider than the window of 1400", wide)
-    wide = []
-    b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=620, height=900))
-    for h in names:
-        if h != "/web/":
+    # Narrow ones: a phone upright, just below and at the width where the layout changes, half a small screen.
+    for width, phone in ((375, True), (375, False), (560, False), (719, False), (720, False), (900, False)) if b.kind == "chrome" else ((620, False),):
+        if b.kind == "chrome":
+            b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.setDeviceMetricsOverride", params=dict(width=width, height=800, deviceScaleFactor=2 if phone else 1, mobile=phone)))
+        else:
+            b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=width, height=900))
+        wide, out, got = [], [], set()
+        for h in [x for x in sorted(seen) if x != "/web/"]:
             b.go(a.base + h)
-            w = b.js("return [document.documentElement.scrollWidth-document.documentElement.clientWidth,innerWidth]")
+            w = b.js("""const d=document.documentElement, n=innerWidth;
+              const held=e=>{for(let p=e.parentElement;p&&p!==d;p=p.parentElement){const o=getComputedStyle(p).overflowX;if(o=='auto'||o=='scroll'||o=='hidden')return true}return false};
+              return [d.scrollWidth-d.clientWidth, n, [...document.querySelectorAll('button,a,input,select,textarea,h1,h2,h3,p,td')].filter(e=>e.offsetParent&&e.getBoundingClientRect().right>n+1&&!held(e)).map(e=>(e.innerText||e.name||e.tagName).trim().slice(0,30)).slice(0,4)]""")
+            got.add(w[1])
             if w[0] > 1:
-                wide.append((h, *w))
+                wide.append((h, w[0], w[1]))
+            if w[2]:
+                out.append((h, w[2]))
+            if h in names and (width in (375, 719)):
+                b.shot(f"console-{width}{'-phone' if phone else ''}{h.split('?')[0].replace('/', '-')}")
+        what = f"at {width} points{' on a phone' if phone else ''}"
+        check(not wide, f"{what} no page is wider than the window", (sorted(got), wide))
+        check(not out, f"{what} nothing sticks out at the right", out[:8])
     b.shot("console-narrow")
-    check(not wide, "nor than a narrow one", wide)
+    if b.kind == "chrome":
+        b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.clearDeviceMetricsOverride", params={}))
     b.call("POST", b.s + "/window/rect", dict(x=0, y=0, width=1400, height=900))
     e = [x for x in b.errors() if "favicon" not in x]
     check(not e, "the pages' own programs complain of nothing", e[:5])

@@ -1,3 +1,5 @@
-mac-gate
-mac-gate-15
-mac-console-safari
+lin-held
+win-held
+mac-held
+mac-pointer-above
+mac-pointer-textedit

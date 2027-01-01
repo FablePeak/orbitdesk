@@ -53,6 +53,10 @@ int main(int argc, char **argv) { @autoreleasepool {
     if (sscanf(line, "%d %d", &x, &y) == 2) {
       CGDisplayConfigRef c; CGDirectDisplayID was = CGMainDisplayID(); CGBeginDisplayConfiguration(&c); CGConfigureDisplayOrigin(c, v.displayID, x, y);
       if (!x && !y && was != v.displayID) CGConfigureDisplayOrigin(c, was, (int)CGDisplayBounds(v.displayID).size.width, 0);  // the one at 0,0 is the main one
+      if ((x || y) && was == v.displayID) {  // macOS remembers this one as the main one: then the other is that now
+        CGDirectDisplayID all[8]; uint32_t n = 0; CGGetActiveDisplayList(8, all, &n);
+        for (uint32_t i = 0; i < n; i++) if (all[i] != v.displayID) CGConfigureDisplayOrigin(c, all[i], 0, 0);
+      }
       printf("moved: %d\n", CGCompleteDisplayConfiguration(c, kCGConfigureForSession));
       [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.5]];
       list();

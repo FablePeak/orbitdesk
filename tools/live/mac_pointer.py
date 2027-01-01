@@ -4,7 +4,7 @@ from mac import *
 import live
 
 live.PARTS.clear()
-WAY, sys.argv = (sys.argv[1:] or ["+command"])[0].lstrip("+"), sys.argv[:1]
+WAY, sys.argv = (sys.argv[1:] or ["+command"])[0].lstrip("+"), sys.argv[:1] + sys.argv[2:]
 OLD = WAY == "old"
 # What shares this Mac, and whether the mouse's other doings are looked at.
 WINDOW, BUTTONS = WAY.endswith("window"), WAY.startswith("buttons")
@@ -238,10 +238,11 @@ def one_above_the_other():
 
     def below():
         plug()
-        d = displays()[0]
+        d = next(x for x in displays() if x[2:4] != (1280, 720))
         H["vd"].stdin.write(f"0 {d[3]}\n".encode())
         H["vd"].stdin.flush()
         time.sleep(3)
+        check([x[:2] for x in displays()] == [(0, 0), (0, d[3])], "2b. they stand one above the other (the check itself works)", displays())
     s = other_size()
     if s:
         case("2b. displays one above the other, and the visitor picks another resolution for the main one", lambda h: h.do(f"res {h.shown()[0]} {s[0]} {s[1]}"), unplug, below)
@@ -411,8 +412,12 @@ def in_a_real_program():
     line = "alpha bravo charlie delta echo foxtrot golf hotel india"
     (WORK / "words.txt").write_text("\n".join([line] * 6))
     sh(["open", "-a", "TextEdit", str(WORK / "words.txt")])
+
+    def put():
+        # By System Events: TextEdit itself may only be told after another of macOS' questions.
+        sh(["osascript", "-e", 'tell application "System Events" to tell process "TextEdit"', "-e", "set frontmost to true", "-e", "set position of window 1 to {120, 120}", "-e", "set size of window 1 to {700, 400}", "-e", "end tell"], quiet=True)
     time.sleep(3)
-    sh(["osascript", "-e", 'tell application "TextEdit" to set bounds of front window to {120, 120, 820, 520}', "-e", 'tell application "TextEdit" to activate'], quiet=True)
+    put()
     time.sleep(1.5)
     marked = lambda: sh(["osascript", "-e", 'tell application "System Events" to tell process "TextEdit" to get value of attribute "AXSelectedText" of text area 1 of scroll area 1 of window 1'], quiet=True)[1].rstrip("\n")
     place = lambda: sh(["osascript", "-e", 'tell application "System Events" to tell process "TextEdit" to get position of window 1'], quiet=True)[1].strip()
@@ -422,6 +427,17 @@ def in_a_real_program():
         return
     h = Hands()
     one = ["down left", "up left"]
+    # The same burst without Orbitdesk, while other text is marked: whether TextEdit itself takes it.
+    sh(f"clang -framework ApplicationServices {ROOT}/tools/live/burst.c -o {WORK}/burst", 60)
+    for clicks, want in ((2, "bravo"), (3, line)):
+        for gap in (0, 20, 60):
+            h.do(f"move {a[0]} {a[1]}", "down left", wait=0.1)
+            h.do(f"move {(a[0] + b[0]) // 2} {a[1]}", f"move {b[0]} {b[1]}", wait=0.1)
+            h.do("up left", wait=1.2)
+            before = marked()
+            say(sh([str(WORK / "burst"), str(a[0]), str(a[1]), str(clicks), str(gap)], quiet=True)[1])
+            time.sleep(1)
+            note(f"without Orbitdesk, {clicks} clicks {gap} ms apart while text is marked: marked before, marked then", (before[:40], marked()[:60], marked().strip() == want))
     for how in ("one after the other", "sent together"):
         def go(*lines):
             if how == "sent together":
@@ -450,7 +466,7 @@ def in_a_real_program():
         now = place()
         d = [int(y) - int(x) for x, y in zip(was.split(", "), now.split(", "))] if was and now else None
         check(d and abs(d[0] - 100) <= 12 and abs(d[1] - 100) <= 12, f"{how}: the window is dragged by its title", (was, now, d))
-        sh(["osascript", "-e", 'tell application "TextEdit" to set bounds of front window to {120, 120, 820, 520}'], quiet=True)
+        put()
         time.sleep(1)
     h.bye()
 
