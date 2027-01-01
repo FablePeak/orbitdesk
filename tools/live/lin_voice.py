@@ -43,6 +43,41 @@ def level(where_, hz, secs=2.0):
     return round(2 * math.hypot(re_, im) / n / 32768, 4), round(math.sqrt(sum(v * v for v in a) / n) / 32768, 4)
 
 
+def steady(where_, hz, secs=6.0):
+    """A tone that should never stop: how much of the time it is there, the longest hole in ms, how many holes."""
+    f = WORK / "steady.raw"
+    side, source = where_
+    pa(f"timeout {secs + 0.5} parec -d {source} --latency-msec=50 --format=s16le --rate=48000 --channels=1 --raw > {f}", side)
+    a = array.array("h", f.read_bytes()[: int(secs * 48000) * 2])
+    w = [math.sqrt(sum(v * v for v in a[i : i + 480]) / 480) / 32768 for i in range(0, len(a) - 480, 480)]
+    on_ = [v > 0.1 for v in w]
+    holes, run = [], 0
+    for v in on_ + [True]:
+        if v and run:
+            holes.append(run * 10)
+        run = 0 if v else run + 1
+    say(source, "".join("#" if v else "." for v in on_))
+    return dict(there_percent=round(100 * sum(on_) / max(len(on_), 1)), longest_hole_ms=max(holes, default=0), holes=len(holes))
+
+
+def late(frm, to, hz):
+    """How long the start of a tone takes from one computer to the other, in ms."""
+    fs = {}
+    for n, (side, source) in (("a", frm), ("b", to)):
+        fs[n] = WORK / f"late-{n}.raw"
+        e = dict(os.environ, PULSE_SERVER=f"unix:{WORK}/pulse-{side}/native")
+        subprocess.Popen(f"exec timeout 7 parec -d {source} --latency-msec=20 --format=s16le --rate=48000 --channels=1 --raw > {fs[n]}", shell=True, env=e)
+    time.sleep(2)
+    t = tone(frm[0], hz)
+    time.sleep(6)
+    t.stop()
+    at = {}
+    for n, f in fs.items():
+        a = array.array("h", f.read_bytes()[: 7 * 96000])
+        at[n] = next((i / 48 for i in range(0, len(a) - 240, 240) if max(a[i : i + 240]) > 3000), None)
+    return None if None in at.values() else round(at["b"] - at["a"])
+
+
 def tone(side, hz):
     """A tone that goes on until it is stopped."""
     f = WORK / f"tone{hz}.raw"
@@ -65,6 +100,15 @@ def begin():
     quiet_config("visitor", default_password=PW)
     H["B"] = Win("visitor", db, PULSE_SERVER=H["ps"]["vis"])
     check(H["B"].connect(H["id"]), "connected", H["B"].p.text()[-300:])
+    time.sleep(3)
+    # The computer's own sound first: what the host plays is heard at the visitor.
+    f = WORK / "tone440.raw"
+    tone("host", 440).stop()
+    play = Proc(["pacat", "-d", "spk", "--latency-msec=100", "--format=s16le", "--rate=48000", "--channels=1", "--raw", f], "tone-spk", dict(os.environ, PULSE_SERVER=H["ps"]["host"]))
+    time.sleep(6)
+    s = steady(VIS, 440)
+    check(s["there_percent"] >= 97, "the host's own sound is whole at the visitor", s)
+    play.stop()
     time.sleep(3)
     H["tones"] = [tone("host", 440), tone("vis", 1000)]
     time.sleep(1)
@@ -118,6 +162,15 @@ def both_ways():
     check(a[0] > 0.05, "the host's tone (440 Hz) comes out at the visitor", a)
     check(b[0] > 0.05, "the visitor's tone (1000 Hz) comes out at the host", b)
     x, y = level(VIS, 1000), level(HOST, 440)
+    for n, s, hz in (("the host's voice at the visitor", VIS, 440), ("the visitor's voice at the host", HOST, 1000)):
+        r = steady(s, hz)
+        check(r["there_percent"] >= 97, f"{n} is whole", r)
+    # The visitor's tone stops and starts again: how long it takes to the other side.
+    H["tones"][1].stop()
+    time.sleep(3)
+    note("how late the visitor's voice is at the host, ms", late(VISMIC, HOST, 1000))
+    H["tones"][1] = tone("vis", 1000)
+    time.sleep(3)
     check(x[0] < 0.02 and y[0] < 0.02, "nobody hears themselves", (x, y))
     press_host("Hang up")
     time.sleep(1.5)

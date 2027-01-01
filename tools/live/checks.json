@@ -102,6 +102,10 @@
   {
    "name": "win-nogpu",
    "run": "python tools/live/win_nogpu.py"
+  },
+  {
+   "name": "win-sso",
+   "run": "python tools/live/win_sso.py"
   }
  ],
  "macos": [

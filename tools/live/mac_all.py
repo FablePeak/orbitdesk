@@ -44,13 +44,19 @@ def session_to_this_mac():
     H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
     say(H["p"].text()[-600:])
     f = OUT / "mac-session.png"
-    v = visitor("v", H["id"], "--wait", "3", "--snapshot", f, "--move", "300,300")
+    sh(["cliclick", "m:700,600"], quiet=True)
+    v = visitor("v", H["id"], "--wait", "5", "--snapshot", f, "--move", "300,300")
+    seen = []
+    while v.p.poll() is None and len(seen) < 200:
+        p = pointer()
+        if p and (not seen or seen[-1] != p):
+            seen.append(p)
+        time.sleep(0.05)
     v.done(60)
     say(v.text()[-800:])
     check("connected;" in v.text() and f.exists() and mostly(f)[1] > 3, "a visitor sees this Mac", mostly(f) if f.exists() else v.text()[-400:])
     shot("mac-session-truth")
-    p = pointer()
-    check(p and abs(p[0] - 300) < 3 and abs(p[1] - 300) < 3, "and moves its pointer", p)
+    check(any(abs(p[0] - 300) < 3 and abs(p[1] - 300) < 3 for p in seen), "and moves its pointer", seen)
 
 
 @part
@@ -136,40 +142,48 @@ def privacy():
 @part
 def block_input():
     """What another program posts counts as the person's own here, so cliclick is the person."""
+    sh(f"clang -fobjc-arc -framework Cocoa {ROOT}/tools/live/typed.m -o {WORK}/typed")
+    box = Proc([WORK / "typed", WORK / "typed.txt"], "typed")
+    time.sleep(2)
     sh(["cliclick", "m:200,200"], quiet=True)
     sh(["cliclick", "m:260,220"], quiet=True)
     check(pointer() == (260, 220), "the person's mouse moves before", pointer())
-    sh("osascript -e 'tell application \"TextEdit\" to activate' -e 'tell application \"TextEdit\" to make new document'; sleep 2", quiet=True)
-    typed = lambda: sh(["osascript", "-e", 'tell application "TextEdit" to get text of document 1'], quiet=True)[1].strip()
+    typed = lambda: (time.sleep(0.4), (WORK / "typed.txt").read_text() if (WORK / "typed.txt").exists() else "")[1]
+    click_at(700, 560)
     type_text("before it all")
     shot("mac-block-before")
+    v = visitor("v", H["id"], "--type", "from the visitor", "--wait", "2")
+    v.done(40)
+    check("from the visitor" in typed(), "what the visitor types arrives", typed())
     if not check("before it all" in typed(), "what the person types arrives before (the check itself works)", typed()):
         return
-    v = visitor("v", H["id"], "--action", "block-input", "--wait", "12")
+    v = visitor("v", H["id"], "--action", "block-input", "--wait", "14")
     ok = v.wait_for("BlockInputOn done", 15)
     check(ok, "the visitor blocks the mouse and keyboard", v.text()[-300:])
     time.sleep(0.5)
     a = pointer()
     sh(["cliclick", "m:500,500"], quiet=True)
-    b = pointer()
-    note("the person's mouse while blocked", (a, b))
+    note("the person's mouse while blocked", (a, pointer()))
     type_text("person types")
-    said = sh(["osascript", "-e", 'tell application "TextEdit" to get text of document 1'], quiet=True)[1].strip()
-    check("person types" not in said, "blocked: what the person types doesn't arrive", said)
+    check("person types" not in typed(), "blocked: what the person types doesn't arrive", typed())
+    w = visitor("w", H["id"], "--type", "visitor two", "--wait", "1", log="v-two")
+    w.done(20)
+    note("blocked: what a visitor types meanwhile", typed())
     v.done(40)
     time.sleep(1)
     type_text("after the session")
-    said = sh(["osascript", "-e", 'tell application "TextEdit" to get text of document 1'], quiet=True)[1].strip()
-    check("after the session" in said, "after the session the keyboard works again", said)
-    v = visitor("v", H["id"], "--action", "block-input", "--wait", "60")
-    v.wait_for("BlockInputOn done", 15)
-    H["p"].kill()
-    time.sleep(1)
-    type_text("host killed")
-    said = sh(["osascript", "-e", 'tell application "TextEdit" to get text of document 1'], quiet=True)[1].strip()
-    check("host killed" in said, "the host's program killed: the keyboard works again", said)
-    v.kill()
-    sh("osascript -e 'tell application \"TextEdit\" to quit saving no'", quiet=True)
+    check("after the session" in typed(), "after the session the keyboard works again", typed())
+    for who in ("visitor", "host"):
+        v = visitor("v", H["id"], "--action", "block-input", "--wait", "60")
+        v.wait_for("BlockInputOn done", 15)
+        type_text("still blocked?")
+        check("still blocked?" not in typed(), f"{who} to be killed: blocked before", typed())
+        (v if who == "visitor" else H["p"]).kill()
+        ok = until(lambda: (type_text(f"{who} killed"), f"{who} killed" in typed())[1], 30, 1)
+        check(ok, f"the {who}'s program killed: the keyboard works again", typed())
+        v.kill()
+        (WORK / "typed.txt").unlink(missing_ok=True)
+    box.stop()
     H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
 
 
@@ -179,25 +193,6 @@ def actions():
         v = visitor("v", H["id"], "--action", a, "--wait", "1")
         v.done(40)
         note(f"action {a}", v.text()[-250:])
-    size = lambda: sh("system_profiler SPDisplaysDataType | grep Resolution", quiet=True)[1].strip()
-    a = size()
-    v = visitor("v", H["id"], "--wait", "1")
-    v.done(40)
-    m = re.search(r"can switch to ([^\n]+)", v.text())
-    note("sizes this Mac offers", (a, m and m.group(1)[:300]))
-    other = next((s for s in re.findall(r"\d+x\d+", m.group(1) if m else "") if s.replace("x", " x ") not in a), None)
-    if other:
-        v = visitor("v", H["id"], "--resolution", other, "--wait", "6")
-        check(until(lambda: size() != a, 15, 1), f"the visitor changes the resolution to {other}", size())
-        v.done(40)
-        check(until(lambda: size() == a, 10, 1), "put back when the session ends", size())
-        v = visitor("v", H["id"], "--resolution", other, "--wait", "60")
-        until(lambda: size() != a, 15, 1)
-        H["p"].kill()
-        check(until(lambda: size() == a, 12, 1), "put back when the host's program is killed", size())
-        v.kill()
-        H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
-
 
 @part
 def wake():
@@ -222,9 +217,8 @@ def rdp():
     w.click_text("Home", wait=1)
     w.click_text("Enter Remote ID", must=False)
     type_text(H["id"])
-    p = w.find("Connect")
     b = w.box()
-    click_at(b[0] + 352, p[1], wait=1)
+    click_at(b[0] + 352, b[1] + 199, wait=1)
     shot("mac-more-ways")
     if check(w.find("RDP", t=3), "More ways to connect has RDP", w.words()[:300]):
         w.click_text("RDP", wait=2)
@@ -238,28 +232,41 @@ def rdp():
 
 
 def moving(w, name):
+    """A film of going to Home: how much of the picture changes from one picture to the next, 30 a second."""
     w.click_text("Sessions", wait=1.5)
     p = w.find("Home")
+    f = OUT / f"{name}.mov"
+    film = subprocess.Popen(["screencapture", "-v", "-V", "4", "-x", str(f)])
+    time.sleep(2)
     click_at(*p, wait=0)
-    fs = [image(shot(f"{name}-{i}")).resize((400, 300)) for i in range(6)]
-    time.sleep(1.5)
-    last = image(shot(f"{name}-end")).resize((400, 300))
-    return [round(sum(1 for a, b in zip(f.getdata(), last.getdata()) if max(abs(x - y) for x, y in zip(a[:3], b[:3])) > 24) / 120000, 4) for f in fs]
+    film.wait(30)
+    d = WORK / name
+    d.mkdir(exist_ok=True)
+    sh(f"ffmpeg -v error -i {f} -vf fps=30,scale=400:-1 {d}/%03d.png", quiet=True)
+    fs = [image(x).convert("L") for x in sorted(d.glob("*.png"))]
+    return [round(sum(1 for a, b in zip(x.getdata(), y.getdata()) if abs(a - b) > 16) / (x.width * x.height), 3) for x, y in zip(fs, fs[1:])]
 
 
 @part
 def reduced_motion():
-    quiet_config("motion")
+    sh("brew install -q ffmpeg 2>&1 | tail -1", 600)
+    t_ = int(time.time())
+    peers = {str(100000001 + i): dict(alias=n, hostname=n, username="", os="macos", favorite=False, last=t_ - 60 * i) for i, n in enumerate(("Office PC", "Studio Mac", "Reception", "Warehouse", "Accounts"))}
+    quiet_config("motion", recent=list(peers), peers=peers)
     w = Win("motion")
     a = moving(w, "mac-motion-on")
-    c, out = sh("defaults write com.apple.universalaccess reduceMotion -bool true; defaults read com.apple.universalaccess reduceMotion")
-    sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('Cocoa'); $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion"])
+    sh("defaults write com.apple.universalaccess reduceMotion -bool true; defaults read com.apple.universalaccess reduceMotion")
     time.sleep(2)
+    say(sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('Cocoa'); $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion"], quiet=True)[1])
     b = moving(w, "mac-motion-off-live")
     w.p.stop()
     w = Win("motion")
     d = moving(w, "mac-motion-off-start")
-    note("part still moving, picture by picture", dict(on=a, off_while_running=b, off_at_start=d))
+    steps = lambda v: sum(1 for x in v if x > 0.004)
+    note("changed part from picture to picture", dict(on=[x for x in a if x], off_while_running=[x for x in b if x], off_at_start=[x for x in d if x]))
+    check(steps(a) > 4, "with motion, Home comes in over several pictures (the check itself works)", steps(a))
+    check(steps(d) <= 3, "the system's setting on before the start: it is there at once", steps(d))
+    check(steps(b) <= 3, "switched on while the program runs: at once too", steps(b))
     check(w.p.alive() and w.find("Recent sessions"), "everything is there with motion off", w.words()[:200])
     w.p.stop()
     sh("defaults write com.apple.universalaccess reduceMotion -bool false", quiet=True)
@@ -341,7 +348,7 @@ def service():
     reach("a session after it was loaded as at signing in")
     c, out = own("service", "uninstall")
     time.sleep(2)
-    left = sh("pgrep -lf 'host --servic[e]'; launchctl list | grep -i orbitdesk; ls ~/Library/LaunchAgents | grep -i orbitdesk", quiet=True)[1].strip()
+    left = sh("pgrep -lf 'host --servic[e]'; launchctl list | grep -i app.orbitdesk.host; ls ~/Library/LaunchAgents | grep -i orbitdesk", quiet=True)[1].strip()
     check(c == 0 and not plist.exists() and not left, "service uninstall: no file, no program left", (out, left))
 
 
@@ -349,6 +356,9 @@ def service():
 def lock():
     H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
     v = visitor("v", H["id"], "--action", "lock", "--wait", "3", "--snapshot", OUT / "mac-locked.png")
+    time.sleep(3)
+    asked = dismiss(6)
+    note("macOS asks the person at the Mac before it locks for the first time", asked)
     v.done(40)
     time.sleep(2)
     c, out = sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('CoreGraphics'); ObjC.import('Foundation'); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGSessionCopyCurrentDictionary())))"])

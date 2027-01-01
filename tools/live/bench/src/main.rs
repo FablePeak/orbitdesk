@@ -91,6 +91,7 @@ async fn watch(a: &[String]) -> Result<()> {
     let (mut age, mut rtt, mut gaps) = (Vec::new(), Vec::new(), Vec::new());
     let (mut last_audio, mut last_seq, mut lost, mut packets) = (None::<Instant>, None::<u32>, 0u32, 0u32);
     let mut file_took = None;
+    let mut slow: Vec<String> = Vec::new();
     let mut asked = get.is_none();
     let t0 = Instant::now();
     while Instant::now() < end {
@@ -127,7 +128,11 @@ async fn watch(a: &[String]) -> Result<()> {
                             bytes += data.len() as u64;
                         }
                     }
-                    Msg::Pong(n) => if counts { rtt.push((t0.elapsed().as_micros() as u64 - n) as f64 / 1000.0) },
+                    Msg::Pong(n) => if counts {
+                        let ms = (t0.elapsed().as_micros() as u64 - n) as f64 / 1000.0;
+                        if ms > 300.0 { slow.push(format!("{:.2}s:{ms:.0}", n as f64 / 1e6)) }
+                        rtt.push(ms);
+                    },
                     Msg::Audio { seq, .. } => if counts {
                         packets += 1;
                         if let Some(l) = last_audio { gaps.push((Instant::now() - l).as_secs_f64() * 1000.0) }
@@ -138,6 +143,7 @@ async fn watch(a: &[String]) -> Result<()> {
                     Msg::AudioUnavailable(e) => eprintln!("no sound: {e}"),
                     Msg::FileChunk { data, .. } => file += data.len() as u64,
                     Msg::TransferDone { .. } => {
+                        slow.push(format!("{:.2}s:file", t0.elapsed().as_secs_f64()));
                         file_took = started.map(|s| s.elapsed().as_secs_f64());
                         // One file after another, as long as it is watched.
                         tx.send(&Msg::Download { xfer: 1, path: get.clone().unwrap() }).await?;
@@ -148,6 +154,7 @@ async fn watch(a: &[String]) -> Result<()> {
         }
     }
     let _ = tx.send(&Msg::Bye("done".into())).await;
+    if slow.iter().any(|s| !s.ends_with("file")) { eprintln!("slow answers (when sent:ms) and files done: {}", slow.join(" ")) }
     println!(
         "{{\"fps\": {:.2}, \"mbit\": {:.1}, \"age50\": {}, \"age95\": {}, \"age_max\": {}, \"rtt50\": {}, \"rtt95\": {}, \"rtt99\": {}, \"rtt_max\": {}, \"audio\": {packets}, \"audio_lost\": {lost}, \"gap50\": {}, \"gap99\": {}, \"gap_max\": {}, \"file_mb_s\": {:.1}, \"first_file_s\": {:.2}}}",
         frames as f64 / secs, bytes as f64 * 8.0 / 1e6 / secs,

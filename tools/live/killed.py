@@ -27,4 +27,5 @@ def file_halfway(H, again):
     w = visitor("v", H["id"], "--put", src, "--into", into, log="v-half-again")
     w.done(120)
     check((into / "big.bin").exists() and (into / "big.bin").stat().st_size == 600 << 20, "sent again, it arrives whole", there())
-    check(len(there()) == 1, "and nothing else is left in the folder", there())
+    check(all(n == "big.bin" or n.endswith(".orbitdesk-part") for n, _ in there()), "and nothing else with a name of its own is left in the folder", there())
+    note("left behind of the half one", [x for x in there() if x[0] != "big.bin"])

@@ -6,7 +6,7 @@ from x11 import *
 packages(*BASE, "libvulkan1", "libegl1", "libgles2")
 H = {}
 MARK = (255, 0, 255)
-AT = (1100, 300)
+AT = (700, 420)
 NO_VK = dict(VK_ICD_FILENAMES="/nowhere.json", VK_DRIVER_FILES="/nowhere.json")
 KINDS = {
     "software Vulkan (lavapipe)": {},
@@ -27,17 +27,27 @@ def begin():
     ImageDraw.Draw(im).rectangle((AT[0] - 15, AT[1] - 15, AT[0] + 15, AT[1] + 15), fill=MARK)
     im.save(WORK / "root.png")
     on(d, f"display -window root {WORK}/root.png")
-    b = ROOT / "tools/live/bench/target/release/bench"
-    if b.exists():
-        Proc([b, "paint", "3600", "60"], "paint", dict(os.environ, DISPLAY=d))
     H["p"], H["id"] = host("host", DISPLAY=d)
 
 
+def paint(on_):
+    """A part of the host's screen that changes 60 times a second, or not: its colours are like the square's now and then."""
+    if H.get("paint"):
+        H["paint"].stop()
+    H["paint"] = Proc([ROOT / "tools/live/bench/target/release/bench", "paint", "3600", "60"], "paint", dict(os.environ, DISPLAY=H["hd"])) if on_ else None
+    time.sleep(1.5)
+
+
 def find_mark(f, box):
-    im = image(f).crop(box)
+    """The middle of the square: where such pixels lie thickest."""
+    im = image(f).crop(tuple(map(int, box)))
     px = im.load()
-    pts = [(x, y) for y in range(0, im.height, 2) for x in range(0, im.width, 2) if all(abs(a - b) < 70 for a, b in zip(px[x, y], MARK))]
-    return (box[0] + sum(p[0] for p in pts) / len(pts), box[1] + sum(p[1] for p in pts) / len(pts)) if len(pts) > 3 else None
+    pts = [(x, y) for y in range(0, im.height, 2) for x in range(0, im.width, 2) if all(abs(a - b) < 60 for a, b in zip(px[x, y], MARK))]
+    if len(pts) < 6:
+        return None
+    near = lambda p, r: [q for q in pts if abs(q[0] - p[0]) <= r and abs(q[1] - p[1]) <= r]
+    best = near(max(pts[:: max(1, len(pts) // 400)], key=lambda p: len(near(p, 8))), 24)
+    return box[0] + sum(p[0] for p in best) / len(best), box[1] + sum(p[1] for p in best) / len(best)
 
 
 def cpu(pid):
@@ -88,6 +98,7 @@ def styles(w, what):
 
 
 def one(what, env, n):
+    paint(True)
     quiet_config(f"vis{n}", default_password=PW)
     w = Win(f"vis{n}", xvfb(92 + n), **env)
     w.shot(f"nogpu-home-{n}")
@@ -102,6 +113,7 @@ def one(what, env, n):
         r = rate(w.d, x + 72 + (W_ - 72) * 0.3, y + 62 + (H_ - 62) * 0.5)
         t = time.time() - t
         note(f"{what}: pictures a second (looks a second), processor in per cent of one core: visitor, host", (r, round(100 * (cpu(w.p.pid) - a) / t), round(100 * (cpu(H["p"].pid) - b) / t)))
+        paint(False)
         styles(w, what)
     w.p.stop()
 

@@ -210,6 +210,13 @@ class Win:
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.find("Password Required", t=8):
             type_text(PW)
             key("return", 1)
+            got = until(lambda: re.search(r"connected to", self.p.text()[since:]), 6)
+            check(got, "Enter in the password window sends the password")
+            if not got:
+                b = self.find("Remember password", t=2)
+                # White on orange, which the reader of words misses: below it, at the right.
+                click_at(b[0] + 128, b[1] + 56, 2)
+                shot("mac-password-ok")
         dismiss(2)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             shot("not-connected")

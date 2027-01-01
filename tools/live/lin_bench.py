@@ -57,6 +57,9 @@ def begin_():
 
 def watch(v, secs, *more):
     c, out = sh([BENCH, "watch", f"127.0.0.1:{PORT[v]}", PW, str(secs), *more], secs + 40, quiet=True)
+    for l in out.splitlines():
+        if "slow answers" in l:
+            say(v, *more, l)
     try:
         return json.loads(out.strip().splitlines()[-1])
     except Exception:
@@ -118,14 +121,15 @@ def one(v, d):
                 add(f"{n}: age of a picture, 95 %, ms", v, r["age95"], "less")
             add(f"{n}: answer to a ping, median ms", v, r["rtt50"], "less")
             add(f"{n}: answer to a ping, 99 %, ms", v, r["rtt99"], "less")
-    for n, more in (("sound alone", []), ("sound during a download", [f"get={SHM}/src.bin"])):
-        r = watch(v, s, "jpeg", "30", "sound", *more)
+    for n, more in (("sound alone", ["sound"]), ("sound during a download", ["sound", f"get={SHM}/src.bin"]), ("a download without sound", [f"get={SHM}/src.bin"])):
+        r = watch(v, s, "jpeg", "30", *more)
         if r:
-            add(f"{n}: packets a second (50 wanted)", v, round(r["audio"] / s, 2), "more")
-            add(f"{n}: packets lost", v, r["audio_lost"], "less")
-            add(f"{n}: longest gap, ms", v, r["gap_max"], "less")
-            add(f"{n}: gap, 99 %, ms", v, r["gap99"], "less")
-            if more:
+            if "sound" in more:
+                add(f"{n}: packets a second (50 wanted)", v, round(r["audio"] / s, 2), "more")
+                add(f"{n}: packets lost", v, r["audio_lost"], "less")
+                add(f"{n}: longest gap, ms", v, r["gap_max"], "less")
+                add(f"{n}: gap, 99 %, ms", v, r["gap99"], "less")
+            if len(more) > 1 or "sound" not in more:
                 add(f"{n}: file, MB/s", v, r["file_mb_s"], "more")
                 add(f"{n}: pictures a second", v, r["fps"], "more")
                 add(f"{n}: answer to a ping, median ms", v, r["rtt50"], "less")

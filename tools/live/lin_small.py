@@ -32,20 +32,20 @@ def names_and_this_computers_screen():
     w = Win("plate", xvfb(82, "1200x800"))
     time.sleep(2)
     w.shot("plate-0")
-    for _ in range(14):
-        # Along the window with Tab until the plate has the keyboard: an arrow then turns it.
-        a = image(w.shot("look")).resize((240, 160))
-        w.key("Right", wait=1.6)
-        b = image(w.shot("look")).resize((240, 160))
-        moved = sum(1 for p, q in zip(a.getdata(), b.getdata()) if max(abs(x - y) for x, y in zip(p, q)) > 24) / 38400
-        if moved > 0.02:
-            break
-        w.key("Tab", wait=0.3)
-    check(moved > 0.02, "the arrow keys turn the plate", round(moved, 3))
+    # A click on the computer in front gives the plate the keyboard: an arrow then turns it.
+    f = w.shot("look")
+    p = [q for q in (where(f, "Office PC", n) for n in range(3)) if q and q[1] > 500]
+    w.at(*(p[0][0], p[0][1] + 60) if p else (525, 620), wait=1.5)
+    last = image(w.shot("look")).resize((240, 160))
+    turned = 0
     for i in range(8):
+        w.key("Right", wait=1.8)
         f = w.shot(f"plate-{i + 1}")
+        im = image(f).resize((240, 160))
+        turned += sum(1 for p, q in zip(im.getdata(), last.getdata()) if max(abs(x - y) for x, y in zip(p, q)) > 24) / 38400 > 0.01
+        last = im
         note(f"turn {i + 1}: names read", [n for n in NAMES if where(f, n)])
-        w.key("Right", wait=1.6)
+    check(turned == 8, "each arrow key turns the plate", turned)
     w.p.stop()
 
 

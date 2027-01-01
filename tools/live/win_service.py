@@ -113,6 +113,18 @@ def sas_from_session_0():
     time.sleep(3)
 
 
+def really(name):
+    """What is on Windows' own screen, taken by this script and not by the program."""
+    o = OUT / f"really-{name}"
+    sh(f'schtasks /create /tn live-look /tr "\\"{sys.executable}\\" \\"{ROOT}\\tools\\live\\winlogon.py\\" spawn {this_session()} {o}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-look', quiet=True)
+    until(lambda: pathlib.Path(f"{o}.txt").exists(), 15, 0.3)
+    time.sleep(0.5)
+    t = pathlib.Path(f"{o}.txt").read_text(encoding="utf-8") if pathlib.Path(f"{o}.txt").exists() else "nothing: " + (pathlib.Path(f"{o}.spawn.txt").read_text() if pathlib.Path(f"{o}.spawn.txt").exists() else "not started")
+    p = pathlib.Path(f"{o}.png")
+    note(f"really on the screen ({name})", (mostly(p) if p.exists() else None, t))
+    return p
+
+
 logonui = lambda: "LogonUI.exe" in sh("tasklist", quiet=True)[1]
 
 
@@ -150,13 +162,20 @@ def locked_screen():
     reach("the visitor sees the lock screen", name="lock-screen")
     said = act("ctrl-alt-del", "v-lock-cad")
     note("Ctrl+Alt+Del on the lock screen: what is said", re.findall(r"CtrlAltDel[^\n]*|[^\n]*Ctrl[^\n]*", said))
+    really("lock-password")
     reach("the visitor sees the place for the password", name="lock-password")
     if not unlock("locked: the visitor presses Ctrl+Alt+Del, types the password, and it is unlocked"):
         sas_from_session_0()
+        really("lock-password-control")
         reach("control: after the call from session 0 the visitor sees the place for the password", name="lock-password-control")
+        time.sleep(5)
+        reach("control: and some seconds later", name="lock-password-control-later")
+        really("lock-password-control-later")
         unlock("control: with Ctrl+Alt+Del from session 0 the typed password unlocks")
+    really("unlocked")
     reach("and sees the desktop again", name="unlocked")
     said = act("ctrl-alt-del", "v-cad")
+    really("cad-screen")
     reach("the visitor sees what Ctrl+Alt+Del brought", name="cad-screen")
     note("Ctrl+Alt+Del on the desktop: what is said", re.findall(r"CtrlAltDel[^\n]*|[^\n]*Ctrl[^\n]*", said))
     if not check(logonui(), "Ctrl+Alt+Del on the desktop brings Windows' own screen"):
