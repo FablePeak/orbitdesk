@@ -17,6 +17,8 @@ def console():
     get = lambda p: b.open(base + p).read().decode()
     post = lambda p, **f: b.open(base + p, urllib.parse.urlencode(f).encode()).read().decode()
     post("/login", csrf=csrf(get("/login")), username="admin", password="live-admin-pass-9")
+    p = "/account/password"
+    post(p, csrf=csrf(get(p)), current="live-admin-pass-9", new="live-admin-pass-10", new2="live-admin-pass-10")
     H["get"], H["post"], H["csrf"] = get, post, csrf
 
 

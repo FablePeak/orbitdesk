@@ -107,9 +107,9 @@ class Win:
         return None
 
     def geo(self, w=None):
-        out = on(self.d, ["xdotool", "getwindowgeometry", "--shell", w or self.id])[1]
-        g = dict(re.findall(r"(\w+)=(-?\d+)", out))
-        return tuple(int(g[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
+        # Not xdotool's own answer: it counts the window manager's frame twice.
+        out = on(self.d, ["xwininfo", "-id", w or self.id])[1]
+        return tuple(int(re.search(k + r":\s+(-?\d+)", out).group(1)) for k in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"))
 
     def shot(self, name):
         return shot(name, self.d)
@@ -171,23 +171,29 @@ class Win:
 
     # --- the program's own places (window 1120x720) ---
     def home(self):
-        self.click(36, 99, wait=1)
+        self.click(36, 96, wait=1)
 
     def connect(self, hid, pw=PW, t=20):
         """Types the other computer's ID on Home and connects; the password comes from the settings."""
         self.home()
-        p = self.click_text("Connect", must=False)
-        x, y = self.id_box()
-        self.at(x, y)
-        self.type(hid)
+        self.enter(hid)
+        since = len(self.p.text())
         self.key("Return", wait=1)
-        return until(lambda: re.search(r"connected to", self.p.text()), t)
+        if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
+            self.shot("not-connected")
+            raise RuntimeError(f"no session with {hid}; the window says: {text_of(self.shot('look'))[:400]}; the log: {self.p.text()[since:][-400:]}")
+        time.sleep(1.5)
+        return True
 
-    def id_box(self):
-        f = self.shot("look")
-        p = where(f, "Control Remote Desktop")
-        assert p, "no panel to connect with: " + text_of(f)[:400]
-        return p[0], p[1] + 48
+    def enter(self, hid):
+        """An ID into the box on Home, in place of what is there."""
+        self.click(243, 131)
+        self.key("ctrl+a", "BackSpace", wait=0.2)
+        self.type(hid)
+
+    def more_ways(self):
+        """The arrow right of Connect."""
+        self.click(352, 190, wait=0.9)
 
     TOOLS = ["displays", "picture", "keyboard", "call", "sound", "record", "privacy", "actions", "chat", "files", "pin", "disconnect"]
 

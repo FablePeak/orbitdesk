@@ -54,6 +54,10 @@
   {
    "name": "win-start",
    "run": "ls -lR prog"
+  },
+  {
+   "name": "win-actions",
+   "run": "python tools/live/win_actions.py"
   }
  ],
  "macos": [

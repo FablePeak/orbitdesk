@@ -69,15 +69,12 @@ def switch_in_settings():
     p = where(f, "Start with the system")
     if not check(p, "Settings has Start with the system", text_of(f)[:500]):
         return
-    for x in (p[0], p[0] + 300):
-        w.at(p[0], p[1], wait=3)
-        if UNIT.exists():
-            break
+    w.click(884, 385, wait=3)
     f = w.shot("service-on")
     check(UNIT.exists(), "switched on: the service is written", sc("systemctl --user is-enabled orbitdesk; systemctl --user is-active orbitdesk", True)[1])
     note("words", text_of(f)[:500])
     say(UNIT.read_text() if UNIT.exists() else "no unit")
-    w.at(p[0], p[1], wait=3)
+    w.click(884, 385, wait=3)
     w.shot("service-off")
     check(not UNIT.exists() and "could not be found" in sc("systemctl --user status orbitdesk", True)[1], "switched off: nothing is left of it", sc("systemctl --user status orbitdesk; ls -R ~/.config/systemd", True)[1])
     w.p.stop()
@@ -114,7 +111,7 @@ def user_service():
     check("not running" in own("service", "status")[1], "service stop", out)
     own("service", "start")
     c, out = own("service", "uninstall")
-    check(c == 0 and not UNIT.exists() and not sh("pgrep -f 'host --service'", quiet=True)[1].strip(), "service uninstall: no file, no program left", out)
+    check(c == 0 and not UNIT.exists() and not sh("pgrep -f '[h]ost --service'", quiet=True)[1].strip(), "service uninstall: no file, no program left", out)
     sh(f"ls -laR {HOME}/.config/systemd/user")
     note("status after", own("service", "status")[1])
 
@@ -153,16 +150,18 @@ def system_service():
     reach("a session after the system came up again")
     sh("sudo journalctl -u orbitdesk -n 30 --no-pager")
     c, out = sh(["sudo", app(), "service", "uninstall"], 60)
-    check(c == 0 and not os.path.exists("/etc/systemd/system/orbitdesk.service") and not sh("pgrep -f 'host --service'", quiet=True)[1].strip(), "uninstall: nothing left of the system's service", sh("systemctl status orbitdesk; ls -la /etc/systemd/system/graphical.target.wants", quiet=True)[1])
+    check(c == 0 and not os.path.exists("/etc/systemd/system/orbitdesk.service") and not sh("pgrep -f '[h]ost --service'", quiet=True)[1].strip(), "uninstall: nothing left of the system's service", sh("systemctl status orbitdesk; ls -la /etc/systemd/system/graphical.target.wants", quiet=True)[1])
 
 
 @part
 def package_removed():
     """The package goes while the service is on."""
     own("service", "install", quiet=True)
+    sh(["sudo", "--preserve-env=SUDO_USER", app(), "service", "install", "--system", "--user", ME], 60)
     sh("sudo apt-get remove -y -qq orbitdesk 2>&1 | tail -3")
     time.sleep(4)
-    note("after the package was removed", sc("systemctl --user is-active orbitdesk; systemctl --user is-enabled orbitdesk; pgrep -af orbitdesk; ls ~/.config/systemd/user", True)[1])
+    note("after the package was removed", sc("systemctl --user is-active orbitdesk; systemctl --user is-enabled orbitdesk; pgrep -af '[o]rbitdesk host'; ls ~/.config/systemd/user; systemctl is-active orbitdesk; systemctl is-enabled orbitdesk; ls -l /etc/systemd/system/orbitdesk.service", True)[1])
+    reach("still reachable after the package was removed", 3)
 
 
 if __name__ == "__main__":

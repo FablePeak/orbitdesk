@@ -69,9 +69,9 @@ def differs(a, b):
 
 def moving(w, name):
     """How much is still on its way in the half second after going to another place."""
-    w.click(36, 159, wait=1.5)
+    w.click(36, 155, wait=1.5)
     gx, gy, *_ = w.geo()
-    on(w.d, ["xdotool", "mousemove", str(gx + 36), str(gy + 99)])
+    on(w.d, ["xdotool", "mousemove", str(gx + 36), str(gy + 96)])
     time.sleep(0.5)
     on(w.d, ["xdotool", "click", "1"])
     fs = frames(w.d, 8, 0, name)
@@ -212,19 +212,9 @@ def menu_of_front(w):
 def rdp():
     """No Remote Desktop app, then a stand-in that says what it was given and speaks through the tunnel."""
     w = H["w"]
-    x, y = w.id_box()
-    w.at(x, y)
-    w.type(H["id"])
-    p = w.click_text("Connect", must=False, t=1)
-    f = w.shot("rdp-home")
-    # The button with the arrow right of Connect.
-    c = where(f, "Control Remote Desktop")
-    b = where(f, "Connect")
-    for dx in (150, 160, 140, 170, 130, 120):
-        w.at(c[0] + dx, (b or (0, c[1] + 95))[1], wait=0.8)
-        if where(w.shot("look"), "RDP"):
-            break
-        w.key("Escape")
+    w.home()
+    w.enter(H["id"])
+    w.more_ways()
     w.shot("rdp-menu")
     if not check(where(w.shot("look"), "RDP"), "More ways to connect has RDP", text_of(w.shot("look"))[:400]):
         return
@@ -265,16 +255,9 @@ open({str(WORK / "rdp.txt")!r}, "a").write("closed\\n")
 """)
     (b / "xfreerdp3").chmod(0o755)
     w = Win("visitor", xvfb(96), PATH=f"{b}:{os.environ['PATH']}")
-    x, y = w.id_box()
-    w.at(x, y)
-    w.type(H["id"])
-    f = w.shot("look")
-    c, b_ = where(f, "Control Remote Desktop"), where(f, "Connect")
-    for dx in (150, 160, 140, 170, 130, 120):
-        w.at(c[0] + dx, (b_ or (0, c[1] + 95))[1], wait=0.8)
-        if where(w.shot("look"), "RDP"):
-            break
-        w.key("Escape")
+    w.home()
+    w.enter(H["id"])
+    w.more_ways()
     w.click_text("RDP", wait=5)
     w.shot("rdp-client")
     t = (WORK / "rdp.txt").read_text() if (WORK / "rdp.txt").exists() else ""

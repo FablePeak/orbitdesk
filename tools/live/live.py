@@ -70,6 +70,9 @@ def main():
                 shot(f"broke-{f.__name__}")
             except Exception:
                 pass
+            if f.__name__ == "begin":
+                say("the start broke, so the rest would show nothing")
+                break
     Proc.end_all()
     (OUT / "results.json").write_text(json.dumps(RESULTS, indent=1, ensure_ascii=False), encoding="utf-8")
     bad = [r for r in RESULTS if r[0] in ("FAIL", "BROKE")]
@@ -90,6 +93,8 @@ class Proc:
     def __init__(self, args, log, env=None, cwd=None):
         self.path = OUT / f"{log}.log"
         self.f = open(self.path, "ab")
+        # The log may hold an earlier program's words: only its own count.
+        self.start = self.path.stat().st_size
         kw = {} if WIN else {"start_new_session": True}
         self.p = subprocess.Popen([str(a) for a in args], stdout=self.f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, cwd=cwd, **kw)
         Proc.all.append(self)
@@ -99,7 +104,7 @@ class Proc:
         return self.p.pid
 
     def text(self):
-        t = self.path.read_bytes().decode("utf-8", "replace")
+        t = self.path.read_bytes()[self.start:].decode("utf-8", "replace")
         return re.sub(r"\x1b\[[0-9;]*m", "", t)
 
     def alive(self):
