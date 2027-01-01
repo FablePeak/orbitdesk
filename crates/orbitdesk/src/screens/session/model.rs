@@ -458,6 +458,19 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
                 toast(words!("session.callEnded").to_string(), &mut out);
             }
         }
+        Event::CopyTooBig { there: false } => toast(words!("session.copyTooBig").to_string(), &mut out),
+        Event::CopyTooBig { there: true } => toast(words!("session.copyTooBigThere").to_string(), &mut out),
+        Event::Displays(displays) => {
+            // As over there: the one shown stays, or the last there is. The
+            // sizes each can switch to come after.
+            let shown = s.display.min(displays.len().saturating_sub(1) as u8);
+            if shown != s.display {
+                s.display = shown;
+                s.cursor = None;
+            }
+            s.resolutions.clear();
+            s.displays = displays;
+        }
         Event::Resolutions { display, current, list } => {
             if let Some(d) = s.displays.iter_mut().find(|d| d.index == display) {
                 (d.width, d.height) = current;
@@ -602,6 +615,36 @@ mod tests {
         assert!(s.connected && s.display == 1);
         assert_eq!(effects.len(), 1, "{effects:?}");
         assert!(matches!(effects[0], Effect::Send(Msg::SetQuality { .. })));
+    }
+
+    #[test]
+    fn the_display_shown_follows_the_displays_there_are() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        apply(&mut s, &Setup::default(), Instant::now(), connected(vec![display(0, true), display(1, false)]));
+        s.display = 1;
+        s.resolutions.insert(1, ((1920, 1080), vec![(1920, 1080), (1280, 720)]));
+        // The one shown is unplugged: the last there is, and no old sizes.
+        apply(&mut s, &Setup::default(), Instant::now(), Event::Displays(vec![display(0, true)]));
+        assert!(s.display == 0 && s.displays.len() == 1 && s.resolutions.is_empty());
+        // Plugged in again: the one shown stays.
+        apply(&mut s, &Setup::default(), Instant::now(), Event::Displays(vec![display(0, true), display(1, false)]));
+        assert!(s.display == 0 && s.displays.len() == 2);
+    }
+
+    #[test]
+    fn a_copy_too_big_to_share_is_said_for_whose_it_was() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        let mut said = |there| match &apply(&mut s, &Setup::default(), Instant::now(), Event::CopyTooBig { there })[..] {
+            [Effect::Toast(words)] => words.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_ne!(said(false), said(true));
     }
 
     #[test]

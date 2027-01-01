@@ -413,8 +413,9 @@ Not done or not tested, by system:
   run. The service doesn't switch to the login or lock screen's secure
   desktop yet, so the login screen isn't shared. Ctrl+Alt+Del is the real
   secure attention sequence only when the host runs as the service (SendSAS,
-  allowed by the SoftwareSASGeneration policy the install sets); otherwise the keys
-  are sent, which Windows ignores. Privacy mode uses
+  called by the service itself when its host asks, and allowed by the
+  SoftwareSASGeneration policy the install sets); otherwise the keys are sent,
+  which Windows ignores. Privacy mode uses
   `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 or later).
 - macOS: never built or run here. Privacy mode is a black window made by a
   small JavaScript for Automation script through `osascript`, and the visitor

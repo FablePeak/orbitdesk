@@ -169,6 +169,8 @@ impl Core {
 }
 
 pub struct State {
+    /// A text copied here was too big to share: the window says it once.
+    pub copy_too_big: bool,
     pub cfg: Config,
     pub link: Link,
     pub id: Option<String>,
@@ -196,6 +198,9 @@ pub struct State {
     /// Tests stand in a display that sleeps, which gives no pictures.
     #[cfg(test)]
     pub screen_asleep: bool,
+    /// Tests stand in the displays, which they can't plug or unplug.
+    #[cfg(test)]
+    pub screens: Option<Vec<orbitdesk_proto::msg::DisplayInfo>>,
 }
 
 pub struct SwitchToken {
@@ -278,6 +283,9 @@ impl Core {
                 online: Default::default(),
                 #[cfg(test)]
                 screen_asleep: false,
+                copy_too_big: false,
+                #[cfg(test)]
+                screens: None,
             }),
             to_server: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),

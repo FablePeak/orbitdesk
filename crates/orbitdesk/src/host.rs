@@ -13,7 +13,7 @@ use std::{
 };
 use orbitdesk_proto::{
     crypto,
-    msg::{HostInfo, Msg, Permissions, RemoteAction, SessionKind},
+    msg::{DisplayInfo, HostInfo, Msg, Permissions, RemoteAction, SessionKind},
     rendezvous::{AuditEvent, Controller, RelayInfo, ToServer},
     transport,
 };
@@ -154,6 +154,23 @@ fn kind_refused(kind: SessionKind, p: Permissions) -> Option<&'static str> {
     }
 }
 
+/// The displays there are to show now.
+#[cfg(test)]
+fn screens(core: &CoreRef) -> Vec<DisplayInfo> {
+    let stand_in = core.state.lock().unwrap().screens.clone();
+    stand_in.unwrap_or_else(capture::displays)
+}
+
+#[cfg(not(test))]
+fn screens(_: &CoreRef) -> Vec<DisplayInfo> {
+    capture::displays()
+}
+
+/// The sizes each display that can switch has.
+fn all_modes() -> Vec<(u8, crate::resolution::Modes)> {
+    (0..capture::displays().len()).filter_map(|i| crate::resolution::modes(i).map(|m| (i as u8, m))).filter(|(_, m)| m.list.len() > 1).collect()
+}
+
 /// A test's stand-in for a display that sleeps.
 #[cfg(test)]
 fn asleep(core: &CoreRef) -> bool {
@@ -264,9 +281,10 @@ async fn serve(
     let cfg = core.cfg();
     // Small messages only until the controller is let in.
     e.rx.set_max_message(orbitdesk_proto::secure::PRE_AUTH_MAX_MESSAGE);
-    let Some(Msg::Hello { kind, name, from_id, .. }) = recv_timeout(&mut e.rx, 15).await? else {
+    let Some(Msg::Hello { kind, name, from_id, version, .. }) = recv_timeout(&mut e.rx, 15).await? else {
         bail!("expected hello");
     };
+    let takes_changes = version.ends_with(orbitdesk_proto::msg::TAKES_CHANGES);
     if expected.is_some_and(|k| k != kind) {
         bail!("session kind mismatch");
     }
@@ -505,7 +523,7 @@ async fn serve(
         }
     }
 
-    let displays = if kind == SessionKind::Camera { tokio::task::spawn_blocking(crate::camera::list).await? } else if wayland_screen() { Vec::new() } else { capture::displays() };
+    let displays = if kind == SessionKind::Camera { tokio::task::spawn_blocking(crate::camera::list).await? } else if wayland_screen() { Vec::new() } else { screens(&core) };
     if kind == SessionKind::Camera && displays.is_empty() {
         info!("refused {who}: no camera");
         e.tx.send(&refuse("this computer has no camera")).await?;
@@ -537,6 +555,10 @@ async fn serve(
     } else {
         displays
     };
+    // What the other side's menu lists, to tell them when it changes. The
+    // Wayland portal shares what was picked when it was asked.
+    let mut listed = displays.clone();
+    let relists = takes_changes && perms.view && matches!(kind, SessionKind::Control | SessionKind::View) && !wayland_screen();
     let cfg_id = core.state.lock().unwrap().id.clone().unwrap_or_default();
     e.tx.send(&Msg::AuthResult {
         ok: true,
@@ -765,11 +787,8 @@ async fn serve(
     let result: Result<()> = async {
         update_audio!();
         if kind == SessionKind::Control && perms.input {
-            let all = tokio::task::spawn_blocking(|| (0..capture::displays().len()).filter_map(|i| crate::resolution::modes(i).map(|m| (i, m))).collect::<Vec<_>>()).await?;
-            for (i, m) in all {
-                if m.list.len() > 1 {
-                    out.send(Msg::Resolutions { display: i as u8, current: m.current, list: m.list })?;
-                }
+            for (i, m) in tokio::task::spawn_blocking(all_modes).await? {
+                out.send(Msg::Resolutions { display: i, current: m.current, list: m.list })?;
             }
         }
         // "Auto disconnect after inactivity": nothing from the other side
@@ -789,6 +808,7 @@ async fn serve(
                 });
             });
         }
+        let mut display_check = tokio::time::interval(Duration::from_secs(2));
         let mut print_check = tokio::time::interval(Duration::from_secs(1));
         let mut print_seen = None;
         // Held while what is printed here is for this session to have.
@@ -798,10 +818,37 @@ async fn serve(
             // the next waits its turn. What they send is heard meanwhile, as
             // long as the answers to it don't pile up.
             let (free, room) = (out.unsent() == 0, out.unsent() < 64);
+            // Sound doesn't: it is queued behind the little that waits, ahead
+            // of the next piece of a file, or it would be dropped by the time
+            // its turn came.
+            let soon = out.unsent() < 8;
             tokio::select! {
                 _ = cancel.notified() => break,
                 _ = out.queue.closed() => return Err(out.error()),
                 _ = out.sent.notified(), if !free => {}
+                _ = display_check.tick(), if relists && free => {
+                    let now = tokio::task::spawn_blocking({
+                        let core = core.clone();
+                        move || screens(&core)
+                    })
+                    .await?;
+                    // None at all is a screen that sleeps: what was there comes back.
+                    if !now.is_empty() && now != listed {
+                        info!("the displays changed: {} now", now.len());
+                        // The one shown, or the last there is.
+                        let last = now.len() as u32 - 1;
+                        ctl.display.fetch_min(last, Ordering::Relaxed);
+                        ctl.relist.store(true, Ordering::Release);
+                        ctl.force_full.store(true, Ordering::Release);
+                        out.send(Msg::Displays(now.clone()))?;
+                        if kind == SessionKind::Control && perms.input {
+                            for (i, m) in tokio::task::spawn_blocking(all_modes).await? {
+                                out.send(Msg::Resolutions { display: i, current: m.current, list: m.list })?;
+                            }
+                        }
+                        listed = now;
+                    }
+                }
                 _ = print_check.tick(), if printing && free => {
                     let allowed = live.lock().unwrap().printer;
                     if allowed != attending.is_some() {
@@ -874,7 +921,7 @@ async fn serve(
                         take_back!();
                     }
                 }
-                Some(p) = voice_rx.recv(), if free => if voice.is_some() { out.send(Msg::Voice(p))? },
+                Some(p) = voice_rx.recv(), if soon => if voice.is_some() { out.send(Msg::Voice(p))? },
                 Some(ev) = term_rx.recv(), if free => match ev {
                     crate::term::Ev::Data(d) => out.send(Msg::TermData(d))?,
                     crate::term::Ev::Exit(code) => {
@@ -903,6 +950,17 @@ async fn serve(
                     if perms.clipboard {
                         match c {
                             Content::Text(t) => out.send(Msg::Clipboard(t))?,
+                            // Said where it was copied: in this app's window,
+                            // or where there is none, to the other side.
+                            Content::TooBig if core.ui.load(Ordering::Relaxed) => {
+                                core.state.lock().unwrap().copy_too_big = true;
+                                core.changed();
+                            }
+                            Content::TooBig => {
+                                if takes_changes {
+                                    out.send(Msg::ClipboardTooBig)?;
+                                }
+                            }
                             Content::Image(png) => {
                                 let n = png.len().div_ceil(crate::clipboard::IMAGE_CHUNK);
                                 for (i, part) in png.chunks(crate::clipboard::IMAGE_CHUNK).enumerate() {
@@ -953,7 +1011,7 @@ async fn serve(
                         Ev::Incoming { .. } => {}
                     }
                 }
-                Some(p) = audio_rx.recv(), if free => {
+                Some(p) = audio_rx.recv(), if soon => {
                     if let Some(r) = rec.as_mut() {
                         r.audio(&p);
                     }

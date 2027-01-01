@@ -181,6 +181,28 @@ fn loopback_device() -> Result<(cpal::Device, cpal::StreamConfig, cpal::SampleFo
     }
 }
 
+/// Sound in packets of about 20 ms. PulseAudio, left to itself, hands it over
+/// in lumps seconds apart, of which only the last part is heard; Windows and
+/// macOS do so every 10 ms or so.
+fn short_buffer(mut cfg: cpal::StreamConfig) -> cpal::StreamConfig {
+    if cfg!(target_os = "linux") {
+        cfg.buffer_size = cpal::BufferSize::Fixed(cfg.sample_rate / 50);
+    }
+    cfg
+}
+
+/// Opens a stream `with` `cfg`, or with the system's own buffer where a fixed
+/// size is refused.
+fn open<S, E: std::fmt::Display>(cfg: cpal::StreamConfig, mut with: impl FnMut(cpal::StreamConfig) -> std::result::Result<S, E>) -> std::result::Result<S, E> {
+    match with(cfg) {
+        Err(e) if cfg.buffer_size != cpal::BufferSize::Default => {
+            warn!("a sound buffer of {:?} was refused ({e}), taking the system's", cfg.buffer_size);
+            with(cpal::StreamConfig { buffer_size: cpal::BufferSize::Default, ..cfg })
+        }
+        opened => opened,
+    }
+}
+
 /// Records the speakers until dropped. Packets go to `out`.
 pub struct Capture {
     stop: Arc<AtomicBool>,
@@ -230,10 +252,10 @@ impl Capture {
 fn build_input(dev: &cpal::Device, cfg: &cpal::StreamConfig, fmt: cpal::SampleFormat, tx: std_mpsc::SyncSender<Vec<f32>>) -> Result<cpal::Stream> {
     let err = |e: cpal::Error| warn!("sound capture: {e}");
     macro_rules! build {
-        ($t:ty, $conv:expr) => {{
+        ($cfg:expr, $t:ty, $conv:expr) => {{
             let tx = tx.clone();
             dev.build_input_stream::<$t, _, _>(
-                cfg.clone(),
+                $cfg,
                 move |data: &[$t], _: &cpal::InputCallbackInfo| {
                     let v: Vec<f32> = data.iter().map(|s| $conv(*s)).collect();
                     // Full means the encoder fell behind: drop rather than block the sound card.
@@ -244,14 +266,16 @@ fn build_input(dev: &cpal::Device, cfg: &cpal::StreamConfig, fmt: cpal::SampleFo
             )
         }};
     }
-    let s = match fmt {
-        cpal::SampleFormat::F32 => build!(f32, |s: f32| s),
-        cpal::SampleFormat::I16 => build!(i16, |s: i16| s as f32 / 32768.0),
-        cpal::SampleFormat::I32 => build!(i32, |s: i32| s as f32 / 2147483648.0),
-        cpal::SampleFormat::U16 => build!(u16, |s: u16| (s as f32 - 32768.0) / 32768.0),
-        f => return Err(anyhow!("the sound device uses a sample format Orbitdesk can't read ({f})")),
-    };
-    s.map_err(|e| anyhow!("can't record the sound output: {e}"))
+    if !matches!(fmt, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::I32 | cpal::SampleFormat::U16) {
+        return Err(anyhow!("the sound device uses a sample format Orbitdesk can't read ({fmt})"));
+    }
+    open(*cfg, |cfg| match fmt {
+        cpal::SampleFormat::I16 => build!(cfg, i16, |s: i16| s as f32 / 32768.0),
+        cpal::SampleFormat::I32 => build!(cfg, i32, |s: i32| s as f32 / 2147483648.0),
+        cpal::SampleFormat::U16 => build!(cfg, u16, |s: u16| (s as f32 - 32768.0) / 32768.0),
+        _ => build!(cfg, f32, |s: f32| s),
+    })
+    .map_err(|e| anyhow!("can't record the sound output: {e}"))
 }
 
 /// The default microphone.
@@ -264,6 +288,7 @@ fn mic_device() -> Result<(cpal::Device, cpal::StreamConfig, cpal::SampleFormat)
 
 fn capture_thread(stop: Arc<AtomicBool>, out: mpsc::Sender<Vec<u8>>, ready: &std_mpsc::Sender<Result<()>>, mic: bool) -> Result<()> {
     let (dev, cfg, fmt) = if mic { mic_device()? } else { loopback_device()? };
+    let cfg = short_buffer(cfg);
     let name = dev.description().map(|d| d.name().to_string()).unwrap_or_default();
     let (tx, rx) = std_mpsc::sync_channel::<Vec<f32>>(64);
     let stream = build_input(&dev, &cfg, fmt, tx)?;
@@ -410,6 +435,7 @@ fn playback_thread(rx: std_mpsc::Receiver<Vec<u8>>, ready: &std_mpsc::Sender<Res
     let host = cpal::default_host();
     let dev = host.default_output_device().ok_or_else(|| anyhow!("this computer has no sound output"))?;
     let (cfg, fmt) = output_config(&dev)?;
+    let cfg = short_buffer(cfg);
     let ch = cfg.channels as usize;
     let rate = cfg.sample_rate;
     // 60 ms before starting, at most 300 ms behind.
@@ -418,10 +444,10 @@ fn playback_thread(rx: std_mpsc::Receiver<Vec<u8>>, ready: &std_mpsc::Sender<Res
     let q = Arc::new(Mutex::new(Queue { buf: VecDeque::with_capacity(high * 2), filling: true }));
     let err = |e: cpal::Error| warn!("sound playback: {e}");
     macro_rules! build {
-        ($t:ty, $conv:expr) => {{
+        ($cfg:expr, $t:ty, $conv:expr) => {{
             let q = q.clone();
             dev.build_output_stream::<$t, _, _>(
-                cfg.clone(),
+                $cfg,
                 move |data: &mut [$t], _: &cpal::OutputCallbackInfo| {
                     let mut q = q.lock().unwrap();
                     if q.filling && q.buf.len() >= low {
@@ -445,13 +471,15 @@ fn playback_thread(rx: std_mpsc::Receiver<Vec<u8>>, ready: &std_mpsc::Sender<Res
             )
         }};
     }
-    let stream = match fmt {
-        cpal::SampleFormat::F32 => build!(f32, |v: f32| v),
-        cpal::SampleFormat::I16 => build!(i16, |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16),
-        cpal::SampleFormat::I32 => build!(i32, |v: f32| (v.clamp(-1.0, 1.0) as f64 * 2147483647.0) as i32),
-        cpal::SampleFormat::U16 => build!(u16, |v: f32| ((v.clamp(-1.0, 1.0) * 32767.0) + 32768.0) as u16),
-        f => return Err(anyhow!("the sound output uses a sample format Orbitdesk can't write ({f})")),
+    if !matches!(fmt, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::I32 | cpal::SampleFormat::U16) {
+        return Err(anyhow!("the sound output uses a sample format Orbitdesk can't write ({fmt})"));
     }
+    let stream = open(cfg, |cfg| match fmt {
+        cpal::SampleFormat::I16 => build!(cfg, i16, |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16),
+        cpal::SampleFormat::I32 => build!(cfg, i32, |v: f32| (v.clamp(-1.0, 1.0) as f64 * 2147483647.0) as i32),
+        cpal::SampleFormat::U16 => build!(cfg, u16, |v: f32| ((v.clamp(-1.0, 1.0) * 32767.0) + 32768.0) as u16),
+        _ => build!(cfg, f32, |v: f32| v),
+    })
     .map_err(|e| anyhow!("can't play sound: {e}"))?;
     stream.play().map_err(|e| anyhow!("can't play sound: {e}"))?;
     let mut dec = opus::Decoder::new(AUDIO_RATE, opus::Channels::Stereo).map_err(|e| anyhow!("opus: {e}"))?;
@@ -539,6 +567,25 @@ impl WavWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_buffer_size_gives_way_to_the_systems() {
+        let fixed = cpal::StreamConfig { channels: 2, sample_rate: 48_000, buffer_size: cpal::BufferSize::Fixed(960) };
+        let mut asked = Vec::new();
+        let got = open(fixed, |c| {
+            asked.push(c.buffer_size);
+            if c.buffer_size == cpal::BufferSize::Default { Ok(()) } else { Err("no") }
+        });
+        assert!(got.is_ok());
+        assert_eq!(asked, [cpal::BufferSize::Fixed(960), cpal::BufferSize::Default]);
+        // The system's own refused: there is nothing else to try.
+        let mut times = 0;
+        let got = open(cpal::StreamConfig { buffer_size: cpal::BufferSize::Default, ..fixed }, |_| {
+            times += 1;
+            Err::<(), _>("no")
+        });
+        assert!(got.is_err() && times == 1);
+    }
 
     #[test]
     fn opus_round_trip_keeps_a_tone() {

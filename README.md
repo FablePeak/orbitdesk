@@ -871,7 +871,9 @@ The power button in the toolbar has Insert Ctrl+Alt+Del, Lock the screen and
 Restart the computer (with a confirmation). After a restart the
 session waits for the computer and connects again on its own, which works
 when Orbitdesk runs there as a service. Ctrl+Alt+Del opens the real secure
-screen only when Windows runs Orbitdesk as a service; otherwise it sends the
+screen only when Windows runs Orbitdesk as a service (the host asks the
+service, which alone may press it, over a pipe nothing else can use);
+otherwise it sends the
 keys. Restart needs the Remote restart permission; lock needs that or
 Keyboard & mouse. `ORBITDESK_TEST_NO_REBOOT=1` makes restart only log what it
 would do (for tests).

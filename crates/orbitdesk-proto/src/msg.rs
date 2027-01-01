@@ -667,7 +667,19 @@ pub enum Msg {
         user: String,
         password: String,
     },
+    /// Host -> controller: the displays, after one was added, removed or
+    /// changed. Only to a controller that takes it (see [`TAKES_CHANGES`]).
+    Displays(Vec<DisplayInfo>),
+    /// Host -> controller: what was copied there is too big to share, said
+    /// where that computer has no window to say it in. Only to a controller
+    /// that takes it (see [`TAKES_CHANGES`]).
+    ClipboardTooBig,
 }
+
+/// At the end of `Hello`'s version: this controller takes the messages a host
+/// sends unasked that were added after 0.1.2. One without it would drop the
+/// session at them.
+pub const TAKES_CHANGES: &str = "+changes";
 
 /// Sound in sessions: Opus at this rate, in frames of this many samples per channel.
 pub const AUDIO_RATE: u32 = 48_000;

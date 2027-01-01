@@ -329,6 +329,7 @@ fn terminal_keys() -> KeyCapture {
 }
 
 pub fn terminal_view(session: Session) -> View {
+    let store = crate::screens::store::store();
     let state = session.state;
     let version = session.term_version;
     let lines = computed(move || {
@@ -368,7 +369,7 @@ pub fn terminal_view(session: Session) -> View {
     ));
     // The menu gives the keyboard back to the lines, which take none.
     let paste = move || {
-        session.paste_terminal();
+        session.paste_terminal(store);
         session.keys_back();
     };
     let grid = ui::context(grid, move || vec![Entry::plain(t!("session.paste"), paste)]);
@@ -408,7 +409,7 @@ pub fn terminal_view(session: Session) -> View {
             }
             let (ctrl, alt, shift, cmd) = (e.modifiers.ctrl, e.modifiers.alt, e.modifiers.shift, e.modifiers.cmd);
             if pastes(os, &e.key, ctrl, shift, alt, cmd) {
-                session.paste_terminal();
+                session.paste_terminal(store);
                 return;
             }
             // The Command or Windows key stays with this computer.
