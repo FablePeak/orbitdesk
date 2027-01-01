@@ -59,15 +59,17 @@ def outside_a_session():
             ("hide-toolbar-tcp-tunneling", more, "TCP tunneling"), ("hide-toolbar-terminal", more, "Terminal"), ("hide-toolbar-view-camera", more, "View camera"),
             ("disable-change-id", own, "Change ID"), ("hide-account-password-login", sign_in, "password"),
             ("hide-security-settings", settings, "Security"), ("hide-network-settings", settings, "Network"), ("hide-general-settings", settings, "General"),
-            ("disable-account", settings, "Account"), ("hide-proxy-settings", lambda: settings("Network"), "Proxy"), ("hide-server-settings", lambda: settings("Network"), "ID server")):
+            ("disable-account", settings, "Account"), ("hide-proxy-settings", lambda: settings("Network"), "Proxy"), ("hide-server-settings", lambda: settings("Network"), "Relay server")):
         got = []
         for v in (None, "Y"):
             H["a"].rule(**({"options": f"{flag}={v}"} if v else {}))
             page()
             time.sleep(0.5)
-            t = says(f"flag-{flag}-{v or 'none'}")
+            # Without the line that names the setting itself, and the sections in their own column.
+            t = says(f"flag-{flag}-{v or 'none'}").replace(flag, "")
+            section = flag in ("hide-security-settings", "hide-network-settings", "hide-general-settings", "disable-account")
+            got.append(listed(OUT / f"flag-{flag}-{v or 'none'}.png", phrase) if section else phrase.lower() in t.lower())
             w.key("Escape")
-            got.append(phrase.lower() in t.lower())
         check(got == [True, False], f"{flag}: \"{phrase}\" is there without it and gone with it", got)
     H["a"].rule()
 

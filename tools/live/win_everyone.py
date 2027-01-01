@@ -475,23 +475,30 @@ if KIND == "exe":
         w = settings_page(ALL)
         f = shot("everyone-settings")
         check(not near(f, L["en"]["again"], w.box()), f"{what}: Settings doesn't warn", text_of(f, box=w.box())[:500])
-        # Off and on again there: asked by Windows, not by the program. A person presses again after 3 s, whatever it says by then.
-        for n in range(1, 4):
-            switch(w)
+        # Off and on again there: asked by Windows, not by the program. A person presses again after 3 s, or at once, whatever it says by then. A press while it says "Working…" doesn't count, by design; what is shown at the end has to be so.
+        read = lambda x: re.sub(r"\s+", " ", text_of(x, box=w.box()))[:700]
+        running = lambda t=30: until(lambda: (service() or {}).get("state") == "Running", t, 0.5)
+        for n in ("1", "2", "3", "at once 1", "at once 2"):
+            p = near(shot("look"), L["en"]["switch"], w.box())
+            y = p[1] - w.origin()[1] if p else 385
+            t0 = time.time()
+            w.click(884, y, wait=0.15 if "once" in n else 3)
+            f, s1 = ("once" not in n and shot(f"everyone-settings-off-{n}")), ("once" not in n and service())
+            w.click(884, y, wait=3)
+            k = n.replace(" ", "-")
+            g, s2 = shot(f"everyone-settings-on-{k}"), service()
+            settled = until(lambda: not re.search("working", read(shot("look")), re.I), 60, 1)
+            took = round(time.time() - t0, 1)
             time.sleep(3)
-            f, s1 = shot(f"everyone-settings-off-{n}"), service()
-            switch(w)
-            time.sleep(3)
-            g, s2 = shot(f"everyone-settings-on-{n}"), service()
-            on_ = until(lambda: (service() or {}).get("state") == "Running", 25, 1)
-            time.sleep(2)
-            e = shot(f"everyone-settings-end-{n}")
-            says = [re.sub(r"\s+", " ", text_of(x, box=w.box()))[:600] for x in (f, g, e)]
-            check(on_ and from_(service(), PF), f"{what}: switched off in Settings and, 3 s later, on again, time {n}: it runs", (s1, s2, service(), says))
-            check("marked for deletion" not in says[1] + says[2] and re.search("Installed|running", says[2], re.I), f"{what}: off and on again, time {n}: Settings says at the end that it is on", says)
-            if not on_:
+            e, s3 = shot(f"everyone-settings-end-{k}"), service()
+            says = [read(x) if x else None for x in (f, g, e)]
+            off = bool(re.search("not installed", says[2], re.I))
+            note(f"{what}: off and on again, {n}: until it was done, and what the service was after each press and at the end", (took, s1 and s1["state"], s2 and s2["state"], s3 and s3["state"]))
+            check(settled and off == (not s3) and (off or s3["state"] == "Running" and from_(s3, PF)) and not re.search("marked for|cancelled or failed|has not removed", " ".join(x or "" for x in says), re.I), f"{what}: switched off in Settings and pressed again, {n}: no error, and it says what is so", (s3, says))
+            if off:
                 switch(w)
-                until(lambda: (service() or {}).get("state") == "Running", 25, 1)
+                check(running(40) and from_(service(), PF), f"{what}: switched off in Settings and pressed again, {n}: then on, and it runs", (service(), read(shot(f"everyone-settings-then-on-{k}"))))
+                until(lambda: not re.search("working", read(shot("look")), re.I), 30, 1)
         quick(what)
         unattended(c0["last_id"], what)
         mended_in_place()

@@ -368,6 +368,15 @@ def text_of(f, **kw):
     return " ".join(w[0] for w in words(f, **kw))
 
 
+def listed(f, name):
+    """Whether an entry stands in its place in the window at the picture's corner: the column at the left, the settings' sections beside it, or the tabs above Home. What the page says doesn't count."""
+    for box in ((0, 20, 74, 740), (92, 40, 288, 712), (410, 40, 1108, 88)):
+        t = re.sub(r"\W", "", text_of(f, scale=3, box=box)).lower()
+        if re.sub(r"\W", "", name).lower() in t:
+            return True
+    return False
+
+
 def says_dark(f, phrase, **kw):
     """Whether a picture has these words, also as light ones on dark: what the program says for some seconds."""
     from PIL import ImageOps

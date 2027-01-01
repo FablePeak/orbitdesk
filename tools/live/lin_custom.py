@@ -234,7 +234,7 @@ def parts_hidden_at_the_start():
     for f, p in PHRASES.items():
         w, new, old = both(f, made(f, overrides={f: "Y"}))
         if f != "disable-settings":
-            check(not has(old, p, "Not logged in"), f"{f} at the start, 0.1.2: no \"{p}\" on Home", old[:200])
+            check(not has(old, p), f"{f} at the start, 0.1.2: no \"{p}\" on Home", old[:200])
         check(not has(new, p), f"{f} at the start: no \"{p}\" on Home", has(new, p))
         w.p.kill()
 
@@ -319,22 +319,22 @@ def arriving_while_it_is_open():
     for f, p in PHRASES.items():
         got = []
         w.home()
-        got.append(p in says(w, f"custom-live-{f}-before"))
+        got.append(listed(w.shot(f"custom-live-{f}-before"), p))
         H["a"].rule(options=f"{f}=Y")
         time.sleep(1)
-        got.append(p in says(w, f"custom-live-{f}-at-once"))
+        got.append(listed(w.shot(f"custom-live-{f}-at-once"), p))
         w.click(36, 275, wait=1)
         w.home()
-        got.append(p in says(w, f"custom-live-{f}-back"))
+        got.append(listed(w.shot(f"custom-live-{f}-back"), p))
         w.p.kill()
         time.sleep(0.5)
         w = Win("live", H["d"], **BUS)
-        got.append(p in says(w, f"custom-live-{f}-next-start"))
+        got.append(listed(w.shot(f"custom-live-{f}-next-start"), p))
         H["a"].rule()
         time.sleep(1)
         w.click(36, 275, wait=1)
         w.home()
-        got.append(p in says(w, f"custom-live-{f}-taken-back"))
+        got.append(listed(w.shot(f"custom-live-{f}-taken-back"), p))
         check(got == [True, False, False, False, True], f"{f} arriving: \"{p}\" is there before, at once, after another page, at the next start, taken back", got)
     w.p.kill()
 
@@ -370,8 +370,9 @@ def arriving_at_that_very_place():
         H["a"].rule()
         time.sleep(1)
         c = says(w, n + "-back")
-        ok = (not there or has(a, there)) and has(a, entry) and has(b, then) and not has(b, entry) and (not there or not has(b, there)) and has(c, entry)
-        check(ok and w.p.alive(), f"{f} arriving while {name} is open: it is left for {'Home' if then.startswith('Enter') else 'the first section there is'}, and the entry comes back", dict(before=a[:160], arrived=b[:160], back=c[:160]))
+        e = [listed(OUT / f"{n}-{k}.png", entry) for k in ("before", "arrived", "back")]
+        ok = (not there or has(a, there)) and has(b, then) and (not there or not has(b, there)) and e == [True, False, True]
+        check(ok and w.p.alive(), f"{f} arriving while {name} is open: it is left for {'Home' if then.startswith('Enter') else 'the first section there is'}, and the entry comes back", dict(entry=e, before=a[:160], arrived=b[:160], back=c[:160]))
         w.home()
     w.p.kill()
 
