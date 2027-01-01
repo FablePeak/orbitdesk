@@ -109,9 +109,14 @@ fn service_from(dir: &Path) -> bool {
 
 /// Whether a service's command line starts the orbitdesk.exe in `dir`.
 fn runs_from(command: &str, dir: &Path) -> bool {
-    let app = dir.join("orbitdesk.exe").display().to_string().to_lowercase();
-    let command = command.trim_start().trim_start_matches('"').to_lowercase();
-    command.starts_with(&app)
+    // The service registers the path as the system gives it back in full,
+    // "\\?\C:\…", which is the same place as "C:\…".
+    let plain = |path: &str| match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}").to_lowercase(),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase(),
+    };
+    let app = plain(&dir.join("orbitdesk.exe").display().to_string());
+    plain(command.trim_start().trim_start_matches('"')).starts_with(&app)
 }
 
 /// Stops the service and waits (up to 15 seconds) until it has stopped, so
@@ -570,6 +575,10 @@ mod tests {
     fn knows_a_service_of_its_own_folder() {
         let dir = Path::new(r"C:\Users\A B\AppData\Local\Programs\Orbitdesk");
         assert!(runs_from(r#""C:\users\a b\appdata\local\programs\orbitdesk\ORBITDESK.EXE" service run --config-dir "x""#, dir));
+        // As `service install` writes it.
+        assert!(runs_from(r#""\\?\C:\Users\A B\AppData\Local\Programs\Orbitdesk\orbitdesk.exe" service run --config-dir "x""#, dir));
+        assert!(runs_from(r#""\\?\UNC\server\homes\ab\orbitdesk.exe" service run"#, Path::new(r"\\server\homes\ab")));
+        assert!(!runs_from(r#""\\?\C:\Program Files\Orbitdesk\orbitdesk.exe" service run"#, dir));
         assert!(!runs_from(r#""C:\Program Files\Orbitdesk\orbitdesk.exe" service run"#, dir));
     }
 }
