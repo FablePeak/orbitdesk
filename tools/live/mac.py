@@ -94,7 +94,11 @@ def dismiss(t=2.5):
         shot(f"mac-question-{int(time.time())}")
         y = max(w[2] for w in hits)
         w = max((w for w in hits if abs(w[2] - y) < 12), key=lambda w: w[1])
-        click_at(w[1] + w[3] // 2, w[2] + w[4] // 2, 1)
+        x = w[1] + w[3] // 2
+        if any(v[0].strip().startswith("Don") and abs(v[2] - w[2]) < 12 and 0 < w[1] - v[1] < 70 for v in ws):
+            # That was "Don't Allow"; the other button is white on blue, which the reader of words misses.
+            x += 116
+        click_at(x, w[2] + w[4] // 2, 1)
         end = time.time() + t
     return n
 
@@ -208,6 +212,8 @@ class Win:
         since = len(self.p.text())
         key("return", 1)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.find("Password Required", t=8):
+            # The other computer's window may have come to the front meanwhile.
+            self.front()
             type_text(PW)
             key("return", 1)
             got = until(lambda: re.search(r"connected to", self.p.text()[since:]), 6)

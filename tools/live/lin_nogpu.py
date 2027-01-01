@@ -91,6 +91,14 @@ def styles(w, what):
         p = find_mark(f, (max(x, 0) + 72, y, x + W_, y + H_))
         if not check(p, f"{what}, {s}: the picture shows its square"):
             continue
+        # Larger than the window, the picture goes along with the pointer: the click comes once the square is under it.
+        for _ in range(8):
+            on(w.d, ["xdotool", "mousemove", str(int(p[0])), str(int(p[1]))])
+            time.sleep(1)
+            q = find_mark(w.shot("look"), (max(x, 0) + 72, y, x + W_, y + H_))
+            if not q or abs(q[0] - p[0]) < 3 and abs(q[1] - p[1]) < 3:
+                break
+            p = q
         w.at(*p, wait=0.8)
         m = re.search(r"x:(-?\d+) y:(-?\d+)", on(H["hd"], ["xdotool", "getmouselocation"])[1])
         got = tuple(map(int, m.groups()))
@@ -115,7 +123,85 @@ def one(what, env, n):
         note(f"{what}: pictures a second (looks a second), processor in per cent of one core: visitor, host", (r, round(100 * (cpu(w.p.pid) - a) / t), round(100 * (cpu(H["p"].pid) - b) / t)))
         paint(False)
         styles(w, what)
+        away_and_back(w, what, n, r)
+        recorded(w, what, n)
+    settings_note(w, what, n)
     w.p.stop()
+
+
+looks = lambda w: len(re.findall(r"drawing with|no graphics adapter", w.p.text()))
+
+
+def away_and_back(w, what, n, before):
+    """Home for a while with the session open and its screen changing, then the session again: the same drawing as before?"""
+    paint(True)
+    a = looks(w)
+    w.home()
+    time.sleep(1)
+    f0 = w.shot(f"nogpu-away-{n}-0")
+    time.sleep(8)
+    f1 = w.shot(f"nogpu-away-{n}-1")
+    x, y, W_, H_ = w.geo()
+    box = (x + 80, y + 60, x + W_ - 10, y + H_ - 10)
+    note(f"{what}: Home with the session open, after 1 and 9 s: most of the picture and its colours; how often it looked for a card", (mostly(f0, box), mostly(f1, box), a, looks(w)))
+    w.click(36, 159, wait=3)
+    r = rate(w.d, x + 72 + (W_ - 72) * 0.3, y + 62 + (H_ - 62) * 0.5)
+    w.shot(f"nogpu-back-{n}")
+    check(r[0] > before[0] * 0.7, f"{what}: back in the session it is as quick as before", (before, r, looks(w)))
+    paint(False)
+
+
+def recorded(w, what, n):
+    """A recording made there, and played there."""
+    paint(True)
+    w.tool("record", wait=5)
+    w.shot(f"nogpu-recording-{n}")
+    w.tool("record", wait=2)
+    paint(False)
+    fs = list((WORK / f"rec-{w.name}").rglob("*.*"))
+    if not check(fs, f"{what}: a recording is there", fs):
+        return
+    x, y, W_, H_ = w.geo()
+    w.click(36, H_ - 101, wait=1.5)
+    for _ in range(6):
+        if where(w.shot("look"), "Show recordings"):
+            break
+        on(w.d, ["xdotool", "mousemove", str(x + W_ // 2), str(y + H_ // 2), "click", "--repeat", "4", "5"])
+        time.sleep(0.6)
+    w.click_text("Show recordings", must=False, wait=2)
+    f = w.shot(f"nogpu-recordings-{n}")
+    p = where(f, "KB") or where(f, "MB") or where(f, "1280")
+    if p:
+        w.at(p[0], p[1], wait=2)
+    f = w.shot(f"nogpu-played-{n}")
+    m = find_mark(f, (x + 80, y + 60, x + W_, y + H_))
+    check(m, f"{what}: the recording is shown", mostly(f, (x + 80, y + 60, x + W_, y + H_)))
+
+
+def settings_note(w, what, n):
+    x, y, W_, H_ = w.geo()
+    w.click(36, H_ - 101, wait=1.5)
+    says = False
+    for i in range(6):
+        f = w.shot(f"nogpu-settings-{n}")
+        says = bool(where(f, "graphics card"))
+        if says or where(f, "3D scene"):
+            break
+        on(w.d, ["xdotool", "mousemove", str(x + W_ // 2), str(y + H_ // 2), "click", "--repeat", "3", "5"])
+        time.sleep(0.6)
+    check(says == (n >= 2), f"{what}: Settings say that there is no card, or don't where the plate can be drawn", says)
+    if n == 3:
+        w.p.stop()
+        quiet_config("vietnamese", language="vi")
+        v = Win("vietnamese", w.d, **KINDS[what])
+        v.shot("nogpu-vi-home")
+        x, y, W_, H_ = v.geo()
+        v.click(36, H_ - 101, wait=1.5)
+        for i in range(3):
+            v.shot(f"nogpu-vi-settings-{i}")
+            on(v.d, ["xdotool", "mousemove", str(x + W_ // 2), str(y + H_ // 2), "click", "--repeat", "3", "5"])
+            time.sleep(0.6)
+        v.p.stop()
 
 
 def kind(n, what, env):

@@ -23,7 +23,7 @@ def connection():
     w = next((x for x in windows(H["A"].p.pid) if "Connection" in x[3]), None)
     if w:
         send(key_event(0x87), key_event(0x87, flags=2))
-        u.SetWindowPos(w[0], W.HWND(-1), 0, 560, 0, 0, 0x1)
+        u.SetWindowPos(w[0], W.HWND(-1), 0, 0, 0, 0, 0x1)
         time.sleep(0.6)
         r = W.RECT()
         u.GetWindowRect(w[0], C.byref(r))

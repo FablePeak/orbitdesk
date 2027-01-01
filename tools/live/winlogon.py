@@ -15,7 +15,7 @@ class PROC(C.Structure):
     _fields_ = [("p", W.HANDLE), ("t", W.HANDLE), ("pid", W.DWORD), ("tid", W.DWORD)]
 
 
-def spawn(session, out):
+def spawn(session, out, what="look"):
     t, d = W.HANDLE(), W.HANDLE()
     adv.OpenProcessToken(W.HANDLE(k.GetCurrentProcess()), 0xF01FF, C.byref(t))
     adv.DuplicateTokenEx(t, 0x2000000, None, 2, 1, C.byref(d))
@@ -23,7 +23,7 @@ def spawn(session, out):
     a = adv.SetTokenInformation(d, 12, C.byref(s), 4)
     si, pi = STARTUP(), PROC()
     si.cb, si.desk = C.sizeof(si), "winsta0\\winlogon"
-    b = adv.CreateProcessAsUserW(d, None, C.create_unicode_buffer(f'"{sys.executable}" "{__file__}" look "{out}"'), None, None, False, 0x08000000, None, None, C.byref(si), C.byref(pi))
+    b = adv.CreateProcessAsUserW(d, None, C.create_unicode_buffer(f'"{sys.executable}" "{__file__}" {what} "{out}"'), None, None, False, 0x08000000, None, None, C.byref(si), C.byref(pi))
     open(out + ".spawn.txt", "w").write(f"{a} {b} {C.get_last_error()}")
 
 
@@ -53,7 +53,37 @@ def look(out):
     open(out + ".txt", "w", encoding="utf-8").write("\n".join(lines))
 
 
+class KI(C.Structure):
+    _fields_ = [("vk", W.WORD), ("scan", W.WORD), ("flags", W.DWORD), ("time", W.DWORD), ("x", C.c_void_p)]
+
+
+class IN(C.Structure):
+    class U(C.Union):
+        _fields_ = [("ki", KI), ("room", C.c_byte * 32)]
+    _anonymous_ = ("u",)
+    _fields_ = [("type", W.DWORD), ("u", U)]
+
+
+def typed(out):
+    """The words in <out>.in and Enter, as keys on the screen that is there."""
+    import time
+    h = u.OpenInputDesktop(0, False, 0x10000000)
+    u.SetThreadDesktop(W.HANDLE(h))
+    n = 0
+    for c in open(out + ".in").read() + "\r":
+        v = u.VkKeyScanW(ord(c)) if c != "\r" else 13
+        ks = ([0x10] if v & 0x100 else []) + [v & 0xFF]
+        for x, f in [(x, 0) for x in ks] + [(x, 2) for x in reversed(ks)]:
+            i = IN(type=1)
+            i.ki = KI(x, u.MapVirtualKeyW(x, 0), f, 0, None)
+            n += u.SendInput(1, C.byref(i), C.sizeof(IN))
+        time.sleep(0.05)
+    open(out + ".txt", "w").write(f"{n} key events taken, {C.get_last_error()}")
+
+
 if sys.argv[1] == "spawn":
-    spawn(int(sys.argv[2]), sys.argv[3])
+    spawn(int(sys.argv[2]), sys.argv[3], *sys.argv[4:5])
+elif sys.argv[1] == "type":
+    typed(sys.argv[2])
 else:
     look(sys.argv[2])

@@ -1,6 +1,7 @@
 """Row 66 on Windows: lock, lock at the end, Ctrl+Alt+Del, restart, elevation, and what is left after each."""
 from live import *
 from win32 import *
+import person
 
 H = {}
 
@@ -20,14 +21,6 @@ def orbitdesks():
     """{pid: command line} of every copy that runs."""
     out = ps("Get-CimInstance Win32_Process -Filter \"Name='orbitdesk.exe'\" | % { \"$($_.ProcessId)|$($_.CommandLine)\" }", quiet=True)[1]
     return {int(l.split("|")[0]): l.split("|", 1)[1] for l in out.splitlines() if "|" in l}
-
-
-def as_person(command, log):
-    """Starts a command without administrator rights, as the person at the computer would."""
-    bat = WORK / f"{log}.cmd"
-    bat.write_text(f"@echo off\r\n{command} > \"{OUT / (log + '.log')}\" 2>&1\r\n")
-    sh(f'schtasks /create /tn live-{log} /tr "\\"{bat}\\"" /sc once /st 00:00 /rl limited /it /f', quiet=True)
-    sh(f"schtasks /run /tn live-{log}", quiet=True)
 
 
 @part
@@ -85,28 +78,28 @@ def block_input_with_hooks():
     H["p"].stop()
 
 
-def default_settings():
-    """The elevated copy gets no surroundings of ours, so this one uses the usual settings folder."""
-    d = pathlib.Path(os.environ["APPDATA"]) / "orbitdesk"
-    d.mkdir(exist_ok=True)
-    (d / "config.json").write_text((WORK / "host" / "config.json").read_text(encoding="utf-8").replace('"server":"wss://', '"server":"ws://'), encoding="utf-8")
-    c = json.loads((d / "config.json").read_text(encoding="utf-8"))
-    c["server"] = f"ws://{SERVER}"
-    (d / "config.json").write_text(json.dumps(c), encoding="utf-8")
-    return d
-
-
 def start_plain_host(log):
-    as_person(f'"{app()}" host', log)
-    pid = until(lambda: next((p for p, c in orbitdesks().items() if c.rstrip().endswith("host")), None), 20, 0.5)
-    until(lambda: "one-time" in (OUT / f"{log}.log").read_text(encoding="utf-8", errors="replace"), 20)
+    """A host of a person without administrator rights, with its own settings where they usually are."""
+    sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+    H["exe"] = H.get("exe") or person.make()
+    c = person.HOME / "AppData/Roaming/orbitdesk/config.json"
+    if not c.exists():
+        person.run(f'"{H["exe"]}" set-password {PW}', 30)
+        s = json.loads(c.read_text(encoding="utf-8"))
+        s.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False, language="en")
+        c.write_text(json.dumps(s), encoding="utf-8")
+    if log:
+        person.run(f'"{H["exe"]}" host > {person.PUB}\\logs\\{log}.log 2>&1', ORBITDESK_TEST_NO_REBOOT="1", RUST_LOG="info")
+    else:
+        person.run(f'start "" "{H["exe"]}"', ORBITDESK_TEST_NO_REBOOT="1")
+    pid = until(lambda: next((p for p, l in orbitdesks().items() if "undo-watch" not in l), None), 20, 0.5)
+    H["id"] = until(lambda: json.loads(c.read_text(encoding="utf-8")).get("last_id"), 30, 0.5)
+    time.sleep(3)
     return pid
 
 
 @part
 def elevation():
-    default_settings()
-    sh(f'setx ORBITDESK_TEST_NO_REBOOT 1', quiet=True)
     pid = start_plain_host("plain")
     check(pid and elevated(pid) is False, "a host without administrator rights", pid)
     # The person says no: the question is closed for them.
@@ -137,8 +130,7 @@ def elevation():
 def run_as_administrator_entry():
     """The entry of the ID's own menu on Home."""
     tesseract()
-    as_person(f'"{app()}"', "plain-window")
-    pid = until(lambda: next(iter(orbitdesks()), None), 20, 0.5)
+    pid = start_plain_host(None)
     w = Win.__new__(Win)
     w.p, w.name = Proc.__new__(Proc), "plain-window"
     w.p.path = OUT / "plain-window.log"

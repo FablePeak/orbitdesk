@@ -113,6 +113,11 @@ def sas_from_session_0():
     time.sleep(3)
 
 
+def at_winlogon(o, what):
+    sh(f'schtasks /create /tn live-look /tr "\\"{sys.executable}\\" \\"{ROOT}\\tools\\live\\winlogon.py\\" spawn {this_session()} {o} {what}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-look', quiet=True)
+    until(lambda: pathlib.Path(f"{o}.txt").exists(), 15, 0.3)
+
+
 def really(name):
     """What is on Windows' own screen, taken by this script and not by the program."""
     o = OUT / f"really-{name}"
@@ -126,6 +131,24 @@ def really(name):
 
 
 logonui = lambda: "LogonUI.exe" in sh("tasklist", quiet=True)[1]
+
+
+@part
+def ctrl_alt_del_on_the_desktop():
+    i = json.loads((cfgdir() / "config.json").read_text(encoding="utf-8"))["last_id"]
+    check(not logonui(), "Windows' own screen isn't there before")
+    v = visitor("v", i, "--action", "ctrl-alt-del", "--wait", "3", log="v-cad")
+    v.done(40)
+    time.sleep(2)
+    note("Ctrl+Alt+Del on the desktop: what is said", re.findall(r"CtrlAltDel[^\n]*|[^\n]*Ctrl[^\n]*", v.text()))
+    if not check(logonui(), "Ctrl+Alt+Del on the desktop brings Windows' own screen"):
+        sas_from_session_0()
+        check(logonui(), "control: the same call from session 0 brings it, so this machine can do it")
+    really("cad-screen")
+    reach("the visitor sees what Ctrl+Alt+Del brought", name="cad-screen")
+    v = visitor("v", i, "--type", "\x1b", "--wait", "2", log="v-esc")
+    v.done(40)
+    note("gone again after Escape from the visitor", not logonui())
 
 
 @part
@@ -172,16 +195,15 @@ def locked_screen():
         reach("control: and some seconds later", name="lock-password-control-later")
         really("lock-password-control-later")
         unlock("control: with Ctrl+Alt+Del from session 0 the typed password unlocks")
+    if session_locked():
+        # Typed on that screen by this script: whether the machine can be unlocked with keys at all.
+        o = WORK / "typed-here"
+        pathlib.Path(f"{o}.in").write_text(NEWPW)
+        at_winlogon(o, "type")
+        ok = until(lambda: session_locked() is False, 12)
+        note("control: the password typed on that screen by this script itself unlocks", (bool(ok), pathlib.Path(f"{o}.txt").read_text() if pathlib.Path(f"{o}.txt").exists() else "didn't run"))
     really("unlocked")
     reach("and sees the desktop again", name="unlocked")
-    said = act("ctrl-alt-del", "v-cad")
-    really("cad-screen")
-    reach("the visitor sees what Ctrl+Alt+Del brought", name="cad-screen")
-    note("Ctrl+Alt+Del on the desktop: what is said", re.findall(r"CtrlAltDel[^\n]*|[^\n]*Ctrl[^\n]*", said))
-    if not check(logonui(), "Ctrl+Alt+Del on the desktop brings Windows' own screen"):
-        sas_from_session_0()
-        check(logonui(), "control: the same call from session 0 brings it, so this machine can do it")
-        reach("the visitor sees Windows' own screen", name="cad-control")
 
 
 @part

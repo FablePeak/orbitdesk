@@ -294,6 +294,26 @@ def back_to_this_version(*args):
 
 
 @part
+def installed_without_a_window():
+    """/S opens the program when it is done, /S /NORUN doesn't: both new, and over one that runs."""
+    f = next((D["prog-windows"] / "dist").glob("*-setup.exe"))
+    for over in (False, True):
+        for norun in (True, False):
+            stop_all()
+            if not over and (MINE.parent / "uninstall.exe").exists():
+                sh([MINE.parent / "uninstall.exe", "/S"], quiet=True)
+                until(lambda: not MINE.exists(), 20, 0.5)
+            old = Proc([MINE], "upd-silent", env()).p.pid if over else None
+            time.sleep(3 if over else 0)
+            c = setup(f, "/CURRENTUSER", *(["/NORUN"] if norun else []))
+            time.sleep(5)
+            r = [x for x in running() if int(x[0]) != old and "undo-watch" not in x[2]]
+            what = f"/S{' /NORUN' if norun else ''}{' over one that runs' if over else ', new'}"
+            check(c == 0 and MINE.exists() and bool(r) != norun, f"{what}: {'nothing is opened' if norun else 'the program is open afterwards'}", (c, r))
+    stop_all()
+
+
+@part
 def by_itself():
     back_to_this_version("/CURRENTUSER")
     settings(auto_update=True)

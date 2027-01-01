@@ -97,7 +97,7 @@
   },
   {
    "name": "win-lock",
-   "run": "python tools/live/win_service.py begin service locked_screen"
+   "run": "python tools/live/win_service.py begin service ctrl_alt_del_on_the_desktop locked_screen"
   },
   {
    "name": "win-nogpu",

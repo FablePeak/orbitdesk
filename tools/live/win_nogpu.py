@@ -108,7 +108,7 @@ def find_mark(f, box):
 def moving_spot(box):
     """The middle of what changes in the window."""
     a = image(shot("look")).crop(box).convert("L")
-    time.sleep(0.7)
+    time.sleep(2.5)
     b = image(shot("look")).crop(box).convert("L")
     pa, pb = a.load(), b.load()
     pts = [(x, y) for y in range(0, a.height, 4) for x in range(0, a.width, 4) if abs(pa[x, y] - pb[x, y]) > 12]
@@ -212,6 +212,14 @@ def measure(s, what, styles=()):
         f = shot("nogpu-" + re.sub(r"[^a-z]+", "-", (what + " " + s_).lower()))
         q = find_mark(f, inner)
         if check(q, f"{what}, {s_}: the picture shows its square"):
+            # Larger than the window, the picture goes along with the pointer: the click comes once the square is under it.
+            for _ in range(8):
+                u.SetCursorPos(int(q[0]), int(q[1]))
+                time.sleep(1)
+                q2 = find_mark(shot("look"), inner)
+                if not q2 or abs(q2[0] - q[0]) < 3 and abs(q2[1] - q[1]) < 3:
+                    break
+                q = q2
             click_at(*q, wait=1)
             c = there('$p = [Windows.Forms.Cursor]::Position; "$($p.X),$($p.Y)"') or "0,0"
             x, y = map(int, c.split(","))
@@ -219,10 +227,16 @@ def measure(s, what, styles=()):
 
 
 def one(exe, name, what, styles=(), **more):
+    t = time.time()
     s = session(exe, name, **more)
     if s:
         if shown(s, what):
-            measure(s, what, styles)
+            measure(s, what)
+            if exe != MINE:
+                # Slow drawing makes it look for a card again after a while, and then the processor draws.
+                time.sleep(max(0, 45 - (time.time() - t)))
+                measure(s, what + ", 45 s after the start", styles)
+                say("\n".join(l for l in s[0].text().splitlines() if "drawing with" in l or "no graphics" in l))
         s[0].kill()
 
 
@@ -234,6 +248,52 @@ def the_released_one():
 @part
 def this_one():
     one(app(), "nogpu-new", "this version", ("Original size", "Stretch to fit", "Shrink to fit"))
+
+
+looks = lambda p: len(re.findall(r"drawing with|no graphics adapter", p.text()))
+
+
+@part
+def away_and_back():
+    """Home for a while with the session open and its screen changing, then the session again. And what Settings say."""
+    s = session(app(), "nogpu-away")
+    if not s:
+        return
+    p, h, box, f = s
+    w = Win.__new__(Win)
+    w.name, w.p, w.h = "nogpu-away", p, h
+    inner = (box[0] + 76, box[1] + 90, box[2] - 10, box[3] - 10)
+    spot = moving_spot(inner)
+    r0 = rate(*spot) if spot else None
+    a = looks(p)
+    w.click(36, 96, wait=1)
+    shot("nogpu-away-0")
+    time.sleep(8)
+    shot("nogpu-away-1")
+    b = looks(p)
+    w.click(36, 159, wait=3)
+    shot("nogpu-away-back")
+    r1 = rate(*spot) if spot else None
+    check(r0 and r1 and r1[0] > r0[0] * 0.7, "back in the session it is as quick as before", (r0, r1, "looked for a card", a, b, looks(p)))
+    u.ShowWindow(h, 6)
+    time.sleep(8)
+    u.ShowWindow(h, 9)
+    time.sleep(3)
+    shot("nogpu-minimised-back")
+    r2 = rate(*spot) if spot else None
+    check(r0 and r2 and r2[0] > r0[0] * 0.7, "minimised for a while and shown again it is as quick as before", (r0, r2, "looked for a card", looks(p)))
+    w.click(36, w.size()[1] - 101, wait=1.5)
+    f = shot("nogpu-settings")
+    check(where(f, "graphics card", box=box), "Settings say why there is no plate", text_of(f, box=box)[:400])
+    say("\n".join(l for l in p.text().splitlines() if "drawing with" in l or "no graphics" in l))
+    p.kill()
+    quiet_config("nogpu-vi", language="vi")
+    v = Win("nogpu-vi")
+    time.sleep(2)
+    shot("nogpu-vi-home")
+    v.click(36, v.size()[1] - 101, wait=1.5)
+    shot("nogpu-vi-settings")
+    v.p.kill()
 
 
 @part

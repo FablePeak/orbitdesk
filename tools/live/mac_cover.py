@@ -102,8 +102,9 @@ def resolution_left():
     if not b:
         return skip("a changed resolution on a Mac", "this machine's display offers one size only")
     for who in ("session", "visitor", "host", "both"):
-        v = visitor("v", H["id"], "--resolution", f"{b[0]}x{b[1]}", "--wait", "5" if who == "session" else "60", log=f"v-res-{who}")
-        if not check(until(lambda: size() != a, 15, 0.5), f"{who} ends: the resolution was changed before", (size(), v.text()[-200:])):
+        v = visitor("v", H["id"], "--resolution", f"{b[0]}x{b[1]}", "--wait", "12" if who == "session" else "60", log=f"v-res-{who}")
+        # Ten seconds and more where the sound system asks somebody first: the session waits for it.
+        if not check(until(lambda: size() != a, 20, 0.5), f"{who} ends: the resolution was changed before", (size(), v.text()[-200:])):
             v.kill()
             continue
         if who in ("host", "both"):

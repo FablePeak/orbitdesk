@@ -232,7 +232,26 @@ def switched_off_midway():
 @part
 def end_of_session():
     A, B = H["A"], H["B"]
-    B.tool("disconnect", wait=2)
+    # Ends with the program: with sound off the bar has other buttons.
+    B.p.stop()
+    time.sleep(2)
+    B = H["B"] = Win("visitor", B.d)
+    # Somebody else is in already, and their page is in front at the host.
+    first = visitor("first", H["id"], "--wait", "600")
+    first.wait_for("connected", 20)
+    time.sleep(2)
+    check(B.connect(H["id"]), "connected, as the second visitor")
+    time.sleep(3)
+    B.tool("call", wait=1.5)
+    B.shot("voice-second-visitor-calls")
+    w = connection()
+    f = A.shot("voice-second-calls-host")
+    check(where(f, "Answer"), "the second visitor calls while the first one's page is in front: the host's window shows it")
+    first.stop()
+    time.sleep(2)
+    B.p.stop()
+    time.sleep(2)
+    B = H["B"] = Win("visitor", B.d)
     check(B.connect(H["id"]), "connected again")
     time.sleep(3)
     B.tool("call", wait=1)

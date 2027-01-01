@@ -219,6 +219,9 @@ def rdp():
     type_text(H["id"])
     b = w.box()
     click_at(b[0] + 352, b[1] + 199, wait=1)
+    if not w.find("RDP", t=3):
+        note("the arrow beside Connect needs a second click", True)
+        click_at(b[0] + 352, b[1] + 199, wait=1)
     shot("mac-more-ways")
     if check(w.find("RDP", t=3), "More ways to connect has RDP", w.words()[:300]):
         w.click_text("RDP", wait=2)
@@ -233,8 +236,9 @@ def rdp():
 
 def moving(w, name):
     """A film of going to Home: how much of the picture changes from one picture to the next, 30 a second."""
-    w.click_text("Sessions", wait=1.5)
-    p = w.find("Home")
+    b = w.box()
+    click_at(b[0] + 36, b[1] + 28 + 159, wait=1.5)
+    p = (b[0] + 36, b[1] + 28 + 96)
     f = OUT / f"{name}.mov"
     film = subprocess.Popen(["screencapture", "-v", "-V", "4", "-x", str(f)])
     time.sleep(2)
