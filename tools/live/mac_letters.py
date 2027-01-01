@@ -52,6 +52,13 @@ def chars(h, s):
             h.do("key shift up", wait=0.03)
 
 
+def slowly(h, s):
+    """At a person's pace."""
+    for c in s:
+        h.do(f"key {c} down", wait=0.07)
+        h.do(f"key {c} up", wait=0.2)
+
+
 def plain(h, s):
     """Each without Shift, as from a keyboard that has the sign without it, or a keypad."""
     for c in s:
@@ -123,6 +130,7 @@ def round_(where, us=True):
     typed(f"{where}: Command+/, Command+Shift+plus, Command+1", "[slash][plus][one]", by_sign, us)
     typed(f"{where}: Option+letter gives what that key gives with Option here", "å", lambda h: with_all(h, ["alt"], "a"), us)
     typed(f"{where}: Vietnamese letters by key", VIET, lambda h: chars(h, VIET))
+    typed(f"{where}: Vietnamese letters by key at a person's pace", "ưếaệbđộ", lambda h: slowly(h, "ưếaệbđộ"))
     typed(f"{where}: large Vietnamese letters by key, with Shift", VIET.upper(), lambda h: chars(h, VIET.upper()))
     typed(f"{where}: Vietnamese as text", "Tiếng Việt: Ắ ộ Đ", lambda h: h.do("text Tiếng Việt: Ắ ộ Đ"))
     typed(f"{where}: Command+A, Command+C, Command+V", "oneone", shortcuts)
@@ -281,6 +289,11 @@ def the_web_client():
     for what, want, do in (("the keypad's / + * 1", "/+*1", pad), ("signs with Shift", ">~", lambda: keys(">~")), ("small letters and digits", SMALL + DIGITS, lambda: keys(SMALL + DIGITS)), ("large letters", "ABCXYZ", lambda: keys("ABCXYZ")), ("signs without Shift", PLAIN, lambda: keys(PLAIN)), ("Vietnamese letters", VIET, lambda: keys(VIET)), ("Command+A, C, V", "oneone", copies)):
         if not web(what, want, do):
             break
+    # At a person's pace, with the Vietnamese layout chosen on that Mac.
+    sh([str(L), "com.apple.keylayout.Vietnamese"], quiet=True)
+    time.sleep(1)
+    web("Vietnamese letters one by one at a person's pace, Vietnamese layout", "ưếaệbđộ", lambda: [(keys(c), time.sleep(0.15)) for c in "ưếaệbđộ"])
+    sh([str(L), H["layout"]], quiet=True)
     b.shot("letters-web-after")
     b.end()
 

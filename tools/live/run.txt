@@ -1,2 +1,3 @@
-probe-mixed-intel
-win-flashes
+probe-paced-intel
+mac-letters
+mac-letters-15

@@ -30,7 +30,10 @@ int main(int argc, const char **argv) {
         CGEventSourceRef s = CGEventSourceCreate(own ? kCGEventSourceStatePrivate : kCGEventSourceStateHIDSystemState);
         for (int i = own ? 2 : 1; i < argc; i++) {
             NSString *a = [NSString stringWithUTF8String:argv[i]];
-            if ([a hasPrefix:@"="]) {
+            if ([a hasPrefix:@"~"]) { usleep([[a substringFromIndex:1] intValue] * 1000); continue; }
+            // "=ế": the key going down only, as enigo sends a text; "^ế": and up again.
+            bool up = [a hasPrefix:@"^"];
+            if (up || [a hasPrefix:@"="]) {
                 NSString *t = [a substringFromIndex:1];
                 UniChar u[20];
                 NSUInteger n = MIN(t.length, 20);
@@ -40,6 +43,7 @@ int main(int argc, const char **argv) {
                 CGEventSetFlags(e, 0);
                 CGEventPost(kCGHIDEventTap, e);
                 CFRelease(e);
+                if (up) post(s, 0, false, 0);
                 usleep(60000);
                 continue;
             }

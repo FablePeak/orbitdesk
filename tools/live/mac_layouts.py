@@ -72,5 +72,24 @@ def mixed():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def paced():
+    """The same with the text's key let go as well, and at a person's pace."""
+    for name in ("Vietnamese", "US"):
+        sh([str(L), "com.apple.keylayout." + name], quiet=True)
+        check(sh([str(L)], quiet=True)[1].strip().endswith(name), f"{name}: the layout is chosen")
+        for pause in ((), ("~150",), ("~400",)):
+            def put(*keys_):
+                return repr(got(*(x for k in keys_ for x in (k, *pause))))
+            t = f"{name}, {60 + int(pause[0][1:]) if pause else 60} ms between"
+            note(f"{t}: key 33, then letters as text, down only", put("33", "=ế", "=ệ", "=b"))
+            note(f"{t}: key 33, then letters as text, down and up", put("33", "^ế", "^ệ", "^b"))
+            note(f"{t}: key 0, then letters as text, down only", put("0", "=ế", "=ệ", "=b"))
+            note(f"{t}: key 0, then letters as text, down and up", put("0", "^ế", "^ệ", "^b"))
+            note(f"{t}: in turn, down only", put("33", "=ế", "0", "=ệ", "1"))
+            note(f"{t}: in turn, down and up", put("33", "^ế", "0", "^ệ", "1"))
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

@@ -34,6 +34,11 @@
    "name": "probe-mixed-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py begin mixed"
+  },
+  {
+   "name": "probe-paced-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin paced"
   }
  ],
  "linux": [
