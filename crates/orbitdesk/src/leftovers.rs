@@ -107,6 +107,7 @@ pub fn here() -> &'static Notes {
 /// Undoes what earlier processes left behind. For the one that shares this
 /// computer, before it takes a session.
 pub fn undo_left() {
+    crate::privacy::clear_left();
     if let Err(e) = here().undo(&Here, None) {
         warn!("undoing what an earlier session left: {e:#}");
     }

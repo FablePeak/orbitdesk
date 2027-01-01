@@ -345,6 +345,9 @@ mod imp {
                 }
             }
         }
+        if best.is_some() {
+            crate::privacy::cover_coming(w, h);
+        }
         let r = best.map(|(_, m)| unsafe { CGDisplaySetDisplayMode(id, m, std::ptr::null()) });
         unsafe { CFRelease(arr) };
         match r {

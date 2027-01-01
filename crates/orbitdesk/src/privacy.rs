@@ -74,6 +74,9 @@ pub use imp::{cover, Grabber};
 /// Before this program makes a display larger by so much.
 #[cfg(windows)]
 pub use imp::cover_growth;
+/// Before this program makes a display so large.
+#[cfg(target_os = "macos")]
+pub use imp::cover_coming;
 
 /// Left, top, right and bottom.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -85,6 +88,153 @@ type Area = (i32, i32, i32, i32);
 fn over(covered: Option<Area>, screen: Area, more: (i32, i32)) -> Area {
     let want = (screen.0 - more.0, screen.1 - more.1, screen.2 + more.0, screen.3 + more.1);
     covered.map_or(want, |c| (c.0.min(want.0), c.1.min(want.1), c.2.max(want.2), c.3.max(want.3)))
+}
+
+/// The macOS helper that draws the black, and what tells one left behind.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod helper {
+    /// Black, borderless, above everything, ignored by the mouse, and left
+    /// out of screen sharing. Two windows for each display: one of its size,
+    /// and a larger spare where a display about to grow will reach. (With
+    /// separate Spaces a window shows on one display only, so the spare alone
+    /// wouldn't do.) They follow displays added and moved, and go when this
+    /// program does, however it ends.
+    pub const SCRIPT: &str = r#"
+ObjC.import('Cocoa');
+ObjC.import('stdlib');
+ObjC.bindFunction('getppid', ['int', []]);
+var parent = $.getppid();
+var app = $.NSApplication.sharedApplication;
+app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+var keep = [];
+// The largest size a display is about to take.
+var most = { width: 0, height: 0 };
+function place(n, x, y, width, height) {
+  var r = $.NSMakeRect(x, y, width, height);
+  if (n == keep.length) {
+    var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(r, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
+    w.backgroundColor = $.NSColor.blackColor;
+    w.level = $.NSScreenSaverWindowLevel;
+    w.sharingType = $.NSWindowSharingNone;
+    w.ignoresMouseEvents = true;
+    w.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces | $.NSWindowCollectionBehaviorStationary;
+    w.orderFrontRegardless;
+    keep.push(w);
+  }
+  var o = keep[n].frame;
+  if (o.origin.x != x || o.origin.y != y || o.size.width != width || o.size.height != height) {
+    keep[n].setFrameDisplay(r, true);
+  }
+}
+function cover() {
+  var screens = $.NSScreen.screens;
+  for (var i = 0; i < screens.count; i++) {
+    var f = screens.objectAtIndex(i).frame;
+    place(2 * i, f.origin.x, f.origin.y, f.size.width, f.size.height);
+    // The spare covers a larger size from the top left corner or the bottom
+    // left one, whichever stays where it is.
+    var width = Math.max(2 * f.size.width, most.width);
+    var height = Math.max(2 * f.size.height, most.height);
+    place(2 * i + 1, f.origin.x, f.origin.y + f.size.height - height, width, 2 * height - f.size.height);
+  }
+}
+var input = $.NSFileHandle.fileHandleWithStandardInput;
+ObjC.registerSubclass({
+  name: 'OrbitdeskCover',
+  methods: {
+    'tick:': {
+      types: ['void', ['id']],
+      implementation: function (timer) {
+        var now = $.getppid();
+        if (now != parent || now == 1) { $.exit(0); }
+        cover();
+      }
+    },
+    // A width and a height to come, or the end of the program's side.
+    'told:': {
+      types: ['void', ['id']],
+      implementation: function (note) {
+        var data = note.userInfo.objectForKey($.NSFileHandleNotificationDataItem);
+        if (data.length == 0) { $.exit(0); }
+        var words = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js.split(/\s+/);
+        for (var i = 0; i + 1 < words.length; i += 2) {
+          most.width = Math.max(most.width, Number(words[i]));
+          most.height = Math.max(most.height, Number(words[i + 1]));
+        }
+        cover();
+        input.readInBackgroundAndNotify;
+      }
+    }
+  }
+});
+var me = $.OrbitdeskCover.alloc.init;
+cover();
+$.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(0.1, me, 'tick:', $(), true);
+try {
+  $.NSNotificationCenter.defaultCenter.addObserverSelectorNameObject(me, 'told:', $.NSFileHandleReadCompletionNotification, input);
+  input.readInBackgroundAndNotify;
+} catch (e) {
+  console.log('not told of sizes to come: ' + e);
+}
+app.run;
+"#;
+
+    /// The one of versions 0.1.0 to 0.1.2, which stays when its program is
+    /// killed.
+    pub const RELEASED: &str = r#"
+ObjC.import('Cocoa');
+var app = $.NSApplication.sharedApplication;
+app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+var screens = $.NSScreen.screens;
+var keep = [];
+for (var i = 0; i < screens.count; i++) {
+  var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(screens.objectAtIndex(i).frame, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
+  w.backgroundColor = $.NSColor.blackColor;
+  w.level = $.NSScreenSaverWindowLevel;
+  w.sharingType = $.NSWindowSharingNone;
+  w.ignoresMouseEvents = true;
+  w.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces | $.NSWindowCollectionBehaviorStationary;
+  w.orderFrontRegardless;
+  keep.push(w);
+}
+app.run;
+"#;
+
+    /// Of `ps`'s lines of pid, parent and program: the orphaned osascripts.
+    pub fn orphans(ps: &str) -> Vec<u32> {
+        ps.lines()
+            .filter_map(|line| {
+                let mut words = line.split_whitespace();
+                let pid = words.next()?.parse().ok()?;
+                (words.next()? == "1" && words.next()?.ends_with("osascript")).then_some(pid)
+            })
+            .collect()
+    }
+
+    /// Whether a command line, as `ps` writes it, runs one of the two scripts.
+    pub fn ours(command: &str) -> bool {
+        // `ps` may write a line break as \012; spacing says nothing.
+        let plain = |s: &str| s.replace("\\012", "").split_whitespace().collect::<String>();
+        let command = plain(command);
+        [SCRIPT, RELEASED].iter().any(|script| command.contains(&plain(script)))
+    }
+}
+
+/// Ends a black that a program which is gone left up: nothing of the other
+/// systems' stays by itself. Only a helper of this user's, with no parent,
+/// running this program's script.
+pub fn clear_left() {
+    #[cfg(target_os = "macos")]
+    {
+        let run = |program: &str, args: &[&str]| std::process::Command::new(program).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        for pid in helper::orphans(&run("/bin/ps", &["-x", "-o", "pid=,ppid=,comm="])) {
+            let pid = pid.to_string();
+            if helper::ours(&run("/bin/ps", &["-ww", "-o", "command=", "-p", &pid])) {
+                info!("ending the black screen an earlier Orbitdesk left ({pid})");
+                run("/bin/kill", &["-9", &pid]);
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -483,63 +633,25 @@ mod imp {
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
-    use std::{process::Child, time::Duration};
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::{Child, ChildStdin, Stdio},
+        time::Duration,
+    };
 
-    /// Black, borderless, above everything, ignored by the mouse, and left
-    /// out of screen sharing. Two windows for each display: one of its size,
-    /// and a spare as large again to the right and below, where a display
-    /// about to grow will reach. (With separate Spaces a window shows on one
-    /// display only, so the spare alone wouldn't do.) They follow displays
-    /// added and moved, and go when this program does, however it ended.
-    const SCRIPT: &str = r#"
-ObjC.import('Cocoa');
-ObjC.import('stdlib');
-ObjC.bindFunction('getppid', ['int', []]);
-var parent = $.getppid();
-var app = $.NSApplication.sharedApplication;
-app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
-var keep = [];
-function place(n, x, y, width, height) {
-  var r = $.NSMakeRect(x, y, width, height);
-  if (n == keep.length) {
-    var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(r, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
-    w.backgroundColor = $.NSColor.blackColor;
-    w.level = $.NSScreenSaverWindowLevel;
-    w.sharingType = $.NSWindowSharingNone;
-    w.ignoresMouseEvents = true;
-    w.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces | $.NSWindowCollectionBehaviorStationary;
-    w.orderFrontRegardless;
-    keep.push(w);
-  }
-  var o = keep[n].frame;
-  if (o.origin.x != x || o.origin.y != y || o.size.width != width || o.size.height != height) {
-    keep[n].setFrameDisplay(r, true);
-  }
-}
-function cover() {
-  var screens = $.NSScreen.screens;
-  for (var i = 0; i < screens.count; i++) {
-    var f = screens.objectAtIndex(i).frame;
-    place(2 * i, f.origin.x, f.origin.y, f.size.width, f.size.height);
-    place(2 * i + 1, f.origin.x, f.origin.y - f.size.height, f.size.width * 2, f.size.height * 2);
-  }
-}
-ObjC.registerSubclass({
-  name: 'OrbitdeskCover',
-  methods: {
-    'tick:': {
-      types: ['void', ['id']],
-      implementation: function (timer) {
-        if ($.getppid() != parent) { $.exit(0); }
-        cover();
-      }
+    /// The helper's input, to tell it of a size to come; closing it ends it.
+    static INPUT: Mutex<Option<ChildStdin>> = Mutex::new(None);
+
+    /// Before this program makes a display `width` x `height`: black there
+    /// already when it does.
+    pub fn cover_coming(width: u32, height: u32) {
+        if let Some(input) = INPUT.lock().unwrap().as_mut() {
+            if writeln!(input, "{width} {height}").and_then(|_| input.flush()).is_ok() {
+                // It reads at once; the window follows within a frame or two.
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
     }
-  }
-});
-cover();
-$.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(0.1, $.OrbitdeskCover.alloc.init, 'tick:', $(), true);
-app.run;
-"#;
 
     pub struct Overlay {
         child: Child,
@@ -548,8 +660,9 @@ app.run;
     impl Overlay {
         pub fn open() -> Result<Overlay> {
             let mut child = std::process::Command::new("osascript")
-                .args(["-l", "JavaScript", "-e", SCRIPT])
-                .stderr(std::process::Stdio::piped())
+                .args(["-l", "JavaScript", "-e", helper::SCRIPT])
+                .stdin(Stdio::piped())
+                .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| anyhow!("can't start the privacy window: {e}"))?;
             std::thread::sleep(Duration::from_millis(800));
@@ -561,10 +674,16 @@ app.run;
                 }
                 anyhow::bail!("the privacy window closed at once ({status}): {}", err.trim());
             }
+            // Read on, or it stops once what it has to say fills the pipe.
+            if let Some(err) = child.stderr.take() {
+                std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).for_each(|line| tracing::warn!("privacy window: {line}")));
+            }
+            *INPUT.lock().unwrap() = child.stdin.take();
             Ok(Overlay { child })
         }
 
         pub fn close(mut self) {
+            *INPUT.lock().unwrap() = None;
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
@@ -585,7 +704,21 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::over;
+    use super::{helper, over};
+
+    #[test]
+    fn only_an_orphaned_helper_running_our_script_is_ended() {
+        let ps = "  501     1 /usr/bin/osascript\n  502   400 /usr/bin/osascript\n  503     1 /usr/sbin/other\n  504     1 osascript\n";
+        assert_eq!(helper::orphans(ps), [501, 504]);
+        for script in [helper::SCRIPT, helper::RELEASED] {
+            // As `ps` may write it: one line, with \012 for the breaks.
+            let line = format!("osascript -l JavaScript -e {}\n", script.replace('\n', "\\012"));
+            assert!(helper::ours(&line));
+            assert!(helper::ours(&format!("/usr/bin/osascript -l JavaScript -e {script}")));
+        }
+        assert!(!helper::ours("osascript -l JavaScript -e ObjC.import('Cocoa');\nvar app = $.NSApplication.sharedApplication;\napp.run;"));
+        assert!(!helper::ours("osascript -e display dialog"));
+    }
 
     #[test]
     fn the_black_grows_with_the_screen_and_never_shrinks() {
