@@ -259,33 +259,61 @@ def wrong(got, text):
     return bad
 
 
+def busy():
+    """The processors' time so far, all and idle, and each program's own."""
+    a = [int(v) for v in open("/proc/stat").readline().split()[1:]]
+    each = {}
+    for d in pathlib.Path("/proc").glob("[0-9]*"):
+        try:
+            f = (d / "stat").read_text()
+            r = f.rsplit(")", 1)[1].split()
+            each[(d.name, f[f.find("(") + 1:f.rfind(")")])] = int(r[11]) + int(r[12])
+        except (OSError, IndexError):
+            pass
+    return sum(a), a[3] + a[4], each
+
+
 def many_long_texts():
-    """Linux: the same long text again and again, into the window's program and into the one without a window: how often letters go missing. For comparing two versions."""
+    """Linux: the same long text again and again, for comparing two versions: with the host's window and without one, the visitor staying and the visitor leaving while it is typed. The text box is Tk's."""
     h = H["h"]
     h.do("bye", wait=1)
     h.p.kill()
     text = VN * 25
+    note("the processors, and the program that gets the text", (os.cpu_count(), "a text box of Tk " + str(__import__("tkinter").TkVersion) + " under openbox on Xvfb"))
     for kind in ("window", "command"):
         if kind == "command":
             HE.kill()
             HE.command()
             until(listening, 40, 0.5)
-        h = Hands()
-        H["t"].kill()
-        target()
-        bad, t0 = [], time.time()
-        for i in range(6):
-            pathlib.Path(str(T) + ".empty").write_text("")
-            time.sleep(0.6)
-            h.do("text " + text, wait=0)
-            time.sleep(1)
-            got = still(90)
-            w = wrong(got, text)
-            bad.append((len(got), len(w), w[:3]))
-        note(f"{kind}: six texts of {len(text)} letters; of each, the letters that came, the places that differ, the first of them", bad)
-        note(f"{kind}: how many of the six came whole, and the seconds", (sum(1 for b in bad if b[1] == 0), round(time.time() - t0), "load", os.getloadavg()))
-        h.do("bye", wait=1)
-        h.p.kill()
+            time.sleep(2)
+        for leaves in (False, True):
+            what = f"{kind}, the visitor {'leaves' if leaves else 'stays'}"
+            rows, n0 = [], os.cpu_count()
+            h = None if leaves else Hands()
+            target()
+            front()
+            for k in range(6):
+                if leaves:
+                    h = Hands()
+                empty()
+                b0 = busy()
+                h.do("text " + text, wait=0)
+                until(lambda: len(box()) > 60, 20, 0.1)
+                if leaves:
+                    h.do("bye", wait=0)
+                got = still(90)
+                b1 = busy()
+                w = wrong(got, text)
+                top = sorted(((b1[2][x] - b0[2].get(x, 0), x[1]) for x in b1[2]), reverse=True)[:4]
+                rows.append((len(got), sum(len(x[1]) for x in w), round(100 * (1 - (b1[1] - b0[1]) / max(1, b1[0] - b0[0]))), w[:2], top))
+                if leaves:
+                    h.p.kill()
+            check(all(r[0] > 1000 for r in rows), f"{what}: the texts arrive (the check itself works)", [r[0] for r in rows])
+            note(f"{what}: whole, of six", sum(1 for r in rows if not r[1] and r[0] == len(text)))
+            note(f"{what}: letters that came, letters lost or wrong, processors busy in %, where, the busiest programs", rows)
+            if not leaves:
+                h.do("bye", wait=1)
+                h.p.kill()
 
 
 @part
