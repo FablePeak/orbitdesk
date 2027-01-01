@@ -713,7 +713,7 @@ if KIND == "msi":
 
     def msi(file, *more, do="/i"):
         log = OUT / f"msi-{len(list(OUT.glob('msi-*.log')))}.log"
-        r = subprocess.run(f'msiexec {do} "{PUB}\\{file}" /qn /norestart {" ".join(more)} /l*v "{log}"', shell=False)
+        r = subprocess.run(f'msiexec {do} "{PUB}\\{file}" /qn /norestart {" ".join(more)} /l*v "{log}"', shell=False, timeout=300)
         time.sleep(6)
         t = log.read_text(encoding="utf-16", errors="replace") if log.exists() else ""
         log.write_text("\n".join(l for l in t.splitlines() if re.search(r"CustomAction|Service|Return value|RemoveExisting|error", l))[:60000], encoding="utf-8")
@@ -878,7 +878,7 @@ if KIND == "msi":
             before = service()
             r = until(lambda: (lambda x: x if x[0] else None)(reachable(i)), 45, 3)
             check(r, f"{what}: it answers before (the check itself works)", before)
-            c = subprocess.run(f"msiexec /fa {product()} /qn /norestart", shell=False).returncode
+            c = subprocess.run(f"msiexec /fa {product()} /qn /norestart", shell=False, timeout=300).returncode
             time.sleep(8)
             s = service()
             check(c == 0 and s and s["state"] == "Running" and s["dir"] == before["dir"] and from_(s, PF), f"{what}: the service is there with its settings", (c, before, s))
@@ -955,4 +955,9 @@ def the_end():
 
 
 if __name__ == "__main__":
+    # "+part": of the parts that try something only these, on a machine of their own.
+    want = [a[1:] for a in sys.argv[1:] if a.startswith("+")]
+    if want:
+        always = ("fetch", "begin", "whose", "ready", "the_end")
+        sys.argv = [sys.argv[0]] + [f"-{f.__name__}" for f in PARTS if f.__name__ not in (*always, *want)]
     main()

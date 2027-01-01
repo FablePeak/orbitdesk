@@ -190,6 +190,34 @@
    "run": "python tools/live/win_everyone.py exe"
   },
   {
+   "name": "win-msi-service",
+   "run": "python tools/live/win_everyone.py msi +msi_with_its_service"
+  },
+  {
+   "name": "win-msi-settings",
+   "run": "python tools/live/win_everyone.py msi +msi_and_settings"
+  },
+  {
+   "name": "win-msi-repair-user",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account"
+  },
+  {
+   "name": "win-msi-repair-admin",
+   "run": "python tools/live/win_everyone.py msi +repaired_by_an_administrator"
+  },
+  {
+   "name": "win-msi-window",
+   "run": "python tools/live/win_everyone.py msi +upgraded_with_its_window"
+  },
+  {
+   "name": "win-msi-over",
+   "run": "python tools/live/win_everyone.py msi +new_over_new"
+  },
+  {
+   "name": "win-msi-told",
+   "run": "python tools/live/win_everyone.py msi +told_whose_settings +msi_without_a_service"
+  },
+  {
    "name": "win-everyone-msi",
    "run": "python tools/live/win_everyone.py msi"
   }
