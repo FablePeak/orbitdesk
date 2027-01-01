@@ -1637,19 +1637,43 @@ pub async fn direct_listener(core: CoreRef, to_server: mpsc::UnboundedSender<ToS
             }
         };
         info!("direct access on port {port}");
-        loop {
-            tokio::select! {
-                a = listener.accept() => match a {
-                    Ok((tcp, peer)) => { tokio::spawn(run_direct(core.clone(), to_server.clone(), tcp, peer)); }
-                    Err(e) => { warn!("direct access: {e}"); tokio::time::sleep(Duration::from_millis(200)).await; }
-                },
-                _ = tokio::time::sleep(Duration::from_secs(2)) => {
-                    let c = core.cfg();
-                    if !c.direct_on() || c.direct_port != port { break; }
+        accept_while_on(&core, &to_server, listener, port).await;
+        info!("direct access off");
+    }
+}
+
+/// Serves who comes to `listener` for as long as direct access stays on at
+/// `port`. That is asked for each of them, and every so often when nobody comes.
+async fn accept_while_on(core: &CoreRef, to_server: &mpsc::UnboundedSender<ToServer>, listener: tokio::net::TcpListener, port: u16) {
+    let on = || {
+        let st = core.state.lock().unwrap();
+        st.cfg.direct_on() && st.cfg.direct_port == port
+    };
+    // A clock of its own, which those who come don't start anew.
+    let mut look = tokio::time::interval(Duration::from_secs(2));
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            came = listener.accept() => {
+                if !on() {
+                    break;
+                }
+                match came {
+                    Ok((tcp, peer)) => {
+                        tokio::spawn(run_direct(core.clone(), to_server.clone(), tcp, peer));
+                    }
+                    Err(e) => {
+                        warn!("direct access: {e}");
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                }
+            }
+            _ = look.tick() => {
+                if !on() {
+                    break;
                 }
             }
         }
-        info!("direct access off");
     }
 }
 
@@ -1875,6 +1899,43 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_secs(5), answered).await.unwrap(), "the session ended");
         serving.abort();
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Direct access switched off counts at once, however often somebody knocks
+    /// at the port.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn direct_access_goes_off_however_often_somebody_knocks() {
+        // Loopback only: listening on every address asks the firewall.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cfg: crate::config::Config = serde_json::from_value(serde_json::json!({
+            "server": "ws://127.0.0.1:9", "uuid": "u", "secret": "s",
+            "keypair": crypto::KeyPair::generate(), "salt": [1, 2],
+            "direct_access": true, "direct_port": addr.port(), "lan_discovery": false, "punch": false,
+        }))
+        .unwrap();
+        // Shares nothing, so the engine opens no port of its own.
+        let core = crate::core::Core::start_as(cfg, tokio::runtime::Handle::current(), false);
+        let (to_server, _heard) = mpsc::unbounded_channel();
+        let listening = tokio::spawn({
+            let core = core.clone();
+            async move { accept_while_on(&core, &to_server, listener, addr.port()).await }
+        });
+        // Much faster than the look that nobody's coming leaves to it.
+        let knocking = tokio::spawn(async move {
+            loop {
+                let _ = tokio::net::TcpStream::connect(addr).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!listening.is_finished(), "on, and listening");
+        core.state.lock().unwrap().cfg.direct_access = false;
+        // At the next one who comes, not at the next look.
+        tokio::time::timeout(Duration::from_secs(1), listening).await.expect("still listening").unwrap();
+        knocking.abort();
+        let after = tokio::time::timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(addr)).await;
+        assert!(!matches!(after, Ok(Ok(_))), "the port is still open");
     }
 
     /// With nobody reading, the goodbye is given its time and the link is then

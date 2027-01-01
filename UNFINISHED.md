@@ -5,34 +5,45 @@ full feature list and rounds.
 
 ## Not tested yet
 
-- macOS and Windows builds. Everything so far was built and tested on Linux
-  (X11, in a cloud machine). The Mac and Windows code paths compile in theory
-  but have never run.
+- macOS and Linux with the 0.2.0 interface on real computers. Its functions were
+  run there on virtual machines only (Ubuntu 24.04 with X11, macOS 15 and 26). It was
+  tried by hand on Windows 10, with one display; docs/design/PARITY.md says
+  which functions.
 - Wayland on a real desktop (GNOME, KDE, sway with a GPU). Only the
   PipeWire picture and the portal's questions were tried; see round 9.
 - "Follow remote cursor" and "follow remote window" under Wayland read
   XWayland, not the portal: on a scaled desktop they can pick the wrong
   display.
-- Multiple monitors: the screen picker is built but was only seen with one
-  display.
+- Multiple monitors: tried with virtual displays on Linux and macOS, switching
+  between them and adding, moving and taking one away. Not with real monitors,
+  and on Windows with one display only.
 - Quality presets (Fast, Balanced, Best): built, not tuned on a real network.
-- Ctrl+Alt+Del: sends the keys, or the real secure attention sequence from the
-  Windows service; not tested against a real login screen.
-- The Windows service and moving a copy for everyone: setting the service up
-  anew from an installer or from Settings was not run with a real service.
-- An install for everyone run by a program that has an administrator's whole
-  rights already: the installer hands the folder and its files to
-  Administrators. The entries were tried on folders in a temporary directory;
-  the owner, which takes an administrator, and a real Program Files were not.
-- Updating a copy installed somewhere else with `/D=`: whether it is for
-  everyone and where it is come from its registry entry. The comparisons are
-  tested; no installer was run over such a copy.
-- Starting on a Windows with nothing installed. The C runtime is linked in and
-  Media Foundation is looked for only when called, which `cargo xtask imports`
-  checks; no build was started here on a clean Windows, a Server or an N
-  edition.
-- HTTPS / `wss://` behind a reverse proxy or Cloudflare tunnel: supported by
-  `ORBITDESK_PUBLIC_URL`, not tested end to end.
+- Signing in or unlocking Windows by typing the password from the other side.
+  Ctrl+Alt+Del through the service was tried on the desktop and on the lock
+  screen of a virtual machine, whose sign-in screen then took no keys at all.
+- Typing an administrator's password into Windows' own question for one. Saying
+  yes and no to it was tried.
+- Windows outside a virtual machine, for what only an administrator can do: the
+  service, moving a copy for everyone, installing over ssh, with `/D=` and with
+  the `.msi`, updating from 0.1.2, printing, and starting without Microsoft's C
+  runtime and without Media Foundation. All of it was run on Windows Server 2022
+  on GitHub's machines. The N editions were not tried.
+- Voice and sound on real devices on Windows and macOS: those machines have
+  none. Calls were asked for, answered and declined there, and their sound was
+  checked on Linux.
+- A real camera on any system: a made-up one was seen on Linux.
+- A computer starting again after "Restart", with the service back by itself.
+  Going down was seen on Windows and macOS; those machines don't come back.
+- macOS 14, locking a Mac in a person's own signed-in session, and
+  the keys inside a Mac's own session window (Command and Control, input
+  methods).
+- Two displays with different scales on Windows, and following the pointer or
+  the window there. One display was tried at 100, 125, 150 and 175 %.
+- Connections through real home routers, mobile networks and a slow relay far
+  away. Hole punching was tried between virtual networks on one machine.
+- Intune and SCCM themselves: the `.msi` was run as SYSTEM, as they do.
+- `wss://` behind a Cloudflare tunnel. Behind nginx with its own certificate it
+  was tried (`ORBITDESK_PUBLIC_URL`).
 
 ## Round 2, in progress
 
@@ -425,15 +436,13 @@ a local orbitdeskd, no systemd running):
 
 Not done or not tested, by system:
 
-- Windows: built with `cargo check` for x86_64-pc-windows-gnu only, never
-  run. The service doesn't switch to the login or lock screen's secure
-  desktop yet, so the login screen isn't shared. Ctrl+Alt+Del is the real
+- Windows: Ctrl+Alt+Del is the real
   secure attention sequence only when the host runs as the service (SendSAS,
   called by the service itself when its host asks, and allowed by the
   SoftwareSASGeneration policy the install sets); otherwise the keys are sent,
   which Windows ignores. Privacy mode uses
   `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 or later).
-- macOS: never built or run here. Privacy mode is a black window made by a
+- macOS: privacy mode is a black window made by a
   small JavaScript for Automation script through `osascript`, and the visitor
   gets what lies under it (`CGWindowListCreateImage`, which Apple calls
   deprecated; macOS 15 and later capture the window itself otherwise). Sound capture needs macOS 14.6 or later (CoreAudio
@@ -807,12 +816,7 @@ Tested here (Linux, X11 under Xvfb, local server):
 
 Not done or not tested:
 
-- Windows, never run: remote printer (Microsoft Print To PDF on a file port,
-  added by the installer or `orbitdesk printer install`), request elevation and
-  "Run with administrator rights" (UAC prompt), the service following the
-  input desktop to the sign-in screen and UAC prompts, block input's hooks,
-  the self-update, the MSI (installed and removed in CI only).
-- macOS, never run: block input's event tap needs Accessibility permission;
+- macOS: block input's event tap needs Accessibility permission;
   the RDP item opens an `rdp://` link, which needs an RDP app that takes it.
 - Wayland: block input is refused there (no way to switch devices off).
 - Linux: the login screen works for X11 greeters only (a Wayland greeter, as
@@ -842,7 +846,6 @@ Not done or not checked:
 - The web console was checked as text (every page answers, no empty tables
   without a message), not looked at in a browser: there's none here.
 - The web client wasn't looked at in a browser either.
-- Windows and macOS screens were not seen (never run).
 
 ## Round 14, optimization
 
@@ -952,8 +955,6 @@ computer is the graphics driver and the system libraries, not orbitdesk.
 
 ## Known gaps
 
-- The Docker image isn't published to a registry yet; `docker compose up
-  --build` builds it locally.
 - File manager: no rename button yet (the protocol supports it), no "show
   hidden files" switch (dot files are hidden), no drag and drop, no resume of
   a broken transfer, and it doesn't ask before overwriting (it keeps both by
@@ -1029,37 +1030,28 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   close, a pulled plug) locks nothing: nothing is left to do it. With 0.1.2 on
   either side it is as in 0.1.2: locked only when the visitor presses
   Disconnect. On Windows a computer set never to lock still says it did, as
-  Windows doesn't say (`LockWorkStation`). The Windows service asking its
-  host to quit before ending it has not been run with an installed service.
-- Settings → Account is a placeholder until round 3 (accounts).
+  Windows doesn't say (`LockWorkStation`).
+- With H.264 a film doesn't get lighter than about 380 KB a second, however low
+  the quality: pictures are never skipped, as a skipped one would stay missing
+  on a screen that then stands still. On a very slow line, lowering the quality
+  makes moving pictures only about a quarter lighter.
+- When an organization's permanent password is taken back, the computer has none:
+  one that was set there before is gone, and nothing says so. Nobody gets in
+  with either.
+- Linux, privacy mode: a desktop background that is painted on the screen itself
+  and not in a window (feh, xsetroot) is black for the visitor. Windows are shown.
+- `orbitdesk discover` doesn't keep a computer's network card address, so Wake
+  by ID can't use what it found.
+- Commands such as `orbitdesk get-id` write log lines to standard output as
+  well. `RUST_LOG=off` leaves the answer alone.
+- A damaged `config.json`: the app opens nothing and says why on standard error
+  only, and a service starts its host again and again. Mend the file, or move it
+  away to start anew, with a new ID.
+- macOS: a host opened as an app without a window (`open … --args host`) holds up
+  a restart until somebody answers macOS's question, while the visitor reads that
+  it is done. The app with its window and the service don't.
 - "Remember password" for a computer isn't there yet; you type it each time
   unless the other side clicks Accept.
-
-## Material 3 look
-
-The windows use the Material 3 Baseline colors, shapes and type scale, and
-gpui-kit-material's buttons, icon buttons, radios, checkboxes and input chips.
-What's still not Material, or rough:
-
-- Text boxes, menus, dialogs, tabs and the toast are orbitdesk's own widgets
-  restyled to look Material, not the kit's. The kit's text field has no
-  Submit event, secret field with a reveal button or big ID field; its menus,
-  dialogs and snackbar need the kit's Root and overlay system, which the app
-  doesn't use yet.
-- Roboto isn't bundled, so text falls back to the system font (DejaVu Sans on
-  the Linux test machine). Bundling Roboto (Apache-2.0) would make the type
-  match the Material spec.
-- Only the Baseline (purple) scheme; no dynamic color or scheme picker yet.
-- No state animations (ripples, sliding tab indicator); hover and press are
-  flat state layers.
-- Peer card colors are RustDesk's (a hash of the ID at half opacity), not
-  Material tonal colors, so in light mode the white icon on a pale card has
-  low contrast.
-- The window's rem size is now 14px (the kit's base) instead of 16px, so the
-  spacing is a little tighter than before.
-- gpui-kit-material is pre-release (0.7); a newer version may change names.
-- In the file manager, Send / Receive moved up to the pane's title row so the
-  path box has room next to the kit's 32px icon buttons.
 
 ## Release round
 
@@ -1072,8 +1064,6 @@ signing policy.
 
 Still open:
 
-- No release has been tagged yet, so the Release and Docker publish steps have
-  only been checked as far as a pull request can (builds, no publishing).
 - The Windows files aren't signed: that needs a code signing certificate and
   a signing step in the workflow.
 - macOS builds are not signed or notarized (needs an Apple Developer account),

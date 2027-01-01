@@ -1,7 +1,7 @@
 {
   "name": "Orbitdesk",
   "id": "io.github.fablepeak.orbitdesk",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "build": 1,
   "rust": ".",
   "root": "App",
