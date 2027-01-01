@@ -142,6 +142,10 @@
    "run": "python3 tools/live/mac_all.py"
   },
   {
+   "name": "mac-keys",
+   "run": "python3 tools/live/mac_keys.py"
+  },
+  {
    "name": "mac-return",
    "run": "python3 tools/live/mac_return.py"
   },

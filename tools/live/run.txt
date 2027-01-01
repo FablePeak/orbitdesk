@@ -5,3 +5,4 @@ win-msi-repair-admin
 win-msi-window
 win-msi-over
 win-msi-told
+mac-keys
