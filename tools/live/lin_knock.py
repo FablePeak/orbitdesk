@@ -117,7 +117,9 @@ def by_the_organization():
 @part
 def in_the_window():
     w = H["w"] = Win("host", H["d"], PATH=H["env"]["PATH"])
-    w.click_text("Settings", wait=1.2)
+    w.home()
+    # By its place: the small word in the rail isn't always read.
+    w.click(36, w.geo()[3] - 101, wait=1.2)
     w.click_text("Network", wait=1.2)
     f = w.shot("knock-network")
     ws = words(f)
@@ -142,7 +144,8 @@ def in_the_window():
 def a_text_box():
     """Whether one can go back in what was typed, with the keys and the mouse, and mark a part."""
     w = H["w"]
-    w.click_text("Home", wait=1.2)
+    w.home()
+    time.sleep(1)
     w.click_text("Enter Remote ID", wait=0.5)
     k = lambda *ks: [on(w.d, ["xdotool", "key", x]) for x in ks]
     w.type("12345678")
