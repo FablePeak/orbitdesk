@@ -1,8 +1,9 @@
-win-scaled
-win-custom
-win-beside
-win-ends-one
-win-ends-two
-win-ends-quit
-lin-custom
-lin-beside
+bench-screen
+lin-web
+lin-rpm
+lin-old
+lin-cover-012
+lin-seen-follow-012
+lin-lock-012
+lin-scaled-above
+lin-rules

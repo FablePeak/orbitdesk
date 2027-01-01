@@ -273,11 +273,33 @@ def quiet_config(name, **kv):
     change_config(name, **{**dict(lan_discovery=False, direct_access=False, check_updates=False, language="en"), **kv})
 
 
+OLD = None
+
+
+def old_program():
+    """The released 0.1.2, as it came: the package without an installer."""
+    global OLD
+    if OLD is None:
+        import shutil, urllib.request
+        f = "windows-x86_64.zip" if WIN else "macos-aarch64.zip" if MAC else "linux-x86_64.tar.gz"
+        d = WORK / "released-012"
+        d.mkdir(exist_ok=True)
+        z = WORK / f"released-012-{f}"
+        urllib.request.urlretrieve(f"https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-{f}", z)
+        if MAC:
+            sh(["ditto", "-x", "-k", str(z), str(d)], 60)
+        else:
+            shutil.unpack_archive(z, d)
+        OLD = str(next(p for p in d.rglob("orbitdesk.exe" if WIN else "orbitdesk") if p.is_file()))
+        os.chmod(OLD, 0o755)
+    return OLD
+
+
 def host(name, log=None, wrap=(), args=(), **env):
-    """Shares this computer without a window; gives (process, id)."""
+    """Shares this computer without a window; gives (process, id). With LIVE_HOST_012 it is the released 0.1.2 that does."""
     if not (WORK / name / "config.json").exists():
         quiet_config(name)
-    p = Proc([*wrap, app(), "host", *args], log or name, env_of(name, **env))
+    p = Proc([*wrap, old_program() if os.environ.get("LIVE_HOST_012") else app(), "host", *args], log or name, env_of(name, **env))
     m = p.wait_for(r"ID: ([\w -]+?)   one-time", 30)
     if not m:
         raise RuntimeError(f"host {name} has no ID: {p.text()[-800:]}")

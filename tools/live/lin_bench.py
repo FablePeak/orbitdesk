@@ -19,7 +19,7 @@ SHM = pathlib.Path("/dev/shm/bench")
 GOT = {}
 GOT_PAINT = []
 
-packages(*BASE, "pulseaudio", "pulseaudio-utils", "iperf3", "iproute2")
+packages(*BASE, "pulseaudio", "pulseaudio-utils", "iperf3", "iproute2", "xserver-xorg-core", "xserver-xorg-video-dummy", "xserver-xorg-legacy", "feh")
 
 
 def add(what, ver, v, better):

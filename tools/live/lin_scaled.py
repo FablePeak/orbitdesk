@@ -54,6 +54,9 @@ def at():
 def level(f, layout):
     """Of each display in a picture of the real screen: its brightest place at the edges, and how bright nine tenths of it are at most."""
     im = image(f).convert("L")
+    # The black's one line of words, in the middle of all displays together, which may be near the edge of one.
+    a, b = im.size[0] // 2, im.size[1] // 2
+    im.paste(0, (a - 130, b - 16, a + 130, b + 16))
     out = []
     for x, y, w, h in L.rects(layout).values():
         p = list(im.crop((x, y, x + w, y + h)).resize((64, 64)).getdata())
@@ -148,8 +151,13 @@ def one(name, layout, dpi):
     f = OUT / f"scaled-{name}-{dpi}-privacy.png"
     v = visitor("v", i, "--privacy", "--wait", "6", "--snapshot", f, log=f"v-privacy-{name}-{dpi}")
     real = f"scaled-{name}-{dpi}-privacy-real"
-    dark = until(lambda: max(map(max, level(shot(real, H["d"]), layout))) < 12, 10, 0.5)
-    check(dark, f"{what}, privacy mode: both displays are black from edge to edge", level(shot(real, H["d"]), layout))
+    seen = []
+
+    def black():
+        seen.append(level(shot(real, H["d"]), layout))
+        return max(map(max, seen[-1])) < 12
+    dark = until(black, 5, 0.3)
+    check(dark, f"{what}, privacy mode: both displays are black from edge to edge", seen[-3:])
     v.done(30)
     until(lambda: min(map(min, level(shot("scaled-after", H["d"]), layout))) > 40, 10, 0.5)
     d = near(f, shot("scaled-after", H["d"]), (x, y, x + w, y + h)) if f.exists() else None

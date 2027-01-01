@@ -366,11 +366,10 @@ def rules_seen_in_the_window():
     asked = until(lambda: says_dark(shot("rules-asked", H["d"]), "Accept"), 12, 1)
     time.sleep(2)
     check(asked and "connected;" not in v.text(), "ask every time: the right password alone doesn't let in, the person at the computer is asked", (last(v), text_of(shot("rules-asked-2", H["d"]))[:300]))
-    # The sentence above it has the word too; the button is the lowest.
-    f = shot("rules-asked-3", H["d"])
-    p = max((q for q in (where(f, "Accept", n) for n in range(4)) if q), key=lambda q: q[1], default=None)
-    if p:
-        w.at(*p, wait=2)
+    # The sentence above it has the word too, and the button's own isn't read: by its place.
+    x, y, *_ = w.geo(w.find("Connection"))
+    w.at(x + 107, y + 203, wait=2)
+    shot("rules-asked-3", H["d"])
     check(until(lambda: "connected;" in v.text(), 10), "and Accept lets in", last(v))
     v.done(20)
     a.rule()
