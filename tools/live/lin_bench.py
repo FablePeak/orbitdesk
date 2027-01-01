@@ -1,5 +1,6 @@
 """How fast the host sends and takes: the program of 8e242ae (prog-old) against the one to be released (prog), on one machine, run by run in turn.
-lin_bench.py clean | delay | loss [runs]"""
+lin_bench.py clean | delay | loss [runs]
+lin_bench.py screen [runs]: only what reading the screen costs, on a real X server with two displays."""
 import random, statistics
 from live import *
 import x11
@@ -8,13 +9,15 @@ from x11 import *
 LINK = sys.argv[1]
 RUNS = int(sys.argv[2]) if len(sys.argv) > 2 else 6
 BENCH = str(ROOT / "tools/live/bench/target/release/bench")
-SLOW = LINK != "clean"
-MB = {"clean": 500, "delay": 100, "loss": 12}[LINK]
-NET = {"clean": None, "delay": "delay 25ms limit 50000", "loss": "delay 25ms loss 1% limit 50000"}[LINK]
+SLOW = LINK in ("delay", "loss")
+BEFORE = "3d88bd4" if LINK == "screen" else "8e242ae"
+MB = {"clean": 500, "delay": 100, "loss": 12, "screen": 1}[LINK]
+NET = {"clean": None, "screen": None, "delay": "delay 25ms limit 50000", "loss": "delay 25ms loss 1% limit 50000"}[LINK]
 VER = {"old": find("orbitdesk", "prog-old"), "new": find("orbitdesk", "prog")}
 PORT = {"old": 21811, "new": 21812}
 SHM = pathlib.Path("/dev/shm/bench")
 GOT = {}
+GOT_PAINT = []
 
 packages(*BASE, "pulseaudio", "pulseaudio-utils", "iperf3", "iproute2")
 
@@ -38,7 +41,11 @@ def begin_():
     # The libraries the program needs.
     install_app()
     server()
-    d = xvfb(70)
+    if LINK == "screen":
+        d = xorg(70)
+        plug(d, (0, "1920x1080", "0x0"), (1, "1280x1024", "1920x0"))
+    else:
+        d = xvfb(70)
     sh("pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=spk; pactl set-default-sink spk")
     import array, math
     (WORK / "tone.raw").write_bytes(array.array("h", (int(9000 * math.sin(2 * math.pi * 440 * i / 48000)) for i in range(48000 * 4))).tobytes() * 400)
@@ -49,7 +56,7 @@ def begin_():
         live.APP = None
         quiet_config(v, direct_access=True, direct_port=PORT[v])
     quiet_config("vis")
-    Proc([BENCH, "paint", "7200", "60"], "paint", dict(os.environ, DISPLAY=d))
+    GOT_PAINT.append(Proc([BENCH, "paint", "7200", "60"], "paint", dict(os.environ, DISPLAY=d)))
     Proc(["iperf3", "-s", "-p", "5301"], "iperf")
     say(sh("nproc; uname -r", quiet=True)[1])
     return d
@@ -77,7 +84,33 @@ def iperf(port, *more, t=5):
         return None
 
 
+def screen(v, d):
+    """Pictures a second and the host's processor time, while the screen changes all the time and while it stands still."""
+    p = Proc([VER[v], "host"], f"host-{v}", env_of(v, DISPLAY=d))
+    assert p.wait_for(r"one-time", 30), p.text()[-500:]
+    time.sleep(1)
+    painter = GOT_PAINT[0].pid
+    for codec, fps in (("jpeg", 30), ("h264", 30), ("h264", 60)):
+        c0 = cpu(p.pid)
+        r = watch(v, 8, codec, str(fps))
+        if r:
+            add(f"busy screen, {codec} at {fps}: pictures a second", v, r["fps"], "more")
+            add(f"busy screen, {codec} at {fps}: host's processor time a picture, ms", v, round((cpu(p.pid) - c0) * 1000 / max(1, r["fps"] * 8), 2), "less")
+    os.kill(painter, 19)
+    try:
+        time.sleep(1)
+        for fps in (30, 60):
+            c0, t0 = cpu(p.pid), time.time()
+            watch(v, 8, "h264", str(fps))
+            add(f"still screen at {fps}: host's processor, per cent of one core", v, round((cpu(p.pid) - c0) * 100 / (time.time() - t0), 1), "less")
+    finally:
+        os.kill(painter, 18)
+    p.stop()
+
+
 def one(v, d):
+    if LINK == "screen":
+        return screen(v, d)
     p = Proc([VER[v], "host"], f"host-{v}", env_of(v, DISPLAY=d))
     assert p.wait_for(r"one-time", 30), p.text()[-500:]
     time.sleep(1)
@@ -143,7 +176,7 @@ def cpu(pid):
 
 
 def table(final=False):
-    lines = ["| what | 8e242ae: median (lowest–highest) | new: median (lowest–highest) | change | beyond the noise? |", "|---|---|---|---|---|"]
+    lines = [f"| what | {BEFORE}: median (lowest–highest) | new: median (lowest–highest) | change | beyond the noise? |", "|---|---|---|---|---|"]
     for (what, better), g in GOT.items():
         a, b = g.get("old", []), g.get("new", [])
         if not a or not b:

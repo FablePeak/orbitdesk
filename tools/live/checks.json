@@ -118,12 +118,20 @@
    "run": "python3 tools/live/lin_ends.py +network"
   },
   {
-   "name": "lin-scaled",
-   "run": "python3 tools/live/lin_scaled.py"
-  },
-  {
    "name": "lin-flags",
    "run": "python3 tools/live/lin_flags.py"
+  },
+  {
+   "name": "lin-scaled-beside",
+   "run": "python3 tools/live/lin_scaled.py +beside"
+  },
+  {
+   "name": "lin-scaled-above",
+   "run": "python3 tools/live/lin_scaled.py +above"
+  },
+  {
+   "name": "lin-scaled-left",
+   "run": "python3 tools/live/lin_scaled.py +left"
   }
  ],
  "windows": [
@@ -354,6 +362,10 @@
   {
    "name": "lin-hang-old",
    "run": "WHICH=old python3 tools/live/lin_hang.py"
+  },
+  {
+   "name": "bench-screen",
+   "run": "python3 tools/live/lin_bench.py screen 9"
   }
  ],
  "next": [

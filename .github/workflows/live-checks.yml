@@ -204,7 +204,7 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  # Measured against the program before a change (8e242ae), on the same machine.
+  # Measured against the program before a change (3d88bd4), on the same machine.
   on-linux-bench:
     needs: [plan, linux]
     if: needs.plan.outputs.bench != '[]'
@@ -220,7 +220,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: prog
-          key: live-prog-linux-d08190ea2fe343a8eb86
+          key: live-prog-linux-aaf3b5c17437e7fa9b9f
           fail-on-cache-miss: true
       - run: mv prog prog-old
       - uses: actions/download-artifact@v4
