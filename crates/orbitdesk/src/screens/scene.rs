@@ -341,8 +341,8 @@ impl World {
         // another, or a screen, goes above its computer, or waits.
         placed.sort_by(|a, b| b.1.cmp(&a.1).then(b.3.total_cmp(&a.3)));
         // This computer's screen first, then theirs.
-        let mut screens = vec![screen(&camera, 0.0, 0.0, 1.18)];
-        screens.extend(placed.iter().map(|(m, _, x, z)| screen(&camera, *x, *z, m.size)));
+        let mut screens = vec![own_screen(&camera)];
+        screens.extend(placed.iter().map(|(m, _, x, z)| screen(&camera, *x, 0.0, *z, m.size)));
         let (wide, high) = self.view;
         let Covered { left, top: bar, corner } = self.covered;
         let card: Area = (wide - corner.0, high - corner.1, wide, high);
@@ -357,28 +357,42 @@ impl World {
             let half = mover.body.name.chars().count().min(24) as f32 * 4.0 + 8.0;
             // Moved in from an edge, while it still reaches its computer.
             let middle = foot.0.max(left + half).min(wide - half);
-            let clear = |y: f32| {
-                let area: Area = (middle - half, y, middle + half, y + 20.0);
+            let clear = |x: f32, y: f32| {
+                let area: Area = (x - half, y, x + half, y + 20.0);
                 let taken = overlaps(area, card) || names.iter().any(|&n| overlaps(area, n));
                 // Nor under the panels, the bar or the card.
-                let inside = (middle - foot.0).abs() <= half && area.3 <= high && area.1 >= bar;
+                let inside = (x - foot.0).abs() <= half + 0.5 && area.3 <= high && area.1 >= bar;
                 (!taken && inside).then_some(area)
             };
             // Below it, above it, or close under its foot: the screen in front
             // of one at the back reaches up nearly to there.
-            let mut spots = vec![clear(foot.1 + below), clear(top.1 - 24.0), clear(foot.1 + 1.0)];
+            let mut heights = vec![foot.1 + below, top.1 - 24.0, foot.1 + 1.0];
             // Behind the card, its name stands over the card.
             if overlaps(screens[at + 1], card) {
-                spots.extend([clear(card.1 - 22.0), clear(card.1 - 44.0)]);
+                heights.extend([card.1 - 22.0, card.1 - 44.0]);
+            }
+            let mut spots: Vec<Option<Area>> = heights.iter().map(|&y| clear(middle, y)).collect();
+            // On a crowded plate: higher up, or off to a side as far as it
+            // still reaches its computer.
+            for y in [top.1 - 44.0, screens[0].1 - 21.0] {
+                heights.push(y);
+                spots.push(clear(middle, y));
+            }
+            for x in [foot.0 - half, foot.0 + half] {
+                let x = x.max(left + half).min(wide - half);
+                spots.extend(heights.iter().map(|&y| clear(x, y)));
             }
             // How much of it would lie over another computer's screen.
             let over = |area: Area| {
                 let others = screens.iter().enumerate().filter(|(of, _)| *of != at + 1);
                 others.map(|(_, &screen)| share(area, screen)).fold(0.0, f32::max)
             };
-            // Of those with the least, the first: on a crowded plate some of
-            // it may have to, which is better than no name.
-            let spot = spots.iter().flatten().copied().min_by(|a, b| over(*a).total_cmp(&over(*b)));
+            // Off this computer's screen before any other, and of those with
+            // the least, the first: on a crowded plate some of it may have to
+            // lie over one, which is better than no name.
+            let spot = spots.iter().flatten().copied().min_by(|a, b| {
+                share(*a, screens[0]).total_cmp(&share(*b, screens[0])).then(over(*a).total_cmp(&over(*b)))
+            });
             if let Some(area) = spot {
                 names.push(area);
             }
@@ -416,11 +430,16 @@ fn share(a: Area, over: Area) -> f32 {
     across * down / ((a.2 - a.0) * (a.3 - a.1))
 }
 
-/// Where the screen standing at `x`, `z` is drawn.
-fn screen(camera: &Camera, x: f32, z: f32, size: f32) -> Area {
-    let foot = camera.project(x, 0.0, z);
+/// Where the screen standing at `x`, `z` is drawn, held `lift` off the plate.
+fn screen(camera: &Camera, x: f32, lift: f32, z: f32, size: f32) -> Area {
+    let foot = camera.project(x, lift, z);
     let half = 0.51 * size * foot.2;
-    (foot.0 - half, camera.project(x, 0.95 * size, z).1, foot.0 + half, foot.1)
+    (foot.0 - half, camera.project(x, lift + 0.95 * size, z).1, foot.0 + half, foot.1)
+}
+
+/// This computer's: on the coral stand, which is 0.2 high (scene.wgsl).
+fn own_screen(camera: &Camera) -> Area {
+    screen(camera, 0.0, 0.2, 0.0, 1.18)
 }
 
 /// The computer on the plate `by` places round from `chosen`: ring by ring,
@@ -761,11 +780,30 @@ mod tests {
         let online = [true, true, true, true, true, true, false];
         let (frame, camera) = settled(&online, 0, view, covered);
         let drawn = |t: &Tag| (t.x, t.y, t.x + t.width, t.y + t.height);
-        let mut screens = vec![("this computer", screen(&camera, 0.0, 0.0, 1.18))];
+        let mut screens = vec![("this computer", own_screen(&camera))];
         screens.extend(frame.tags.iter().map(|t| (t.id.as_str(), drawn(t))));
         for tag in frame.tags.iter().filter(|t| t.named) {
             for &(other, screen) in &screens {
                 assert!(other == tag.id || share(name_area(tag), screen) <= 0.25, "{} over {other}", tag.id);
+            }
+        }
+    }
+
+    /// This computer stands on the coral stand, which the shader draws 0.2
+    /// high: a crowded plate's names keep off its screen where it is drawn.
+    #[test]
+    fn no_name_lies_over_this_computer_s_screen_on_its_stand() {
+        for (view, covered) in WINDOWS {
+            for count in 7..=8_usize {
+                for chosen in 0..count {
+                    let (frame, camera) = settled(&vec![true; count], chosen, view, covered);
+                    let (left, _, right, _) = own_screen(&camera);
+                    let mine = (left, camera.project(0.0, 0.2 + 0.95 * 1.18, 0.0).1, right, camera.project(0.0, 0.2, 0.0).1);
+                    for tag in frame.tags.iter().filter(|t| t.named) {
+                        let over = share(name_area(tag), mine);
+                        assert!(over == 0.0, "{view:?} {count} computers, {chosen} in front: {over} of {} over it", tag.name);
+                    }
+                }
             }
         }
     }
@@ -782,7 +820,7 @@ mod tests {
                     let online: Vec<bool> = (0..count).map(|i| i + away < count).collect();
                     for chosen in 0..count {
                         let (frame, camera) = settled(&online, chosen, view, covered);
-                        let mine = screen(&camera, 0.0, 0.0, 1.18);
+                        let mine = own_screen(&camera);
                         let panels = (0.0, 0.0, covered.left, view.1);
                         for tag in &frame.tags {
                             let at = format!("{view:?} {count} computers, {away} away, {chosen} in front: {}", tag.name);

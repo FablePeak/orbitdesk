@@ -851,7 +851,10 @@ async fn run(
 /// Close a recording; returns its file and length in seconds.
 fn stop_recording(r: crate::recording::Recorder) -> (PathBuf, u64) {
     let (file, took) = r.finish();
-    info!("recording saved: {} ({} s)", file.display(), took.as_secs());
+    // One no picture came for is gone again.
+    if file.exists() {
+        info!("recording saved: {} ({} s)", file.display(), took.as_secs());
+    }
     (file, took.as_secs())
 }
 

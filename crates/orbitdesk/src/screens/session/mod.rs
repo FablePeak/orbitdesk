@@ -1189,6 +1189,13 @@ mod tests {
         app.settle();
         assert!(reaches(&mut app), "after a button used from the keyboard");
         press(&mut app, "label:en-US.toolbar.show");
+        // Escape in the chat box leaves the chat open and gives it back.
+        press(&mut app, "label:en-US.session.chat");
+        app.press_key("Escape").unwrap();
+        app.settle();
+        assert!(app.screen().layout("chat").unwrap().is_some(), "Escape closed the chat");
+        assert!(reaches(&mut app), "after Escape in the chat box");
+        press(&mut app, "chat >> label:en-US.common.close");
         // The chat box keeps it while it is what was typed in.
         press(&mut app, "label:en-US.session.chat");
         press(&mut app, "label:en-US.toolbar.muteSound");
@@ -1223,6 +1230,11 @@ mod tests {
         app.wait_for_gone("role:menu", GONE).unwrap();
         app.settle();
         assert!(reaches(&mut app), "after Escape in a menu");
+        app.press("label:en-US.session.chat").unwrap();
+        app.settle();
+        app.press_key("Escape").unwrap();
+        app.settle();
+        assert!(reaches(&mut app), "after Escape in the chat box");
     }
 
     /// The one button of the bar that takes its session with it: nothing is

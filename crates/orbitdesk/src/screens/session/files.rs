@@ -360,24 +360,23 @@ pub fn size_words(bytes: u64) -> String {
     if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
 }
 
-/// Unix seconds as "2026-12-15 14:03" (UTC).
+/// Unix seconds as "2026-12-15 14:03" on this computer's clock, whichever
+/// computer the file is on.
 pub fn time_words(secs: i64) -> String {
-    if secs <= 0 {
+    time_words_in(secs, &chrono::Local)
+}
+
+fn time_words_in<Z: chrono::TimeZone>(secs: i64, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    // The other computer says when: past the year 9999 no clock has rules,
+    // and asking for them would end the app.
+    if !(1..253_402_300_800).contains(&secs) {
         return String::new();
     }
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
-    // Civil date from days since 1970 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rem / 3600, rem % 3600 / 60)
+    let at = zone.timestamp_opt(secs, 0).single();
+    at.map(|at| at.format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
 }
 
 // --- the views ---------------------------------------------------------------
@@ -769,6 +768,19 @@ fn progress(item: ReadSignal<Transfer>) -> View {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_file_s_time_is_on_this_computer_s_clock() {
+        use chrono::{FixedOffset, Local, TimeZone};
+        let at = 1_765_800_000;
+        assert_eq!(time_words_in(at, &FixedOffset::east_opt(7 * 3600).unwrap()), "2025-12-15 19:00");
+        // Whatever zone this computer is in.
+        let here = Local.timestamp_opt(at, 0).unwrap().format("%Y-%m-%d %H:%M").to_string();
+        assert_eq!(time_words(at), here);
+        // A time no clock has is left out, not a crash.
+        assert_eq!(time_words(i64::MAX), "");
+        assert_eq!(time_words(8_000_000_000_000), "");
+    }
+
     fn entry(name: &str, is_dir: bool) -> FileEntry {
         FileEntry { name: name.into(), is_dir, size: 1, modified: 0 }
     }
@@ -862,6 +874,6 @@ mod tests {
         assert_eq!(size_words(512), "512 B");
         assert_eq!(size_words(1536), "1.5 KB");
         assert_eq!(time_words(0), "");
-        assert_eq!(time_words(1_765_800_000), "2025-12-15 12:00");
+        assert_eq!(time_words_in(1_765_800_000, &chrono::Utc), "2025-12-15 12:00");
     }
 }

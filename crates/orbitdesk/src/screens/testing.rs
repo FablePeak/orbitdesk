@@ -36,6 +36,13 @@ pub fn host_apart() -> CoreRef {
     core_on(Box::leak(Box::new(rt)).handle().clone(), NOWHERE, |_| {})
 }
 
+/// A caller on a runtime of its own with one worker, so that a test can stop
+/// it dead, as a program that hangs does.
+pub fn visitor_apart() -> CoreRef {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    core_on(Box::leak(Box::new(rt)).handle().clone(), NOWHERE, |_| {})
+}
+
 fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
     let mut cfg: Config = serde_json::from_value(serde_json::json!({
         "server": server, "uuid": "u", "secret": "s",
