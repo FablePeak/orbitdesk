@@ -458,6 +458,39 @@
   {
    "name": "mac-pointer-buttons",
    "run": "python3 tools/live/mac_pointer.py +buttons"
+  },
+  {
+   "name": "mac-gate",
+   "run": "python3 tools/live/mac_gate.py"
+  },
+  {
+   "name": "mac-gate-15",
+   "run": "python3 tools/live/mac_gate.py",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-pointer-buttons-window",
+   "run": "python3 tools/live/mac_pointer.py +buttons-window"
+  },
+  {
+   "name": "mac-pointer-command-15",
+   "run": "python3 tools/live/mac_pointer.py +command",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-pointer-window-15",
+   "run": "python3 tools/live/mac_pointer.py +window",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-pointer-buttons-15",
+   "run": "python3 tools/live/mac_pointer.py +buttons",
+   "os": "macos-15"
+  },
+  {
+   "name": "mac-pointer-buttons-window-15",
+   "run": "python3 tools/live/mac_pointer.py +buttons-window",
+   "os": "macos-15"
   }
  ],
  "bench": [

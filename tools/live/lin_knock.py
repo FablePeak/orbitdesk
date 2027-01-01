@@ -77,8 +77,39 @@ def by_the_command():
 
 
 @part
-def by_the_organization():
+def signed_in_beside_it():
+    """`orbitdesk login`, `change-id` and `logout` while the same settings are in use by a running host."""
     a = H["a"] = Admin()
+    me = lambda: cli("host", "whoami")[1].strip().splitlines()[-1:]
+
+    def saves():
+        f = WORK / "host" / "config.json"
+        was = f.stat().st_mtime_ns
+        a.rule(otp_length="8")
+        a.rule()
+        return until(lambda: f.stat().st_mtime_ns != was, 6, 0.3)
+    c, out = cli("host", "login", "admin", ORBITDESK_PASSWORD="live-admin-pass-10")
+    check(c == 0 and "admin" in str(me()), "login beside a running host", (c, out[-200:], me()))
+    wrote = saves()
+    check("admin" in str(me()) and config("host").get("account_token"), "and the login is still there after the running host saved its own", (wrote, me()))
+    v = visitor("v", H["id"], "--wait", "1", log="v-after-login")
+    v.done(25)
+    check("connected;" in v.text(), "and the host is still reachable", v.text()[-200:])
+    new = "live-check-7"
+    c, out = cli("host", "change-id", new)
+    saves()
+    time.sleep(3)
+    v = visitor("v", new, "--wait", "1", log="v-after-id")
+    v.done(25)
+    check(c == 0 and "connected;" in v.text() and config("host").get("last_id") == new, "change-id beside it: reachable by the new one", (c, out[-200:], v.text()[-200:], config("host").get("last_id")))
+    c, out = cli("host", "logout")
+    saves()
+    check(c == 0 and not config("host").get("account_token"), "logout beside it: still signed out after the running host saved its own", (c, out[-200:], me()))
+
+
+@part
+def by_the_organization():
+    a = H["a"]
     both_ways("the organization", lambda: a.rule(allow_direct="0"), lambda: a.rule())
     H["p"].stop()
 
