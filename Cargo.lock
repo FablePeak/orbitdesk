@@ -4392,7 +4392,7 @@ dependencies = [
 
 [[package]]
 name = "orbitdesk-console"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
@@ -4401,7 +4401,7 @@ dependencies = [
 
 [[package]]
 name = "orbitdesk-desktop"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4467,7 +4467,7 @@ dependencies = [
 
 [[package]]
 name = "orbitdesk-proto"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4491,7 +4491,7 @@ dependencies = [
 
 [[package]]
 name = "orbitdesk-setup"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "orbitdesk-proto",
@@ -4502,7 +4502,7 @@ dependencies = [
 
 [[package]]
 name = "orbitdesk-web"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "getrandom 0.2.17",
@@ -4517,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "orbitdeskd"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -8102,7 +8102,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "nsh-updater",
  "serde_json",
