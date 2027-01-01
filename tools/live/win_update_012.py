@@ -210,6 +210,22 @@ def whose():
     ps(f"Set-ItemProperty '{POLICY}' ConsentPromptBehaviorAdmin 0; Set-ItemProperty '{POLICY}' PromptOnSecureDesktop 0", quiet=True)
     # A program that Windows starts with administrator rights has none of this script's surroundings.
     sh(f'certutil -addstore Root "{CERT}"', quiet=True)
+    # The desktop is the person's own, as at home: the installer asks it for whom to open the program.
+    sh(r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v AutoRestartShell /t REG_DWORD /d 0 /f', quiet=True)
+    sh("taskkill /F /IM explorer.exe", quiet=True)
+    time.sleep(2)
+    as_person("start explorer.exe")
+    u.GetShellWindow.restype = W.HWND
+
+    def owner():
+        p = W.DWORD()
+        h = u.GetShellWindow()
+        return h and u.GetWindowThreadProcessId(W.HWND(h), C.byref(p)) and ps(f"(Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter 'ProcessId={p.value}') -MethodName GetOwner).User", quiet=True)[1].strip()
+
+    who = until(owner, 40, 1)
+    time.sleep(5)
+    shot("upd012-desktop")
+    check(str(who).lower() == WHO, "the desktop is the person's (the check itself works)", who)
 
 
 @part
