@@ -12,6 +12,7 @@ use super::session::engine_words;
 use super::store::{Place, Store, store};
 use crate::config::{Accept, AccessMode, CodecPref, Config, PERM_KEYS, Quality, SceneMode, ThemePref, Verify};
 use crate::i18n;
+use crate::service::{Status, Way};
 use crate::ui::{self, Icon, Look, radius, toasts};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -414,63 +415,122 @@ fn appearance(page: Page) -> impl IntoElement {
         )))
 }
 
+/// What changing the service takes.
+#[derive(Clone, Copy)]
+enum Change {
+    On,
+    Off,
+    /// This copy moves to where a service may run from, and it is turned on
+    /// there.
+    Move,
+}
+
+impl Change {
+    fn run(self) -> anyhow::Result<()> {
+        #[cfg(windows)]
+        return match self {
+            Change::On => crate::service::run_elevated("install"),
+            Change::Off => crate::service::run_elevated("uninstall"),
+            Change::Move => crate::service::move_to_everyone(),
+        };
+        #[cfg(not(windows))]
+        match self {
+            Change::Off => crate::service::uninstall().map(drop),
+            // Only Windows has copies that move.
+            Change::On | Change::Move => crate::service::install().map(drop),
+        }
+    }
+}
+
 fn service(page: Page) -> impl IntoElement {
     let cfg = page.store.cfg;
-    let status = signal(None::<(bool, bool)>);
+    let found = signal(None::<(Status, Way)>);
     let busy = signal(false);
+    // The question before this copy moves for everyone.
+    let moving = signal(false);
     let core = page.store.core();
     let refresh = {
         let core = core.clone();
         move || {
-            page.jobs.run(&core, async { tokio::task::spawn_blocking(crate::service::status).await.ok() }, move |r| {
-                let st = r.flatten().unwrap_or_default();
+            let engine = core.clone();
+            page.jobs.run(&core, async move { tokio::task::spawn_blocking(move || crate::service::look(&engine)).await.ok() }, move |r| {
                 busy.set(false);
-                status.set(Some((st.installed, st.running)));
+                found.set(Some(r.flatten().unwrap_or_default()));
             });
         }
     };
     refresh();
-    let installed = move || status.get().is_some_and(|s| s.0);
-    let set = {
+    let installed = move || found.get().is_some_and(|f| f.0.installed);
+    let way = move || found.get().map(|f| f.1).unwrap_or_default();
+    let change = {
         let core = core.clone();
         let refresh = refresh.clone();
-        move |on: bool| {
-            if busy.get_untracked() || !page.store.may_change() {
-                return;
-            }
+        move |what: Change| {
             busy.set(true);
             let refresh = refresh.clone();
-            page.jobs.run(
-                &core,
-                async move {
-                    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-                        #[cfg(windows)]
-                        crate::service::run_elevated(if on { "install" } else { "uninstall" })?;
-                        #[cfg(not(windows))]
-                        if on {
-                            crate::service::install()?;
-                        } else {
-                            crate::service::uninstall()?;
-                        }
-                        Ok(())
-                    })
-                    .await
-                },
-                move |r| {
-                    match r {
-                        Some(Ok(Ok(()))) => page.toasts.say(if on {
-                            t!("service.nowStarts", app = super::brand::name())
-                        } else {
-                            t!("service.removed")
-                        }),
-                        Some(Ok(Err(e))) => page.toasts.say(format!("{e:#}")),
-                        _ => {}
-                    }
-                    refresh();
-                },
-            );
+            page.jobs.run(&core, async move { tokio::task::spawn_blocking(move || what.run()).await }, move |r| {
+                match r {
+                    Some(Ok(Ok(()))) => page.toasts.say(match what {
+                        Change::Off => t!("service.removed"),
+                        _ => t!("service.nowStarts", app = super::brand::name()),
+                    }),
+                    Some(Ok(Err(e))) => page.toasts.say(format!("{e:#}")),
+                    _ => {}
+                }
+                refresh();
+            });
         }
     };
+    // Turns it on, or sets it up again: by way of an install for everyone
+    // where this copy is no place to run a service from.
+    let turn_on = {
+        let change = change.clone();
+        move || match way() {
+            Way::Here => change(Change::On),
+            Way::ForEveryone => moving.set(true),
+            Way::Installer => page.toasts.say(t!("settings.general.serviceNeedsInstall", app = super::brand::name())),
+        }
+    };
+    let may = move || !busy.get_untracked() && page.store.may_change();
+    let set = {
+        let (change, turn_on) = (change.clone(), turn_on.clone());
+        move |on: bool| {
+            if !may() {
+                return;
+            }
+            if on {
+                turn_on();
+            } else {
+                change(Change::Off);
+            }
+        }
+    };
+    let again = move || {
+        if may() {
+            turn_on();
+        }
+    };
+    let confirm = move || {
+        moving.set(false);
+        if may() {
+            change(Change::Move);
+        }
+    };
+    let dialog = ui::dialog(
+        move || moving.get(),
+        move || moving.set(false),
+        || t!("settings.general.serviceMoveTitle", app = super::brand::name()).into(),
+        move || {
+            view()
+                .gap_3()
+                .child(hint(|| t!("settings.general.serviceMoveBody", app = super::brand::name())))
+                .child(
+                    actions()
+                        .child(ui::button(Look::Quiet, || t!("common.cancel"), move || moving.set(false)))
+                        .child(ui::button(Look::Primary, || t!("settings.general.serviceMoveConfirm"), confirm.clone())),
+                )
+        },
+    );
     let how: fn() -> SharedString = if cfg!(target_os = "linux") {
         || t!("settings.general.systemdService").into()
     } else if cfg!(target_os = "macos") {
@@ -479,24 +539,38 @@ fn service(page: Page) -> impl IntoElement {
         || t!("settings.general.windowsService").into()
     };
     let host = core.host_mode;
-    when(
+    let panel = when(
         move || !cfg.get().flag("disable-installation"),
         move || {
             let control = ui::switch(|| t!("settings.general.asService").into(), installed, set.clone())
-                .disabled(move || busy.get() || cfg.get().locked());
+                .disabled(move || busy.get() || found.get().is_none() || cfg.get().locked());
+            let again = again.clone();
             group(|| t!("settings.general.startWithSystem").into())
                 .child(ui::option_row(|| t!("settings.general.asService"), control))
                 .child(hint(how))
-                .child(hint(move || match status.get() {
-                    _ if busy.get() || status.get().is_none() => t!("common.working"),
+                .child(hint(move || match found.get().map(|f| (f.0.installed, f.0.running)) {
+                    None => t!("common.working"),
+                    _ if busy.get() => t!("common.working"),
                     Some((false, _)) => t!("settings.general.notInstalled"),
                     Some((true, true)) => t!("settings.general.running"),
                     _ => t!("settings.general.stopped"),
                 }))
+                .child(when(move || found.get().is_some_and(|f| f.0.exposed), move || {
+                    let again = again.clone();
+                    view()
+                        .gap_2()
+                        .child(hint(|| t!("settings.general.serviceExposed", app = super::brand::name())).text_color(move || theme().destructive))
+                        .child(when(move || way() != Way::Installer, move || {
+                            let button = ui::button(Look::Soft, || t!("settings.general.serviceAgain"), again.clone());
+                            actions().child(button.disabled(move || busy.get() || cfg.get().locked()))
+                        }))
+                        .child(when(move || way() == Way::Installer, || hint(|| t!("settings.general.serviceNeedsInstall", app = super::brand::name()))))
+                }))
                 .child(when(move || !host, || hint(|| t!("settings.general.sharedElsewhere", app = super::brand::name()))))
                 .child(when(move || cfg.get().permanent.is_none(), || hint(|| t!("settings.general.needPassword"))))
         },
-    )
+    );
+    view().child(panel).child(dialog)
 }
 
 fn windows(page: Page) -> impl IntoElement {

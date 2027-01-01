@@ -113,14 +113,22 @@ fn service_from(dir: &Path) -> bool {
     key.get_value::<String, _>("ImagePath").is_ok_and(|command| runs_from(&command, dir))
 }
 
-/// Whether a service's command line starts the orbitdesk.exe in `dir`.
-fn runs_from(command: &str, dir: &Path) -> bool {
-    // The service registers the path as the system gives it back in full,
-    // "\\?\C:\…", which is the same place as "C:\…".
-    let plain = |path: &str| match path.strip_prefix(r"\\?\UNC\") {
+/// A path as it is compared: Windows gives the same place as "\\?\C:\…" and
+/// "C:\…", and the service registers the former.
+fn plain(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
         Some(share) => format!(r"\\{share}").to_lowercase(),
         None => path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase(),
-    };
+    }
+}
+
+/// Whether `found` is the folder `dir`.
+fn same_dir(found: Option<PathBuf>, dir: &Path) -> bool {
+    found.is_some_and(|found| plain(&found.display().to_string()) == plain(&dir.display().to_string()))
+}
+
+/// Whether a service's command line starts the orbitdesk.exe in `dir`.
+fn runs_from(command: &str, dir: &Path) -> bool {
     let app = plain(&dir.join("orbitdesk.exe").display().to_string());
     plain(command.trim_start().trim_start_matches('"')).starts_with(&app)
 }
@@ -247,6 +255,11 @@ pub fn installed_dir(all_users: bool) -> Option<PathBuf> {
 }
 
 pub fn install(i: &Install) -> Result<(), String> {
+    install_of(i, &inflate(APP)?, &inflate(UNINSTALLER)?)
+}
+
+/// Installs the program `app` and its uninstaller.
+fn install_of(i: &Install, app: &[u8], uninstaller: &[u8]) -> Result<(), String> {
     if i.all_users && !is_admin() {
         return Err("Installing for everyone needs administrator rights. Run the installer as administrator, or install just for you.".into());
     }
@@ -257,7 +270,12 @@ pub fn install(i: &Install) -> Result<(), String> {
     if had_service {
         stop_service();
     }
-    let done = write_all(i, &places);
+    let done = write_all(i, &places, app, uninstaller);
+    // A service registered from where others can change its program moves to
+    // this copy, with the settings it has; any other stays as it is.
+    if done.is_ok() && had_service && !i.service {
+        quiet(&places.dir.join("orbitdesk.exe"), &[OsStr::new("service"), OsStr::new("repair")]);
+    }
     // Also when the install failed: what ran before runs again.
     if ran && (done.is_err() || !i.service) {
         sc(&["start", SERVICE]);
@@ -266,12 +284,12 @@ pub fn install(i: &Install) -> Result<(), String> {
 }
 
 /// The files, the shortcuts, the Settings › Apps entry and what goes with them.
-fn write_all(i: &Install, places: &Places) -> Result<(), String> {
+fn write_all(i: &Install, places: &Places, program: &[u8], uninstaller: &[u8]) -> Result<(), String> {
     let dir = &places.dir;
     fs::create_dir_all(dir).map_err(|e| format!("can't make the folder {}: {e}", dir.display()))?;
     let app = dir.join("orbitdesk.exe");
-    put(&app, &inflate(APP)?)?;
-    put(&dir.join("uninstall.exe"), &inflate(UNINSTALLER)?)?;
+    put(&app, program)?;
+    put(&dir.join("uninstall.exe"), uninstaller)?;
     put(&dir.join("LICENSE.txt"), LICENSE.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes())?;
     put(&dir.join("BeVietnamPro-OFL.txt"), FONT_LICENSE.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes())?;
     // A custom client's settings, signed by its server, go beside the app,
@@ -289,10 +307,84 @@ fn write_all(i: &Install, places: &Places) -> Result<(), String> {
     if i.all_users {
         quiet(&app, &[OsStr::new("printer"), OsStr::new("install")]);
     }
-    if i.service && !quiet(&app, &[OsStr::new("service"), OsStr::new("install")]) {
-        return Err(format!("{0} is installed, but the service didn't install. Open {0} and turn on the service in Settings.", brand().name));
+    if i.service {
+        let mut args = vec![OsStr::new("service"), OsStr::new("install")];
+        if let Some(settings) = &i.config {
+            args.extend([OsStr::new("--config-dir"), settings.as_os_str()]);
+        }
+        if !quiet(&app, &args) {
+            return Err(format!(
+                "{0} is installed, but the service didn't install. Open {0} and turn on the service in Settings. (A service can't run from a folder that others than an administrator can change.)",
+                brand().name
+            ));
+        }
     }
     Ok(())
+}
+
+/// The folder of this program.
+fn own_dir() -> Result<PathBuf, String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    me.parent().map(Path::to_path_buf).ok_or_else(|| "can't tell where Orbitdesk is installed".into())
+}
+
+/// A version's numbers, for which is newer.
+fn version(text: &str) -> Vec<u32> {
+    text.split(['.', '-', '+']).map_while(|part| part.parse().ok()).collect()
+}
+
+/// The administrator's half of a move: installs for everyone what lies beside
+/// this program, with the service. When it fails, what it made is taken back.
+pub fn promote(config: Option<PathBuf>, desktop: bool) -> Result<(), String> {
+    if !is_admin() {
+        return Err("Installing for everyone needs administrator rights.".into());
+    }
+    let dir = own_dir()?;
+    let read = |p: PathBuf| fs::read(&p).map_err(|e| format!("can't read {}: {e}", p.display()));
+    let app = read(dir.join("orbitdesk.exe"))?;
+    let me = read(std::env::current_exe().map_err(|e| e.to_string())?)?;
+    let theirs = hive(true).open_subkey(uninstall_key()).ok().and_then(|key| key.get_value::<String, _>("DisplayVersion").ok());
+    if theirs.is_some_and(|theirs| version(&theirs) > version(VERSION)) {
+        return Err(format!("A newer {0} is installed for everyone. Open that one and turn on the service there.", brand().name));
+    }
+    let i = Install { all_users: true, service: true, desktop, config, dir: installed_dir(true), ..Install::default() };
+    let places = Places::new(true, i.dir.as_deref())?;
+    let fresh = !places.dir.join("orbitdesk.exe").exists();
+    let done = install_of(&i, &app, &me);
+    if done.is_err() && fresh {
+        // The service, if there was one, is still registered as before.
+        let _ = remove_copy(&places.dir, true, false);
+    }
+    done
+}
+
+/// Moves the copy installed for this person to an install for everyone, with
+/// the service, and opens that one. Windows asks for an administrator. Until
+/// that half has worked, everything stays as it was.
+pub fn move_to_everyone(config: Option<PathBuf>, result: Option<&Path>) -> i32 {
+    let dir = match own_dir() {
+        Ok(dir) => dir,
+        Err(e) => return report(result, &e),
+    };
+    if !same_dir(installed_dir(false), &dir) {
+        return report(result, &format!("{} isn't installed just for you in this folder, so nothing changed.", brand().name));
+    }
+    let desktop = Places::new(false, Some(&dir)).is_ok_and(|places| places.desktop.exists());
+    let done = if is_admin() {
+        promote(config, desktop)
+    } else {
+        as_admin(|said| crate::promote_args(config.as_deref(), desktop, said))
+    };
+    if let Err(e) = done {
+        return report(result, &e);
+    }
+    // Only now, with the other one and its service in place. This also closes
+    // the program that asked.
+    if let Err(e) = uninstall(&dir, false) {
+        crate::ui::message(&format!("{} now runs for everyone, but the old copy wasn't fully removed: {e}", brand().name), true);
+    }
+    open(&Install { all_users: true, dir: installed_dir(true), ..Install::default() });
+    0
 }
 
 /// Removes Orbitdesk from the folder this uninstaller is in.
@@ -316,11 +408,19 @@ fn uninstall(dir: &Path, all_users: bool) -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(500));
         }
     }
+    remove_copy(dir, all_users, true)
+}
+
+/// Removes the program, its shortcuts and its entry, leaving any service
+/// alone. `close` ends the programs that are running first.
+fn remove_copy(dir: &Path, all_users: bool, close: bool) -> Result<(), String> {
     if all_users {
-        quiet(&app, &[OsStr::new("printer"), OsStr::new("uninstall")]);
+        quiet(&dir.join("orbitdesk.exe"), &[OsStr::new("printer"), OsStr::new("uninstall")]);
     }
-    close_orbitdesk();
-    std::thread::sleep(Duration::from_millis(300));
+    if close {
+        close_orbitdesk();
+        std::thread::sleep(Duration::from_millis(300));
+    }
     for file in ["orbitdesk.exe", "LICENSE.txt", "BeVietnamPro-OFL.txt", "orbitdesk.cfg"] {
         let p = dir.join(file);
         // A program that just ended lets go of its file a moment later.
@@ -357,7 +457,7 @@ pub fn uninstall_main(silent: bool, result: Option<PathBuf>) -> i32 {
     let Some(dir) = me.as_deref().and_then(Path::parent).map(Path::to_path_buf) else {
         return report(result.as_deref(), "can't tell where Orbitdesk is installed");
     };
-    let same = |d: Option<PathBuf>| d.is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(dir.as_os_str()));
+    let same = |d| same_dir(d, &dir);
     let all_users = same(installed_dir(true)) || (!same(installed_dir(false)) && dir.starts_with(known(&FOLDERID_ProgramFiles).unwrap_or_default()));
     if !silent && !crate::ui::confirm(&format!("Remove {} from this computer?\n\nYour settings are kept, so installing it again picks them up.", brand().name)) {
         return 1;
@@ -411,10 +511,14 @@ fn wide(s: &OsStr) -> Vec<u16> {
 /// same choices and no window, and waits for it. Its error comes back
 /// through a file.
 pub fn elevate(i: &Install, installer: bool) -> Result<(), String> {
+    as_admin(|said| crate::elevated_args(i, said, installer))
+}
+
+fn as_admin(line: impl Fn(&Path) -> String) -> Result<(), String> {
     let result = std::env::temp_dir().join(format!("orbitdesk-setup-{}.txt", std::process::id()));
     let _ = fs::remove_file(&result);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if run_as_admin(&exe, &crate::elevated_args(i, &result, installer))? == 0 {
+    if run_as_admin(&exe, &line(&result))? == 0 {
         return Ok(());
     }
     let why = fs::read_to_string(&result).unwrap_or_else(|_| "it stopped with an error".into());
@@ -543,6 +647,12 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn versions_compare_by_their_numbers() {
+        assert!(version("0.10.0") > version("0.2.0"));
+        assert!(version("0.2.0") == version("0.2.0-rc1"));
     }
 
     #[test]

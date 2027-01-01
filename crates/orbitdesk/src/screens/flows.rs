@@ -91,6 +91,59 @@ fn a_language_is_picked_from_its_popup() {
     app.wait_for("text:Theme").unwrap();
 }
 
+/// The service is stood in for: a test registers none and asks nobody for
+/// administrator rights.
+#[cfg(windows)]
+#[test]
+fn a_service_moves_to_an_install_for_everyone_only_when_asked() {
+    use crate::service::{Status, Way};
+    const SWITCH: &str = "label:Run as a service (unattended access)";
+    const QUESTION: &str = "text:Install Orbitdesk for everyone?";
+    let engine = core(NOWHERE, |_| {});
+    let service = |installed: bool, exposed: bool, way: Way| {
+        let status = Status { installed, running: installed, location: String::new(), exposed };
+        engine.state.lock().unwrap().service = Some((status, way));
+    };
+    let open = |app: &mut Headless| {
+        go(app, "Home");
+        go(app, "Settings");
+    };
+
+    // Turned on from a copy for one person: asked first, and no is no.
+    service(false, false, Way::ForEveryone);
+    let mut app = start(engine.clone());
+    open(&mut app);
+    app.wait_for("text:Not installed.").unwrap();
+    app.press(SWITCH).unwrap();
+    app.wait_for(QUESTION).unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone(QUESTION, GONE).unwrap();
+
+    // One that runs from there goes on; it says so and offers to set it up
+    // again.
+    service(true, true, Way::ForEveryone);
+    open(&mut app);
+    app.wait_for("text:Set up again").unwrap();
+    let button = app.screen().layout("text:Set up again").unwrap().unwrap();
+    assert!(!button.hidden && !button.clipped, "{button:?}");
+    app.press("text:Set up again").unwrap();
+    app.wait_for(QUESTION).unwrap();
+    app.press("text:Install").unwrap();
+    app.wait_for("text:not in a test").unwrap();
+
+    // With no installer beside the program there are words and no button.
+    service(true, true, Way::Installer);
+    open(&mut app);
+    app.wait_for("text:To run as a service, Orbitdesk has to be installed for everyone: run the installer and choose everyone on this computer.").unwrap();
+    assert!(app.screen().layout("text:Set up again").unwrap().is_none());
+
+    // One that is fine has neither.
+    service(true, false, Way::Here);
+    open(&mut app);
+    app.wait_for("text:Installed and running. While this window is open, the app shares the screen instead; the service takes over again when you close it.").unwrap();
+    assert!(app.screen().layout("text:Set up again").unwrap().is_none());
+}
+
 #[test]
 fn escape_closes_a_popup_without_choosing() {
     let engine = core(NOWHERE, |_| {});

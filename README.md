@@ -813,8 +813,11 @@ it takes over again when the app closes.
   runs once you're logged in.
 - Windows: a Windows service ("Orbitdesk") that starts the host in the session at
   the screen and again when that session changes. The installer has a
-  checkbox for it. It doesn't switch to the login or lock screen's secure
-  desktop yet.
+  checkbox for it. It runs only from a copy installed for everyone, so turning
+  it on from one installed just for you installs it for everyone first. The
+  service trusts the settings of the account that set it up: turn it on only
+  where you trust the programs of that account ([Security policy](SECURITY.md)).
+  It doesn't switch to the login or lock screen's secure desktop yet.
 
 `orbitdesk service install --print` shows the file it would write and changes
 nothing. `status`, `start`, `stop` and `uninstall` do what they say.

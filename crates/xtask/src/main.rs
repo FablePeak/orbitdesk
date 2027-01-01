@@ -406,12 +406,15 @@ fn wxs(version: &str, exe: &Path, license: &Path, font_license: &Path) -> String
       <ComponentRef Id="Desktop" />
     </Feature>
     <CustomAction Id="InstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; --install-service" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RepairService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; service repair" Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="UninstallService" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]orbitdesk.exe&quot; --uninstall-service" Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="CloseOrbitdesk" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM orbitdesk.exe" Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="UninstallService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
       <Custom Action="CloseOrbitdesk" After="UninstallService" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="InstallService" After="InstallFiles" Condition="NOT REMOVE AND SERVICE = &quot;1&quot;" />
+      <!-- One that others could change moves here, also when none is asked for. -->
+      <Custom Action="RepairService" After="InstallFiles" Condition="NOT REMOVE AND SERVICE &lt;&gt; &quot;1&quot;" />
     </InstallExecuteSequence>
   </Package>
 </Wix>
