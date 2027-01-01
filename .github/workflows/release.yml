@@ -30,6 +30,7 @@ on:
       - .github/workflows/release.yml
       - packaging/**
       - crates/orbitdesk/build.rs
+      - .cargo/config.toml
 
 permissions:
   contents: read
@@ -215,6 +216,13 @@ jobs:
           Copy-Item target\release\orbitdesk.exe, LICENSE, README.md $zip
           Copy-Item crates\orbitdesk\assets\fonts\bevietnampro\OFL.txt $zip\BeVietnamPro-OFL.txt
           Compress-Archive -Path $zip -DestinationPath "dist\$zip.zip"
+      # The runner has Visual Studio's libraries, which people's computers may
+      # not: nothing shipped may need them.
+      - name: Only Windows' own libraries
+        shell: pwsh
+        run: |
+          cargo xtask imports target\release\orbitdesk.exe target\orbitdesk-setup\uninstall.exe "dist\orbitdesk-$env:VERSION-windows-x86_64-setup.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 7

@@ -18,11 +18,15 @@
 //!   deploying to many computers, built by WiX (`wix` on the PATH). It
 //!   installs for everyone and adds the service unless `SERVICE=0`
 //!   (one that is there already is kept).
+//! - `cargo xtask imports EXE...`: fails when a Windows program needs a
+//!   library Windows doesn't bring, such as the C runtime.
 //! - `cargo xtask latest-json VERSION DIST`: `latest.json`, what the app's
 //!   updater reads, from the release files in `DIST`. Signed with
 //!   `ORBITDESK_UPDATE_KEY` once nsh.json names a public key.
 //!
 //! Set `CARGO_LOCKED=--locked` to build with the exact Cargo.lock.
+
+mod imports;
 
 use std::env;
 use std::fs;
@@ -43,7 +47,8 @@ fn main() {
         ["windows-installer", version, exe, out] => windows_installer(version, Path::new(exe), Path::new(out)),
         ["msi", version, exe, out] => msi(version, Path::new(exe), Path::new(out)),
         ["latest-json", version, dist] => latest_json(version, Path::new(dist)),
-        _ => Err("usage: cargo xtask web [OUT] | deb|rpm|appimage VERSION BIN OUT | windows-installer|msi VERSION EXE OUT | latest-json VERSION DIST".into()),
+        ["imports", programs @ ..] if !programs.is_empty() => imports::check(programs),
+        _ => Err("usage: cargo xtask web [OUT] | deb|rpm|appimage VERSION BIN OUT | windows-installer|msi VERSION EXE OUT | latest-json VERSION DIST | imports EXE...".into()),
     };
     if let Err(e) = done {
         eprintln!("xtask: {e}");
