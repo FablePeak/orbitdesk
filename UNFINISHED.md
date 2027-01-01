@@ -1068,6 +1068,9 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   it composes. The app's own default mode sends text.
 - macOS: a shortcut with a sign that needs Shift on the Mac's layout, but not on the
   other side's, is pressed without it: Command+"." is Command+";" on a French Mac.
+- macOS, from the web client or the app: Command+"+" presses the keypad's plus, which
+  some programs don't take for their zoom; Command+"=" works. Command+Shift+3, 4 and 5
+  from a US keyboard work on a Mac with a US layout only.
 - macOS: a turn of the wheel sent at the same moment as a move can scroll what was
   under the pointer before it.
 - macOS: a host opened as an app without a window (`open … --args host`) holds up

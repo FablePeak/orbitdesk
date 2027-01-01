@@ -213,8 +213,8 @@ fn control_panel(state: State) -> impl IntoElement {
         .child(ui::title(|| t!("home.control")))
         .child(
             ui::text_box(target)
-                .placeholder(t!("home.enterRemoteId"))
-                .label(t!("home.enterRemoteId"))
+                .placeholder(|| t!("home.enterRemoteId"))
+                .label(|| t!("home.enterRemoteId"))
                 .test_id("remote-id")
                 .tabular_nums()
                 .on_submit(move |_: &str| go()),
@@ -503,8 +503,8 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
         .gap_2()
         .child(
             ui::text_box(state.query)
-                .placeholder(t!("home.list.search"))
-                .label(t!("home.list.search"))
+                .placeholder(|| t!("home.list.search"))
+                .label(|| t!("home.list.search"))
                 .test_id("search")
                 .h(px(46.0))
                 .flex_1()

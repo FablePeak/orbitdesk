@@ -489,8 +489,8 @@ fn pane(store: Store, session: Session, side: Side) -> View {
                     .child(
                         ui::text_box(name)
                             .flex_1()
-                            .label(t!("files.folderName"))
-                            .placeholder(t!("files.folderName"))
+                            .label(|| t!("files.folderName"))
+                            .placeholder(|| t!("files.folderName"))
                             .auto_focus(true)
                             .test_id("folder-name")
                             .on_submit(move |_: &str| make()),

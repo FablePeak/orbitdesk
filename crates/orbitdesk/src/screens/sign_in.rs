@@ -478,7 +478,7 @@ fn email_face(flow: Flow) -> View {
                 .child(
                     ui::text_box(flow.email)
                         .placeholder("you@example.com")
-                        .label(t!("signin.emailAddress"))
+                        .label(|| t!("signin.emailAddress"))
                         .test_id("email")
                         .auto_focus(true)
                         .on_submit(move |_: &str| flow.by_email(false)),
@@ -531,8 +531,8 @@ fn code_face(flow: Flow, app: bool) -> View {
         .child(if app {
             // A recovery code is longer than six digits and has letters.
             ui::text_box(flow.code)
-                .label(t!("signin.verificationCode"))
-                .placeholder(t!("signin.verificationCode"))
+                .label(|| t!("signin.verificationCode"))
+                .placeholder(|| t!("signin.verificationCode"))
                 .auto_focus(true)
                 .on_submit(move |_: &str| flow.by_email(false))
                 .test_id("app-code")
@@ -631,7 +631,7 @@ fn code_boxes(
         .component_ref(&field)
         .length(CODE_LENGTH)
         .value(move || Some(SharedString::from(code.get())))
-        .accessibility_label(t!("signin.verificationCode"))
+        .accessibility_label(|| Some(t!("signin.verificationCode").into()))
         .test_id("code")
         // The cells lie in a group of their own, which needs the row.
         .group_style(|s| s.flex_row().w_full().justify_center().gap_2())
@@ -668,16 +668,16 @@ fn password_face(flow: Flow) -> View {
                 .child(ui::note(|| t!("settings.account.hint", app = super::brand::name())))
                 .child(
                     ui::text_box(flow.user)
-                        .placeholder(t!("signin.userName"))
-                        .label(t!("signin.userName"))
+                        .placeholder(|| t!("signin.userName"))
+                        .label(|| t!("signin.userName"))
                         .test_id("user")
                         .auto_focus(true)
                         .on_submit(move |_: &str| flow.by_password()),
                 )
                 .child(ui::password_box(
                     ui::text_box(flow.password)
-                        .placeholder(t!("settings.security.password"))
-                        .label(t!("settings.security.password"))
+                        .placeholder(|| t!("settings.security.password"))
+                        .label(|| t!("settings.security.password"))
                         .test_id("password")
                         .on_submit(move |_: &str| flow.by_password()),
                 ))
@@ -688,8 +688,8 @@ fn password_face(flow: Flow) -> View {
                             .gap_2()
                             .child(
                                 ui::text_box(flow.code)
-                                    .placeholder(t!("signin.verificationCode"))
-                                    .label(t!("signin.verificationCode"))
+                                    .placeholder(|| t!("signin.verificationCode"))
+                                    .label(|| t!("signin.verificationCode"))
                                     .test_id("password-code")
                                     .auto_focus(true)
                                     .on_submit(move |_: &str| flow.by_password()),

@@ -93,8 +93,8 @@ pub fn dialogs(store: Store, session: Session) -> View {
                     .child(text(move || t!("dialog.note.body", who = who())))
                     .child(
                         ui::text_box(words)
-                            .label(t!("session.noteLabel"))
-                            .placeholder(t!("session.noteLabel"))
+                            .label(|| t!("session.noteLabel"))
+                            .placeholder(|| t!("session.noteLabel"))
                             .auto_focus(true)
                             .test_id("note")
                             .on_submit(move |_: &str| session.note(store, words.get_untracked())),
@@ -198,7 +198,7 @@ pub fn dialogs(store: Store, session: Session) -> View {
                     .child(text(|| t!("dialog.osPassword.body")))
                     .child(
                         ui::text_box(secret)
-                            .label(t!("settings.security.password"))
+                            .label(|| t!("settings.security.password"))
                             .masked(true)
                             .auto_focus(true)
                             .test_id("os-password")
@@ -298,8 +298,8 @@ fn ask_form(store: Store, session: Session, kind: u8) -> View {
     if kind == 3 {
         form = form.child(
             ui::text_box(user)
-                .label(t!("signin.userName"))
-                .placeholder(t!("signin.userName"))
+                .label(|| t!("signin.userName"))
+                .placeholder(|| t!("signin.userName"))
                 .auto_focus(true)
                 .test_id("linux-user")
                 .on_submit(move |_: &str| submit()),
@@ -307,8 +307,8 @@ fn ask_form(store: Store, session: Session, kind: u8) -> View {
     }
     let words = if kind == 2 { "signin.verificationCode" } else { "settings.security.password" };
     let mut field = ui::text_box(secret)
-        .label(t!(words))
-        .placeholder(t!(words))
+        .label(move || t!(words))
+        .placeholder(move || t!(words))
         .test_id("secret")
         .on_submit(move |_: &str| submit());
     if kind != 3 {
