@@ -531,6 +531,11 @@ if KIND == "exe":
             runs()
             time.sleep(3)
         for n in range(1, 3):
+            if not (ALL.parent / "uninstall.exe").exists():
+                # The removal before deletes it a moment late, the new one: win_again.py looks at that.
+                note(f"{what}: uninstall.exe is missing from the copy installed right after a removal", "")
+                subprocess.run(f'start /wait "" "{PUB}\\setup-new.exe" /S /ALLUSERS /SERVICE /NORUN', shell=True, timeout=120)
+                runs()
             t0 = time.time()
             c1 = subprocess.run(f'start /wait "" "{ALL.parent}\\uninstall.exe" /S', shell=True, timeout=120).returncode
             took = round(time.time() - t0, 1)

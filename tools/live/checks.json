@@ -305,6 +305,10 @@
   {
    "name": "win-cover-012",
    "run": "LIVE_HOST_012=1 python tools/live/win_cover.py"
+  },
+  {
+   "name": "win-again",
+   "run": "python tools/live/win_again.py"
   }
  ],
  "macos": [

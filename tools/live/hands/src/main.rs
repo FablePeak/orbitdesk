@@ -1,6 +1,6 @@
 //! hands <ip:port> <password>
 //!
-//! Commands, a line each: move x y | down left|right|middle | up ... | key cmd|shift|ctrl|alt down|up | show n |
+//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt down|up | show n |
 //! res n w h | follow on|off | block on|off | bye | gone (the connection is cut without a word)
 //! It prints a line for whatever is new: picture, cursor, displays, follow, action, ended.
 use anyhow::{bail, Result};
@@ -70,7 +70,7 @@ async fn main() -> Result<()> {
                 let m = match w.first().copied() {
                     Some("move") => Msg::MouseMove { x: n(1), y: n(2) },
                     Some(d @ ("down" | "up")) => Msg::MouseButton {
-                        button: match w.get(1).copied() { Some("right") => MouseButton::Right, Some("middle") => MouseButton::Middle, _ => MouseButton::Left },
+                        button: match w.get(1).copied() { Some("right") => MouseButton::Right, Some("middle") => MouseButton::Middle, Some("back") => MouseButton::Back, Some("forward") => MouseButton::Forward, _ => MouseButton::Left },
                         down: d == "down",
                     },
                     Some("key") => Msg::Key {

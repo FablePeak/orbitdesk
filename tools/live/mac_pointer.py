@@ -6,6 +6,8 @@ import live
 live.PARTS.clear()
 WAY, sys.argv = (sys.argv[1:] or ["+command"])[0].lstrip("+"), sys.argv[:1]
 OLD = WAY == "old"
+# What shares this Mac, and whether the mouse's other doings are looked at.
+WINDOW, BUTTONS = WAY.endswith("window"), WAY.startswith("buttons")
 PORT = 21801
 H = {}
 SIZE = re.compile(r"^picture (\d+) (\d+) (\d+)", re.M)
@@ -83,7 +85,7 @@ def fresh():
     name = f"host-{WAY}"
     if not (WORK / name / "config.json").exists():
         quiet_config(name, direct_access=True, direct_port=PORT)
-    if WAY == "window":
+    if WINDOW:
         H["p"] = Win(name, ORBITDESK_TEST_NO_REBOOT="1").p
         H["id"] = until(lambda: config(name).get("last_id"), 30, 0.5)
     else:
@@ -184,7 +186,7 @@ def other_size():
 
 @part
 def a_resolution():
-    if WAY == "buttons":
+    if BUTTONS:
         return
     s = other_size()
     if not s:
@@ -224,20 +226,37 @@ def unplug():
 
 @part
 def another_main_display():
-    if WAY != "buttons":
+    if not BUTTONS:
         case("2. another main display", lambda h: main_one(), unplug, plug)
 
 
 @part
+def one_above_the_other():
+    """A wrong height picks the wrong display only where they stand one above the other."""
+    if BUTTONS:
+        return
+
+    def below():
+        plug()
+        d = displays()[0]
+        H["vd"].stdin.write(f"0 {d[3]}\n".encode())
+        H["vd"].stdin.flush()
+        time.sleep(3)
+    s = other_size()
+    if s:
+        case("2b. displays one above the other, and the visitor picks another resolution for the main one", lambda h: h.do(f"res {h.shown()[0]} {s[0]} {s[1]}"), unplug, below)
+
+
+@part
 def the_main_display_gone():
-    if WAY != "buttons":
+    if not BUTTONS:
         case("3. the main display is taken away", lambda h: unplug(), unplug, lambda: (plug(), main_one()))
 
 
 @part
 def a_dense_one():
     """Twice the pixels (Retina), there and the main one from the start."""
-    if WAY == "buttons":
+    if BUTTONS:
         return
     plug(True)
     main_one()
@@ -255,7 +274,7 @@ def a_dense_one():
 @part
 def buttons():
     """What else a mouse does, as the program in front is told it."""
-    if WAY != "buttons":
+    if not BUTTONS:
         return
     h = Hands()
     i, w, hh, d = h.shown()
@@ -277,23 +296,66 @@ def buttons():
             ("three clicks", one * 3, [("down", 0, 1), ("up", 0, 1), ("down", 0, 2), ("up", 0, 2), ("down", 0, 3), ("up", 0, 3)]),
             ("the right button", ["down right", "up right"], [("down", 1, 1), ("up", 1, 1)]),
             ("the middle button", ["down middle", "up middle"], [("down", 2, 1), ("up", 2, 1)]),
+            ("the back button", ["down back", "up back"], [("down", 3, 1), ("up", 3, 1)]),
+            ("the forward button", ["down forward", "up forward"], [("down", 4, 1), ("up", 4, 1)]),
             ("Command and a click", ["key cmd down", *one, "key cmd up"], [("down", 0, 1, "cmd"), ("up", 0, 1, "cmd")]),
             ("Shift and a click", ["key shift down", *one, "key shift up"], [("down", 0, 1, "shift"), ("up", 0, 1, "shift")]),
             ("a click after the keys were let go", one, [("down", 0, 1), ("up", 0, 1)])):
         g = given(*lines)
         check(short(g) == want and all(near(x, P) for x in g), what, g)
+    # A move and a press sent together, many times, far apart: each has to be at the new place.
+    spots = [(w * a // 100, hh * b // 100) for a, b in ((15, 15), (85, 70), (20, 75), (80, 20), (50, 45))]
+    wrong, all_ = [], 0
+    for r in range(12):
+        p = spots[r % 5]
+        n = len(told())
+        h.do(f"move {p[0]} {p[1]}", *one, wait=0.7)
+        g = [x for x in told()[n:] if x[0] in ("down", "up")]
+        all_ += 1
+        if [x[0] for x in g] != ["down", "up"] or not all(near(x, p) for x in g):
+            wrong.append((p, g))
+    check(not wrong, f"a move and a click sent together, {all_} times: each lands at the new place", wrong[:4])
+    n = len(told())
+    h.do(*[l for r in range(20) for l in (f"move {spots[r % 5][0]} {spots[r % 5][1]}", *one)], wait=2)
+    g = [x for x in told()[n:] if x[0] == "down"]
+    bad = [(k, x) for k, x in enumerate(g) if not near(x, spots[k % 5])]
+    check(len(g) == 20 and not bad, "twenty of them without a pause: each at its own place", (len(g), bad[:4]))
+    time.sleep(1)
     g = given(*one, f"move {Q[0]} {Q[1]}", *one)
-    check(short(g) == [("down", 0, 1), ("up", 0, 1)] * 2 and near(g[0], P) and near(g[2], Q), "two quick clicks at two places are not a double click", g)
+    d2 = [x for x in g if x[0] == "down"]
+    check([x[4] for x in d2] == [1, 1] and near(d2[1], Q), "two quick clicks on two things far apart are two single clicks", g)
     for b, n in (("left", 0), ("right", 1)):
         steps = [f"move {P[0] + (Q[0] - P[0]) * k // 5} {P[1] + (Q[1] - P[1]) * k // 5}" for k in range(1, 6)]
-        g = given(f"down {b}", *steps, f"up {b}")
-        check(g and g[0][:2] == ("down", n) and near(g[0], P) and g[-1][:2] == ("up", n) and near(g[-1], Q) and len([x for x in g if x[:2] == ("drag", n)]) >= 3, f"a drag with the {b} button: pressed, dragged, let go at its end", g)
-    for how, what in (("bye", "ends"), ("gone", "is cut off")):
-        g = given("down left", f"move {Q[0]} {Q[1]}", how, wait=1)
-        up = until(lambda: [x for x in told()[-4:] if x[0] == "up" and near(x, Q)], 20, 0.5)
-        check(g and g[0][0] == "down" and up, f"a button is held and the session {what}: it is let go, where it was", (g, told()[-3:]))
-        h.bye()
-        h = Hands()
+        for how in ("with pauses", "all at once"):
+            if how == "all at once":
+                g = given(f"down {b}", *steps, f"up {b}")
+            else:
+                g = given(f"down {b}")
+                n0 = len(told())
+                for l in steps:
+                    h.do(l, wait=0.1)
+                h.do(f"up {b}", wait=0.5)
+                g += told()[n0:]
+            check(g and g[0][:2] == ("down", n) and near(g[0], P) and g[-1][:2] == ("up", n) and near(g[-1], Q) and len([x for x in g if x[:2] == ("drag", n)]) >= (1 if how == "all at once" else 4), f"a drag with the {b} button, {how}: pressed, dragged, let go at its end", g)
+    for b, n in (("left", 0), ("right", 1), ("middle", 2)):
+        for how, what in (("bye", "the visitor disconnects"), ("gone", "the visitor is cut off"), ("quit", "the host is told to quit")):
+            time.sleep(0.9)
+            h.do(f"move {P[0]} {P[1]}", wait=0.4)
+            k = len(told())
+            h.do(f"down {b}", f"move {Q[0]} {Q[1]}", wait=0.8)
+            if how == "quit":
+                os.kill(H["p"].pid, 15)
+            else:
+                h.do(how, wait=0.5)
+            up = until(lambda: [x for x in told()[k:] if x[:2] == ("up", n)], 20, 0.3)
+            g = told()[k:]
+            check(g and g[0][:2] == ("down", n) and up and near(up[0], Q), f"the {b} button is held and {what}: it is let go, where it was", g)
+            note("  buttons macOS holds for pressed afterwards", sh(["osascript", "-l", "JavaScript", "-e", "ObjC.import('Cocoa'); $.NSEvent.pressedMouseButtons"], quiet=True)[1].strip())
+            h.bye()
+            if how == "quit":
+                until(lambda: not H["p"].alive(), 15, 0.5)
+                fresh()
+            h = Hands()
     time.sleep(1)
     h.do("block on", wait=3)
     n = len(told())
@@ -309,6 +371,60 @@ def buttons():
     sh(["cliclick", f"c:{d[0] + 300},{d[1] + 300}"], quiet=True)
     time.sleep(1)
     check(len(told()[n:]) == 2, "no longer blocked: the person's click is there again", told()[n:])
+    h.bye()
+
+
+@part
+def in_a_real_program():
+    """TextEdit: a word and a line marked by two and three clicks, text marked by dragging, more of it with Shift, and its window moved."""
+    if not BUTTONS:
+        return
+    H["target"].kill()
+    time.sleep(1)
+    line = "alpha bravo charlie delta echo foxtrot golf hotel india"
+    (WORK / "words.txt").write_text("\n".join([line] * 6))
+    sh(["open", "-a", "TextEdit", str(WORK / "words.txt")])
+    time.sleep(3)
+    sh(["osascript", "-e", 'tell application "TextEdit" to set bounds of front window to {120, 120, 820, 520}', "-e", 'tell application "TextEdit" to activate'], quiet=True)
+    time.sleep(1.5)
+    marked = lambda: sh(["osascript", "-e", 'tell application "System Events" to tell process "TextEdit" to get value of attribute "AXSelectedText" of text area 1 of scroll area 1 of window 1'], quiet=True)[1].rstrip("\n")
+    place = lambda: sh(["osascript", "-e", 'tell application "System Events" to tell process "TextEdit" to get position of window 1'], quiet=True)[1].strip()
+    f = shot("textedit")
+    a, b = where(f, "bravo"), where(f, "foxtrot")
+    if not check(a and b, "TextEdit shows the words", text_of(f)[:300]):
+        return
+    h = Hands()
+    one = ["down left", "up left"]
+    for how in ("one after the other", "sent together"):
+        def go(*lines):
+            if how == "sent together":
+                h.do(*lines, wait=0.8)
+            else:
+                for l in lines:
+                    h.do(l, wait=0.08)
+                time.sleep(0.8)
+        go(f"move {a[0]} {a[1]}", *one * 2)
+        check(marked().strip() == "bravo", f"{how}: a double click marks a word", marked()[:80])
+        time.sleep(1)
+        go(f"move {a[0]} {a[1]}", *one * 3)
+        check(marked().strip() == line, f"{how}: three clicks mark the line", marked()[:80])
+        time.sleep(1)
+        go(f"move {a[0]} {a[1]}", *one)
+        time.sleep(1)
+        go(f"move {b[0]} {b[1]}", "key shift down", *one, "key shift up")
+        check("charlie delta echo" in marked(), f"{how}: a click and a click with Shift mark what is between", marked()[:80])
+        time.sleep(1)
+        mid = (a[0] + b[0]) // 2
+        go(f"move {a[0]} {a[1]}", "down left", f"move {mid} {a[1]}", f"move {b[0]} {b[1]}", "up left")
+        check("charlie delta echo" in marked(), f"{how}: dragging marks the text", marked()[:80])
+        time.sleep(1)
+        was = place()
+        go("move 520 128", "down left", "move 540 150", "move 580 190", "move 620 228", "up left")
+        now = place()
+        d = [int(y) - int(x) for x, y in zip(was.split(", "), now.split(", "))] if was and now else None
+        check(d and abs(d[0] - 100) <= 12 and abs(d[1] - 100) <= 12, f"{how}: the window is dragged by its title", (was, now, d))
+        sh(["osascript", "-e", 'tell application "TextEdit" to set bounds of front window to {120, 120, 820, 520}'], quiet=True)
+        time.sleep(1)
     h.bye()
 
 

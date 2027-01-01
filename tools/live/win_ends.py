@@ -262,6 +262,13 @@ def two_windows_restart_and_012():
             time.sleep(0.05)
         time.sleep(0.5)
         shot(f"ends-old-visitor-typed-{n}")
+        keys("enter", 6)
+        # 0.1.2 asks for the password in its own box; as keys too.
+        for c in PW:
+            v = u.VkKeyScanW(ord(c))
+            shift = [key_event(0x10)] if v & 0x100 else []
+            send(*shift, key_event(v & 0xFF), key_event(v & 0xFF, flags=2), *([key_event(0x10, flags=2)] if shift else []))
+            time.sleep(0.05)
         keys("enter", 1)
         up = until(lambda: "session from" in H["p"].text()[k:] or "session with" in H["p"].text()[k:], 30, 0.5)
         time.sleep(9)
