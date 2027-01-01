@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The protocol without its async network transports.
-orbitdesk-proto = { path = "../orbitdesk-proto", version = "0.1.2", default-features = false }
+orbitdesk-proto = { path = "../orbitdesk-proto", version = "0.2.0", default-features = false }
 anyhow.workspace = true
 hex.workspace = true
 
