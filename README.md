@@ -111,7 +111,10 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
   service (`msiexec /i orbitdesk-<version>-windows-x86_64.msi /qn`; add
   `SERVICE=0` to leave the service out (one that is there already is kept),
   `DESKTOPSHORTCUT=1` for a desktop shortcut). It doesn't restart the
-  computer by itself: where a restart is needed it ends with 3010.
+  computer by itself: where a restart is needed it ends with 3010. Run by
+  SYSTEM, the service keeps this computer's ID and password in SYSTEM's own
+  profile, not in anybody's account
+  ([how to read and set them](#a-service-set-up-by-system)).
 - macOS: `orbitdesk-<version>-macos-aarch64.dmg` (Apple silicon) or
   `-x86_64.dmg` (Intel); open it and drag Orbitdesk to Applications. The same
   app also comes as a `.zip`. Builds are not notarized yet, so the first
@@ -141,8 +144,9 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
   manager is done.
 
 Settings stay (`~/.config/orbitdesk`, `%APPDATA%\orbitdesk`,
-`~/Library/Application Support/orbitdesk`), so installing again keeps this
-computer's ID. `apt purge orbitdesk` deletes them for every user; elsewhere
+`~/Library/Application Support/orbitdesk`, and for a service set up by SYSTEM
+[its own folder](#a-service-set-up-by-system)), so installing again with them
+keeps this computer's ID. `apt purge orbitdesk` deletes them for every user; elsewhere
 delete the folder yourself. Recordings and received files are never removed.
 
 With Rust installed, both can also be built straight from this repository
@@ -818,10 +822,32 @@ it takes over again when the app closes.
   it on from one installed just for you installs it for everyone first. The
   service trusts the settings of the account that set it up: turn it on only
   where you trust the programs of that account ([Security policy](SECURITY.md)).
+  Set up by SYSTEM, it [has its own](#a-service-set-up-by-system).
   It doesn't switch to the login or lock screen's secure desktop yet.
 
 `orbitdesk service install --print` shows the file it would write and changes
 nothing. `status`, `start`, `stop` and `uninstall` do what they say.
+
+#### A service set up by SYSTEM
+
+When SYSTEM runs the installer or the `.msi` (a deployment tool, a scheduled
+task), there is no person whose settings the Windows service could share. It
+keeps its own in
+`C:\Windows\System32\config\systemprofile\AppData\Roaming\orbitdesk`, which
+only SYSTEM and administrators can open, and an Orbitdesk window somebody opens
+on that computer has an ID of its own. To set the password and read the ID
+there, in PowerShell run as administrator:
+
+```powershell
+Stop-Service Orbitdesk
+$env:ORBITDESK_CONFIG_DIR = "$env:SystemRoot\System32\config\systemprofile\AppData\Roaming\orbitdesk"
+$orbitdesk = "$env:ProgramFiles\Orbitdesk\orbitdesk.exe"
+# With your own server: & $orbitdesk --config "wss://remote.example.com" | Out-Host
+& $orbitdesk set-password "a long password" | Out-Host
+& $orbitdesk --get-id | Out-Host
+Remove-Item Env:ORBITDESK_CONFIG_DIR
+Start-Service Orbitdesk
+```
 
 ### Recording
 

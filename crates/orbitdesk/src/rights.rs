@@ -99,7 +99,7 @@ fn only_admins(path: &Path, rights: u32) -> bool {
 }
 
 /// A security identifier as it is written, like "S-1-5-18".
-fn name(sid: PSID) -> String {
+pub(crate) fn name(sid: PSID) -> String {
     let mut text = PWSTR::null();
     if unsafe { ConvertSidToStringSidW(sid, &mut text) }.is_err() {
         return String::new();

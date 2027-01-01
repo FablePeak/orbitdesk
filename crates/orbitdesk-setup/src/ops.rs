@@ -91,7 +91,12 @@ fn system32(exe: &str) -> PathBuf {
 
 /// Runs a program without a console window; true when it succeeded.
 fn quiet(program: &Path, args: &[&OsStr]) -> bool {
-    Command::new(program).args(args).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false)
+    code(program, args) == Some(0)
+}
+
+/// What a program ends with, if it runs.
+fn code(program: &Path, args: &[&OsStr]) -> Option<i32> {
+    Command::new(program).args(args).creation_flags(NO_WINDOW).status().ok()?.code()
 }
 
 fn sc(args: &[&str]) -> bool {
@@ -280,14 +285,29 @@ fn install_of(i: &Install, app: &[u8], uninstaller: &[u8]) -> Result<(), String>
     let done = write_all(i, &places, app, uninstaller);
     // A service registered from where others can change its program moves to
     // this copy, with the settings it has; any other stays as it is.
+    let mut left = false;
     if done.is_ok() && had_service && !i.service {
-        quiet(&places.dir.join("orbitdesk.exe"), &[OsStr::new("service"), OsStr::new("repair")]);
+        left = code(&places.dir.join("orbitdesk.exe"), &[OsStr::new("service"), OsStr::new("repair")]) == Some(LEFT_READABLE);
     }
     // Also when the install failed: what ran before runs again.
     if ran && (done.is_err() || !i.service) {
         sc(&["start", SERVICE]);
     }
-    done
+    match left {
+        true => Err(left_readable()),
+        false => done,
+    }
+}
+
+/// How the app's `service install` and `repair` end when the service is set up
+/// but this computer's settings stayed where other accounts can read them.
+const LEFT_READABLE: i32 = 3;
+
+fn left_readable() -> String {
+    format!(
+        "{0} is installed and its service is set up, but this computer's settings couldn't be moved out of the Default profile, where other accounts can read them. Run the installer again; `orbitdesk service install`, as administrator, says why.",
+        brand().name
+    )
 }
 
 /// The files, the shortcuts, the Settings › Apps entry and what goes with them.
@@ -341,8 +361,10 @@ fn set_up_service(dir: &Path, settings: Option<&Path>, own: bool) -> Result<(), 
     if let Some(settings) = settings {
         args.extend([OsStr::new("--config-dir"), settings.as_os_str()]);
     }
-    if quiet(&dir.join("orbitdesk.exe"), &args) {
-        return Ok(());
+    match code(&dir.join("orbitdesk.exe"), &args) {
+        Some(0) => return Ok(()),
+        Some(LEFT_READABLE) => return Err(left_readable()),
+        _ => {}
     }
     let name = &brand().name;
     Err(if own {
@@ -389,7 +411,7 @@ pub fn promote(config: Option<PathBuf>, desktop: bool) -> Result<(), String> {
     let places = Places::new(true, i.dir.as_deref())?;
     let fresh = !places.dir.join("orbitdesk.exe").exists();
     let done = install_of(&i, &app, &me);
-    if done.is_err() && fresh {
+    if done.is_err() && fresh && !service_from(&places.dir) {
         // The service, if there was one, is still registered as before.
         let _ = remove_copy(&places.dir, true, false);
     }

@@ -981,6 +981,22 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   on copies the account's ID and password there; Settings changes them through
   an administrator prompt and the service reads them again; the account's own
   settings no longer steer the service.
+- A service set up by SYSTEM keeps its settings in SYSTEM's profile, and moves
+  them there from the Default or Public profile when it is set up again or
+  upgraded (see SECURITY.md). The choice of folder and the move are tested on
+  folders; neither the `.msi` nor the installer was run over such a service.
+  There the app and the service have IDs of their own, and both accept
+  connections while the app is open. The app's Settings don't warn where the
+  move failed: `orbitdesk service status` does, the installer says so, and the
+  `.msi` can only leave code 3 in its log. Settings found in the Default
+  profile with no service to use them are moved at the next setup by SYSTEM,
+  unless SYSTEM has settings already; uninstalling leaves them.
+- Accounts that Windows made from the Default profile while the settings lay
+  there still hold a copy of the computer's key. To find them: the service
+  writes its computer's ID (no secret) under `HKLM\SOFTWARE\Orbitdesk`; an app
+  whose own settings have that ID, while the service is registered on another
+  folder, takes a new key and ID and drops the server secret and the permanent
+  password, keeping the rest. Not built.
 - Until then the service's host follows links and junctions in the account's
   settings folder, which adds nothing to what its settings already allow. A
   look before each write can be raced, and Windows' redirection guard would

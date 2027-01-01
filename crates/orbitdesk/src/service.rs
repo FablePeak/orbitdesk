@@ -14,7 +14,8 @@
 //!
 //! The service and the app share the same settings, so the computer keeps
 //! its ID. When the app opens, the service's host steps aside (see
-//! `hostlock`) and takes over again once the app is closed.
+//! `hostlock`) and takes over again once the app is closed. A Windows service
+//! set up with no person behind it keeps its own (see `home`).
 
 use anyhow::{bail, Context, Result};
 #[cfg(not(windows))]
@@ -23,6 +24,15 @@ use std::path::PathBuf;
 #[cfg(not(windows))]
 use std::process::Command;
 use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+mod home;
+
+/// How `service install` and `repair` end when the service is set up but this
+/// computer's settings stayed where other accounts can read them. The installer
+/// knows it too.
+#[cfg(windows)]
+const LEFT_READABLE: i32 = 3;
 
 pub const USAGE: &str = "usage: orbitdesk service install [--system [--user <name>]] [--print] | uninstall | start | stop | status";
 
@@ -124,27 +134,44 @@ pub fn cli(args: &[String]) -> Result<()> {
             #[cfg(target_os = "linux")]
             let msg = linux::install(system.as_ref())?;
             #[cfg(windows)]
-            let msg = {
+            {
                 // From the installer, for a copy that moved: the settings it
                 // had.
                 let given = args.iter().position(|a| a == "--config-dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
-                win::install(given.as_deref(), true)?
-            };
+                report(win::install(given.as_deref(), true)?);
+            }
             #[cfg(not(any(target_os = "linux", windows)))]
             let msg = install()?;
+            #[cfg(not(windows))]
             println!("{msg}");
         }
         #[cfg(windows)]
-        Some("repair") => println!("{}", win::repair()?),
+        Some("repair") => report(win::repair()?),
         Some("uninstall") => println!("{}", uninstall()?),
         Some("start") => println!("{}", start()?),
         Some("stop") => println!("{}", stop()?),
-        Some("status") => println!("{}", status()),
+        Some("status") => {
+            println!("{}", status());
+            #[cfg(windows)]
+            if let Some(folder) = win::readable_settings() {
+                println!("its settings are in {}, where other accounts can read them: set it up again", folder.display());
+            }
+        }
         #[cfg(windows)]
         Some("run") => win::run()?,
         _ => bail!(USAGE),
     }
     Ok(())
+}
+
+/// Says what was done, and ends with [`LEFT_READABLE`] when there is more to it.
+#[cfg(windows)]
+fn report(done: win::Installed) {
+    println!("{}", done.said);
+    if let Some(left) = done.left {
+        tracing::warn!("{left}");
+        std::process::exit(LEFT_READABLE);
+    }
 }
 
 fn exe() -> Result<PathBuf> {
@@ -825,13 +852,35 @@ pub mod win {
         (program, settings)
     }
 
-    /// The settings a service is registered with: what `ORBITDESK_CONFIG_DIR`
+    /// The settings somebody named for the service: what `ORBITDESK_CONFIG_DIR`
     /// says; else those it already has, so that the computer keeps its ID and
-    /// password; else those given; else this account's.
-    pub fn settings_dir(said: Option<OsString>, there: Option<PathBuf>, given: Option<&Path>) -> PathBuf {
-        let folder = said.map(PathBuf::from).or(there).or_else(|| given.map(Path::to_path_buf)).unwrap_or_else(crate::config::dir);
-        // The service starts in the system folder.
-        in_full(&folder)
+    /// password; else those given. Which folder that comes to, also where
+    /// nobody named one, is `home::choose`'s to say.
+    pub fn named_settings(said: Option<OsString>, there: Option<PathBuf>, given: Option<&Path>) -> Option<PathBuf> {
+        said.map(PathBuf::from).or(there).or_else(|| given.map(Path::to_path_buf))
+    }
+
+    /// The service's settings folder when other accounts can read it.
+    pub fn readable_settings() -> Option<PathBuf> {
+        let folder = of_command(&command(&manager(false).ok()?)?).1?;
+        home::Profiles::read().ok()?.readable(&folder).then_some(folder)
+    }
+
+    /// What an install or a repair did.
+    pub struct Installed {
+        pub said: String,
+        /// What is left to do where this computer's settings couldn't be moved.
+        pub left: Option<String>,
+    }
+
+    fn stop_and_wait(svc: &windows_service::service::Service) {
+        let _ = svc.stop();
+        for _ in 0..30 {
+            if svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 
     /// The command line of the service that is there.
@@ -842,8 +891,9 @@ pub mod win {
 
     /// Registers the service to run this program, or changes the one that is
     /// there to; `given` are the settings for a new one. With `start` it is
-    /// started from here, and one that was running is stopped first.
-    pub fn install(given: Option<&Path>, start: bool) -> Result<String> {
+    /// started from here, and one that was running is stopped first. Settings
+    /// that others can read are moved (see `home`).
+    pub fn install(given: Option<&Path>, start: bool) -> Result<Installed> {
         let exe = exe()?;
         // It runs as SYSTEM: what others can put in its place would too. What
         // is there already is left as it is.
@@ -855,30 +905,43 @@ pub mod win {
         }
         let m = manager(true)?;
         let there = command(&m).and_then(|c| of_command(&c).1);
-        let settings = settings_dir(std::env::var_os("ORBITDESK_CONFIG_DIR"), there, given);
-        let info = ServiceInfo {
-            name: OsString::from(NAME),
-            display_name: OsString::from("Orbitdesk remote desktop"),
-            service_type: ServiceType::OWN_PROCESS,
-            start_type: ServiceStartType::AutoStart,
-            error_control: ServiceErrorControl::Normal,
-            executable_path: exe,
-            // The app's settings folder, so the computer keeps its ID.
-            launch_arguments: vec!["service".into(), "run".into(), "--config-dir".into(), settings.into_os_string()],
-            dependencies: vec![],
-            account_name: None,
-            account_password: None,
-        };
+        let named = named_settings(std::env::var_os("ORBITDESK_CONFIG_DIR"), there, given);
+        let chosen = home::choose(named, &crate::config::dir(), home::as_system(), &home::Profiles::read()?);
         let access = ServiceAccess::QUERY_STATUS | ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::CHANGE_CONFIG;
         let was_running = status().running;
         let service_there = m.open_service(NAME, ServiceAccess::QUERY_STATUS).is_ok();
-        let svc = match m.open_service(NAME, access) {
-            Ok(s) => {
-                s.change_config(&info).context("can't update the service")?;
-                s
+        let mut svc = m.open_service(NAME, access).ok();
+        // One that runs still runs what it did: end it first, also so that its
+        // settings hold still while they are moved.
+        let stopped = was_running && (start || chosen.from.is_some());
+        if let (true, Some(svc)) = (stopped, &svc) {
+            stop_and_wait(svc);
+        }
+        let left = home::settle(chosen, |settings| {
+            let info = ServiceInfo {
+                name: OsString::from(NAME),
+                display_name: OsString::from("Orbitdesk remote desktop"),
+                service_type: ServiceType::OWN_PROCESS,
+                start_type: ServiceStartType::AutoStart,
+                error_control: ServiceErrorControl::Normal,
+                executable_path: exe.clone(),
+                // The app's settings folder, so the computer keeps its ID.
+                launch_arguments: vec!["service".into(), "run".into(), "--config-dir".into(), settings.into()],
+                dependencies: vec![],
+                account_name: None,
+                account_password: None,
+            };
+            match &svc {
+                Some(s) => s.change_config(&info).context("can't update the service")?,
+                None => svc = Some(m.create_service(&info, access).context("can't create the service (run as administrator)")?),
             }
-            Err(_) => m.create_service(&info, access).context("can't create the service (run as administrator)")?,
-        };
+            Ok(())
+        });
+        // Also when it failed: what ran before runs again.
+        if let (true, Err(_), Some(svc)) = (stopped, &left, &svc) {
+            let _ = svc.start::<&str>(&[]);
+        }
+        let (left, svc) = (left?, svc.context("can't create the service")?);
         let _ = svc.set_description("Shares this computer for unattended access with Orbitdesk.");
         // Let services press Ctrl+Alt+Del, keeping what the setting was.
         use crate::sas::win::{machine_dword, SETTING};
@@ -886,31 +949,21 @@ pub mod win {
             set_machine_dword(KEPT, Some(sas_to_keep(service_there, machine_dword(SETTING.0, SETTING.1))));
         }
         set_machine_dword(SETTING, Some(3));
-        if !start {
-            return Ok(format!("installed the {NAME} service"));
-        }
-        // One that runs still runs what it did: end it first.
-        if was_running {
-            let _ = svc.stop();
-            for _ in 0..30 {
-                if svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(500));
-            }
+        if !start && !stopped {
+            return Ok(Installed { said: format!("installed the {NAME} service"), left });
         }
         let _ = svc.start::<&str>(&[]);
-        Ok(format!("installed the {NAME} service and started it"))
+        Ok(Installed { said: format!("installed the {NAME} service and started it"), left })
     }
 
     /// Registers the service anew from this program when the one it runs can be
-    /// changed by others than an administrator, with the settings it has: what
-    /// an installer for everyone does. One that was running is started again,
-    /// from here.
-    pub fn repair() -> Result<String> {
+    /// changed by others than an administrator, or its settings read by them:
+    /// what an installer for everyone does. One that was running is started
+    /// again, from here.
+    pub fn repair() -> Result<Installed> {
         let now = status();
-        if !now.exposed {
-            return Ok(format!("the {NAME} service can stay as it is"));
+        if !now.exposed && readable_settings().is_none() {
+            return Ok(Installed { said: format!("the {NAME} service can stay as it is"), left: None });
         }
         install(None, now.running)
     }
@@ -1220,7 +1273,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_service_keeps_the_settings_it_has() {
-        use super::win::{command_line, of_command, settings_dir};
+        use super::win::{command_line, named_settings, of_command};
         use std::{ffi::OsStr, path::Path};
         let (exe, dir) = (Path::new(r"\\?\C:\Users\A B\AppData\Local\Programs\Orbitdesk\orbitdesk.exe"), Path::new(r"C:\Users\A B\AppData\Roaming\orbitdesk"));
         let as_printed = command_line(exe, dir);
@@ -1235,10 +1288,10 @@ mod tests {
 
         let there = Some(PathBuf::from(r"C:\Its own"));
         let given = Path::new(r"C:\Given");
-        assert_eq!(settings_dir(Some(r"C:\Said".into()), there.clone(), Some(given)), Path::new(r"C:\Said"));
-        assert_eq!(settings_dir(None, there, Some(given)), Path::new(r"C:\Its own"));
-        assert_eq!(settings_dir(None, None, Some(given)), given);
-        assert_eq!(settings_dir(None, None, None), crate::config::dir());
+        assert_eq!(named_settings(Some(r"C:\Said".into()), there.clone(), Some(given)), Some(r"C:\Said".into()));
+        assert_eq!(named_settings(None, there, Some(given)), Some(r"C:\Its own".into()));
+        assert_eq!(named_settings(None, None, Some(given)), Some(given.into()));
+        assert_eq!(named_settings(None, None, None), None);
     }
 
     /// The line is read by PowerShell itself, with its Start-Process stood in
