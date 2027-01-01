@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/FablePeak/orbitdesk/main/docs/screenshots/tour.gif" width="800"
-       alt="Orbitdesk: connect by ID, control the screen, send files, the web console's devices and audit log, and the web client">
+  <img src="https://raw.githubusercontent.com/FablePeak/orbitdesk/main/docs/screenshots/home.png" width="800"
+       alt="Orbitdesk's home screen: this computer's ID and password beside your computers on a 3D plate">
 </p>
 
 > Orbitdesk is a fork of [tether](https://github.com/p1e2r/tether) by Andrew
@@ -37,7 +37,7 @@ docker compose logs orbitdeskd | grep password   # the web console's first admin
 
 Then open <http://localhost:21800> for the web console, and install the app on
 each computer from the [Releases page](https://github.com/FablePeak/orbitdesk/releases)
-(or [build it](#build-the-app) until the first release is out). In the app,
+(or [build it](#build-the-app)). In the app,
 set the server under Settings › Network, then connect to another computer by
 its ID and password.
 
@@ -64,10 +64,11 @@ its ID and password.
 | Groups, access control, shared address books | Yes | No | Yes |
 | OIDC, GitHub sign-in, LDAP | Yes | No | Yes |
 | Custom client generator, web client | Yes | No | Yes |
-| Maturity | Early, not released yet | Mature | Mature |
+| Maturity | Early | Mature | Mature |
 
-Orbitdesk is young. The Linux build is tested end to end; the macOS and Windows
-builds pass CI but haven't been tried on real machines yet. See
+Orbitdesk is young. The app of 0.2.0 was tried by hand on Windows 10, and its functions
+were run on virtual machines with Windows, Ubuntu and macOS. It hasn't been used on
+a real Mac or Linux desktop yet. See
 [UNFINISHED.md](https://github.com/FablePeak/orbitdesk/blob/main/UNFINISHED.md) for what isn't done or tested, and
 [PLAN.md](https://github.com/FablePeak/orbitdesk/blob/main/PLAN.md) for the full feature list.
 
@@ -117,8 +118,11 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
   ([how to read and set them](#a-service-set-up-by-system)).
 - macOS: `orbitdesk-<version>-macos-aarch64.dmg` (Apple silicon) or
   `-x86_64.dmg` (Intel); open it and drag Orbitdesk to Applications. The same
-  app also comes as a `.zip`. Builds are not notarized yet, so the first
-  time, right-click Orbitdesk.app and choose Open.
+  app also comes as a `.zip`. Builds are not notarized yet, so macOS
+  refuses to open Orbitdesk the first time ("Apple could not verify…"). Click
+  **Done**, go to System Settings › Privacy & Security, scroll down to Security,
+  click **Open Anyway** (it is there for about an hour after you tried),
+  confirm, and give an administrator's password.
 - Linux: `orbitdesk_<version>_amd64.deb` for Debian and Ubuntu
   (`sudo apt install ./orbitdesk_<version>_amd64.deb`, which also installs what
   it needs), `orbitdesk-<version>-1.x86_64.rpm` for Fedora, RHEL and openSUSE
@@ -329,7 +333,7 @@ A user (not admin) sees only the devices they own and their audit records.
 Repeated wrong passwords lock the username for 15 minutes (5 tries) and the
 IP address too (20 tries); each lockout is logged as an alarm.
 
-The app logs in under Settings › Account (or `orbitdesk login`). The computer is
+The app logs in with Sign in, at the end of the rail (or `orbitdesk login`). The computer is
 then managed by that user: it shows up under their devices, and the people it
 connects to see the account name in their accept prompt.
 
@@ -491,8 +495,8 @@ may get accounts, turn off new accounts, or turn it off altogether.
 
 ### The app and the command line
 
-When the server has providers, the app's login dialog (Settings › Account ›
-Log in) shows a "Sign in with ..." button for each. The app opens the
+When the server has providers, the app's Sign in page shows a "Sign in with
+..." button for each. The app opens the
 browser on a one-time page for this computer and shows a code; check that the
 page shows the same code, then sign in with the provider. The app is logged
 in once the browser is done (the link works for 5 minutes). On the command
@@ -618,7 +622,9 @@ clients folder (`ORBITDESK_CLIENT_DIR`, default `<data>/clients`). Without them
 the download is the configuration with instructions. On Windows the
 installer next to `orbitdesk.cfg` installs the app under its own name with
 those settings. The macOS app isn't
-re-signed after the change: right-click it and choose Open the first time.
+signed anew after the change, so macOS calls a downloaded one damaged. Move it to
+Applications and run
+`xattr -dr com.apple.quarantine "/Applications/<name>.app"` once in Terminal.
 
 ## Web client
 
@@ -744,10 +750,10 @@ Open the app, then Settings › Network, and enter your server, for example
 - To control another computer, type its ID and password and press Connect, or
   View only.
 - For unattended access, set a permanent password in Settings.
-- Settings › Account logs this computer in to your account on the server
-  (username, password and the two-step code if it's on, or a "Sign in with
-  ..." button for the server's single sign-on providers). The account name is
-  shown at the bottom left of Home. Change ID (in the ⋮ menu next to the ID,
+- Sign in, at the end of the rail, logs this computer in to your account on the
+  server (a code by email where the server sends one, username, password and the
+  two-step code if it's on, or a "Sign in with ..." button for the server's
+  single sign-on providers). The account name then stands there. Change ID (in the ⋮ menu next to the ID,
   or Settings › Account) picks an easier ID: 6 to 16 letters, digits, - or _.
 - In a session, the screen menu sets original size, shrink or stretch to fit,
   the quality, the other computer's cursor and a quality monitor (frames per
@@ -792,6 +798,21 @@ orbitdesk recordings              list session recordings
 orbitdesk recordings export <file.orbitdesk-rec> [out.avi] [--fps n]   turn one into a video
 ```
 
+On Windows, `cmd` and PowerShell don't wait for Orbitdesk: the prompt is back
+before the answer is there, and Ctrl+C still ends `orbitdesk host`. To have them
+wait:
+
+```
+start /wait "" orbitdesk get-id                                          in cmd
+Start-Process -Wait -NoNewWindow orbitdesk -ArgumentList get-id          in PowerShell
+```
+
+A batch file waits by itself. `login` asks for a password or a code there only
+with `--ask`, which says that the prompt is waiting
+(`start /wait "" orbitdesk login <user> --ask`); otherwise it would be typed into
+the prompt and show. To read an answer in PowerShell, pipe it:
+`orbitdesk get-id | Out-String`.
+
 What `set-password`, `direct-access`, `set-server`, `--config` and `book`
 write counts at once in an app or service that is running; there is nothing to
 restart. After an update, restart what was running from before it: the command
@@ -828,7 +849,7 @@ it takes over again when the app closes.
   service trusts the settings of the account that set it up: turn it on only
   where you trust the programs of that account ([Security policy](SECURITY.md)).
   Set up by SYSTEM, it [has its own](#a-service-set-up-by-system).
-  It doesn't switch to the login or lock screen's secure desktop yet.
+  It shows the lock screen too. Typing a password there has not been tried.
 
 `orbitdesk service install --print` shows the file it would write and changes
 nothing. `status`, `start`, `stop` and `uninstall` do what they say.
@@ -881,7 +902,7 @@ it ("This computer is being used remotely."); you still see the real screen.
 It needs the Privacy mode permission, which the host can switch off in the
 connection window and the server can forbid with a strategy
 (`allow_privacy`). It works on Linux with X11 (Composite extension), Windows
-10 2004 or later, and macOS up to 14; Wayland isn't supported. It hides the
+10 2004 or later, and macOS (tried on 26); Wayland isn't supported. It hides the
 screen, but on Linux it doesn't block the local keyboard and mouse. The black
 stays over the whole screen when a display is added or moved and when its
 resolution changes.
