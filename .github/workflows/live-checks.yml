@@ -285,7 +285,7 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  # For what takes the machine away: everything is kept every 20 seconds while it goes on.
+  # For what takes the machine away: everything is kept again and again while it goes on.
   on-windows-watched:
     needs: [plan, windows, windows-next]
     if: needs.plan.outputs.watched != '[]'
@@ -312,7 +312,7 @@ jobs:
           $p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
           Register-ScheduledTask watched -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument '/c C:\watched.cmd') -Principal $p -Force | Out-Null
           Start-ScheduledTask watched
-          Start-Sleep 60
+          foreach ($i in 1..240) { if ((Get-Content out/said.txt -ErrorAction SilentlyContinue) -match 'READY') { break }; Start-Sleep 1 }
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -320,8 +320,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -329,8 +327,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -338,8 +334,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -347,8 +341,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -356,8 +348,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -365,8 +355,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -374,8 +362,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -383,8 +369,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -392,8 +376,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -401,8 +383,6 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -410,12 +390,241 @@ jobs:
           path: out
           retention-days: 1
           if-no-files-found: ignore
-      - run: sleep 12
-        shell: bash
       - continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: out-${{ matrix.check.name }}-12
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-13
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-14
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-15
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-16
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-17
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-18
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-19
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-20
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-21
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-22
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-23
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-24
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-25
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-26
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-27
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-28
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-29
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-30
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-31
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-32
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-33
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-34
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-35
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-36
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-37
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-38
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-39
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-40
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-41
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-42
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-43
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-44
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+      - continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.check.name }}-45
           path: out
           retention-days: 1
           if-no-files-found: ignore

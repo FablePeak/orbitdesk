@@ -875,6 +875,8 @@ if KIND == "msi":
         else:
             new_msi("SERVICE=1")
         before, code = service(), product()
+        say("READY")
+        time.sleep(4)
         q = sh("sc qprivs msiserver", quiet=True)[1]
         privs = re.findall(r"Se\w+Privilege", q)
         say("Windows Installer's rights:", privs)
@@ -900,6 +902,8 @@ if KIND == "msi":
                 with open(OUT / "ticks.txt", "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%H:%M:%S')} {round(time.time() - t0, 1)} {len(p)}" + ("" if was is None else f" came {sorted(p - was)} went {sorted(was - p)}") + "\n")
                 was = p
+                e = subprocess.run(["wevtutil", "qe", "System", "/c:4", "/rd:true", "/f:text", "/q:*[System[(EventID=1074 or EventID=1073 or EventID=6006 or EventID=109 or EventID=7036 or EventID=7034 or EventID=7031)]]"], capture_output=True, text=True, errors="replace").stdout
+                (OUT / "events-so-far.txt").write_text(e, encoding="utf-8")
                 try:
                     shutil.copy(log, OUT / "repair-so-far.log")
                 except OSError:
