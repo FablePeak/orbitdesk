@@ -282,6 +282,14 @@ def same_settings(c0, what):
     check(all(c.get(x) == c0.get(x) for x in keys), f"{what}: the settings and the ID are as before", c.get("last_id"))
 
 
+FLASH = []
+
+
+@part
+def flashes_begin():
+    FLASH.append(Flashes())
+
+
 @part
 def newer_for_this_user():
     S["mode"], S["asked"] = "newer", []
@@ -403,6 +411,13 @@ def newer_for_everyone():
     sh([ALL.parent / "uninstall.exe", "/S"])
     time.sleep(8)
     check(not ALL.exists() and "1060" in sh("sc query Orbitdesk")[1], "uninstalled for everyone, no service left")
+
+
+@part
+def flashes_end():
+    """From the first update to the last: a console window that showed up for a moment."""
+    got = FLASH[0].end()
+    check(not got, "no console window showed up during the updates", (got, f"looked {FLASH[0].looks} times"))
 
 
 @part

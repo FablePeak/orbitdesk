@@ -56,6 +56,41 @@ def windows(pid=None, every=False):
     return out
 
 
+class Flashes:
+    """Every console window that shows up, however shortly: looked for some two hundred times a second. Windows' new terminal has a class of its own."""
+    CONSOLES = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow")
+
+    def __init__(self):
+        import threading
+        self.found, self.looks, self.on = {}, 0, True
+        self.known = {w[0] for w in windows() if w[2] in self.CONSOLES}
+        self.t = threading.Thread(target=self.watch, daemon=True)
+        self.t.start()
+
+    def watch(self):
+        name = C.create_unicode_buffer(60)
+
+        @C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+        def cb(h, _):
+            if h not in self.known and h not in self.found and u.IsWindowVisible(h):
+                u.GetClassNameW(h, name, 60)
+                if name.value in self.CONSOLES:
+                    t, p = C.create_unicode_buffer(200), W.DWORD()
+                    u.GetWindowTextW(h, t, 200)
+                    u.GetWindowThreadProcessId(h, C.byref(p))
+                    self.found[h] = (time.strftime("%H:%M:%S"), t.value, p.value)
+            return True
+        while self.on:
+            u.EnumWindows(cb, 0)
+            self.looks += 1
+            time.sleep(0.004)
+
+    def end(self):
+        self.on = False
+        self.t.join(2)
+        return list(self.found.values())
+
+
 # --- real input ---
 class KI(C.Structure):
     _fields_ = [("vk", W.WORD), ("scan", W.WORD), ("flags", W.DWORD), ("time", W.DWORD), ("extra", C.c_size_t)]

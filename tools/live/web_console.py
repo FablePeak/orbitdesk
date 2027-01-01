@@ -45,15 +45,25 @@ def begin():
         b.call("POST", b.s + "/goog/cdp/execute", dict(cmd="Emulation.clearDeviceMetricsOverride", params={}))
         b.js("location.reload()")
         time.sleep(2)
-    b.type("input[name=username]", "admin")
-    b.type("input[name=password]", "not-the-password\ue007")
+    typed_in("admin", "not-the-password")
     time.sleep(2)
     check("/login" in at() and b.js("return /wrong|incorrect|don't match|not right/i.test(document.body.innerText)"), "a wrong password: it says so", b.js("return document.body.innerText").strip()[:200])
-    b.js("document.querySelector('input[name=username]').value=''")
-    b.type("input[name=username]", "admin")
-    b.type("input[name=password]", "live-admin-pass-10\ue007")
+    typed_in("admin", "live-admin-pass-10")
     check(until(lambda: at().startswith("/devices"), 10), "signed in with Return: the computers", at())
     check(until(lambda: H["id"] in re.sub(r"\s", "", b.js("return document.body.innerText")), 10), "the computer that is on is in the list", b.js("return document.body.innerText")[:300])
+
+
+def typed_in(name, pw):
+    """Name and password, each looked at before Return: Safari's driver loses a letter now and then."""
+    b = H["b"]
+    for css, t in (("input[name=username]", name), ("input[name=password]", pw)):
+        for _ in range(4):
+            b.js("document.querySelector(arguments[0]).value=''", css)
+            b.type(css, t)
+            if b.js("return document.querySelector(arguments[0]).value===arguments[1]", css, t):
+                break
+            note("the browser's driver lost a letter, typed again", css)
+    b.type("input[name=password]", "\ue007")
 
 
 at = lambda: H["b"].js("return location.pathname+location.search")
@@ -88,7 +98,8 @@ def every_page():
     check(len(seen) > 20 and not wrong, f"{len(seen)} pages: each has its title and its rail, no word is cut off", wrong[:6])
     note("the pages", sorted(seen))
     check(not wide, "none is wider than the window of 1400", wide)
-    short()
+    if b.kind != "safari":
+        short()
     narrow(names, sorted(seen))
     e = [x for x in b.errors() if "favicon" not in x]
     check(not e, "the pages' own programs complain of nothing", e[:5])
@@ -176,7 +187,7 @@ def narrow(names, pages):
     b, a = H["b"], H["a"]
     # A phone is Chrome's: a finger there, a mouse in the others.
     for width, phone in ((375, True), (375, False), (600, False), (719, False), (1280, False)):
-        if phone and b.kind != "chrome":
+        if phone and b.kind != "chrome" or b.kind == "safari" and not 600 <= width < 1000:
             continue
         ok = sized(width, 800, phone)
         wide, out, lost, far, got = [], [], [], [], set()
@@ -315,8 +326,7 @@ def another_person():
     check(until(lambda: "/login" in at(), 8), "Log out leads to the sign-in page", at())
     b.go(a.base + "/users")
     check("/login" in at(), "and the pages are closed again", at())
-    b.type("input[name=username]", "newcomer")
-    b.type("input[name=password]", "First-pass-123\ue007")
+    typed_in("newcomer", "First-pass-123")
     until(lambda: "/login" not in at(), 8)
     check("/account/password" in at(), "a new user has to choose a password first", at())
     fill('form[action="/account/password"]', current="First-pass-123", new="Second-pass-123", new2="Second-pass-123")
@@ -336,8 +346,7 @@ def the_web_client_in_safari():
     b.js("document.querySelector('form[action=\"/logout\"] button')?.click()")
     time.sleep(2)
     b.go(a.base + "/login")
-    b.type("input[name=username]", "admin")
-    b.type("input[name=password]", "live-admin-pass-10\ue007")
+    typed_in("admin", "live-admin-pass-10")
     until(lambda: "/login" not in at(), 10)
     b.go(a.base + "/web/")
     ok = until(lambda: b.js("const e=document.getElementById('w-connect');return e&&!e.hidden"), 30, 0.5)

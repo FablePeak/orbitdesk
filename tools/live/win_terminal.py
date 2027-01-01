@@ -1,5 +1,7 @@
 """The command line on Windows as a person uses it: typed into cmd's and PowerShell's own window. What is there to read, and whether Ctrl+C ends `orbitdesk host`. This version and 0.1.2."""
 from win32 import *
+import live, win_service
+live.PARTS.clear()
 
 H = {}
 
@@ -145,6 +147,119 @@ def when_it_is_done():
         got = typed(p, ".\\orbitdesk get-id & echo NEXT %TIME%", f"{d.name}-and", 5)
         note(f"{v}: typed with & and a second command", got[:300])
         p.kill()
+
+
+@part
+def scripts_as_before():
+    """A batch file and a PowerShell script that read what the program says and its code: the same with both versions."""
+    got = {}
+    for v, d in H.items():
+        b = d / "reads.cmd"
+        b.write_text("@echo off\r\ncd /d %~dp0\r\norbitdesk get-id > id.txt\r\necho A %ERRORLEVEL%\r\nfindstr /r /c:\"^[0-9][0-9]*$\" id.txt\r\n"
+                     "for /f \"delims=\" %%i in ('orbitdesk get-id ^| findstr /r /c:\"^[0-9][0-9]*$\"') do echo B [%%i]\r\norbitdesk no-such-command > no.txt 2>&1\r\necho C %ERRORLEVEL%\r\ntype no.txt\r\n"
+                     "orbitdesk book no-such-thing > no.txt 2>&1\r\necho D %ERRORLEVEL%\r\ntype no.txt\r\norbitdesk whoami 2>nul | findstr /r .\r\necho E %ERRORLEVEL%\r\n")
+        s = d / "reads.ps1"
+        s.write_text("Set-Location $PSScriptRoot\r\n$i = .\\orbitdesk get-id | Out-String; \"A $LASTEXITCODE \" + ($i -split \"`r?`n\" | Select-String '^\\d+$')\r\n"
+                     "$p = Start-Process .\\orbitdesk 'get-id' -Wait -PassThru -NoNewWindow -RedirectStandardOutput id2.txt; \"B $($p.ExitCode) \" + (Get-Content id2.txt | Select-String '^\\d+$')\r\n"
+                     "$n = .\\orbitdesk book no-such-thing 2>&1 | Out-String; \"C $LASTEXITCODE $n\"\r\n"
+                     "$q = New-Object Diagnostics.ProcessStartInfo (Resolve-Path .\\orbitdesk.exe).Path, 'get-id'; $q.UseShellExecute = $false; $q.RedirectStandardOutput = $true; $r = [Diagnostics.Process]::Start($q); $t = $r.StandardOutput.ReadToEnd(); $r.WaitForExit(); \"D $($r.ExitCode) \" + ($t -split \"`r?`n\" | Select-String '^\\d+$')\r\n")
+        e = env_of("t")
+        for how, line in (("batch", ["cmd.exe", "/c", str(b)]), ("PowerShell", ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(s)])):
+            # In a window of its own, as from Explorer or the task scheduler, and with its output read by this script.
+            for where_, kw in (("read through a pipe", {}), ("in a console of its own", dict(creationflags=subprocess.CREATE_NEW_CONSOLE))):
+                f = WORK / f"script-{d.name}-{how}-{len(kw)}.txt"
+                with open(f, "wb") as o:
+                    p = subprocess.Popen(line, stdout=o, stderr=subprocess.STDOUT, env=e, **kw)
+                    try:
+                        p.wait(60)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+                t = re.sub(r"\d{4}-\d\d-\d\dT\S+Z?", "<time>", re.sub(r"\x1b\[[0-9;]*m", "", f.read_text(encoding="utf-8", errors="replace")))
+                t = re.sub(r"orbitdesk_desktop::", "orbitdesk::", t).replace(str(d), "<folder>")
+                got[v, how, where_] = re.sub(r"\s+", " ", t).strip()
+    for how in ("batch", "PowerShell"):
+        for where_ in ("read through a pipe", "in a console of its own"):
+            a, b = got["this version", how, where_], got["0.1.2", how, where_]
+            ok = a == b and (a.count(re.search(r"\d{9}", a).group(0)) >= 2 if re.search(r"\d{9}", a) else False)
+            check(ok, f"{how} script, {where_}: output and exit codes read as with 0.1.2", (a[:500], b[:500]))
+
+
+@part
+def the_app_from_a_terminal_that_is_closed():
+    for v, d in H.items():
+        for shell in ("cmd", "PowerShell"):
+            for what in ("", " --tray", " host"):
+                p = opened(shell, d)
+                w = u.GetForegroundWindow()
+                typed(p, ".\\orbitdesk" + what, f"{d.name}-{shell}-app{what.strip(' -')}", 7)
+                a = running()
+                words_ = buffer(p.pid)[-300:]
+                u.PostMessageW(W.HWND(w), 0x10, 0, 0)
+                gone = until(lambda: p.poll() is not None, 10, 0.5)
+                time.sleep(4)
+                b = running()
+                name = f"{v}, {shell}: `orbitdesk{what}`, then the terminal closed"
+                if what == " host":
+                    note(name + ": the host runs on", (a, b, words_))
+                else:
+                    check(a and b == a, name + ": the app stays", (a, b))
+                    check(not re.search(r"INFO|WARN|ERROR|panick", words_), name + ": it wrote nothing into the terminal", words_)
+                sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+                p.kill()
+                time.sleep(1)
+
+
+@part
+def no_console_flashes():
+    """Started as people start it: no console window, not even for a moment."""
+    d = H["this version"]
+    # That it would be seen: a console window of half a second.
+    f = Flashes()
+    subprocess.Popen(["cmd.exe", "/c", "title seen & ping -n 2 127.0.0.1 >nul"], creationflags=subprocess.CREATE_NEW_CONSOLE).wait()
+    got = f.end()
+    check(got, "a console window of a moment is seen (the check itself works)", (got, f.looks))
+
+    def watched(what, do, wait=8):
+        f = Flashes()
+        do()
+        time.sleep(wait)
+        a, got = running(), f.end()
+        check(a and not got, f"{what}: no console window", (a, got, f"looked {f.looks} times"))
+        sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+        time.sleep(1)
+    e = env_of("t")
+    shell32 = C.WinDLL("shell32")
+    os.environ.update({k: e[k] for k in e if k.startswith("ORBITDESK")})
+    watched("the app by a double click", lambda: shell32.ShellExecuteW(None, "open", str(d / "orbitdesk.exe"), None, str(d), 1))
+    watched("with --tray, as at the start of Windows", lambda: shell32.ShellExecuteW(None, "open", str(d / "orbitdesk.exe"), "--tray", str(d), 1))
+    watched("`host` by a shortcut", lambda: shell32.ShellExecuteW(None, "open", str(d / "orbitdesk.exe"), "host", str(d), 1))
+    for k in [k for k in os.environ if k.startswith("ORBITDESK")]:
+        os.environ.pop(k)
+    # The service, for this person and for the system.
+    live.APP = str(d / "orbitdesk.exe")
+    win_service.own("set-password", PW, quiet=True)
+    for what, args in (("the service", ()),):
+        f = Flashes()
+        c, out = win_service.own("service", "install", *args)
+        until(lambda: "--service" in win_service.procs(), 20, 1)
+        time.sleep(3)
+        got, r = f.end(), win_service.procs()
+        check(c == 0 and "--service" in r and not got, f"{what}, installed and started: no console window", (got, out[-200:], r[:300]))
+        line = ps(r"(Get-ItemProperty HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run).PSObject.Properties | ? Value -like '*orbitdesk*' | % Value", quiet=True)[1].strip()
+        if line:
+            sh("taskkill /F /IM orbitdesk.exe", quiet=True)
+            watched("what Windows starts at sign-in: " + line.replace(str(d), ""), lambda: subprocess.Popen(line, creationflags=0x8))
+        if "Orbitdesk" in sh("sc query Orbitdesk", quiet=True)[1]:
+            f = Flashes()
+            sh("sc stop Orbitdesk", quiet=True)
+            time.sleep(6)
+            sh("sc start Orbitdesk", quiet=True)
+            until(lambda: "--service" in win_service.procs(), 20, 1)
+            time.sleep(3)
+            got = f.end()
+            check(not got and "--service" in win_service.procs(), "the system's service stopped and started: no console window", (got, win_service.procs()[:200]))
+        win_service.own("service", "uninstall", quiet=True)
+        time.sleep(2)
 
 
 if __name__ == "__main__":
