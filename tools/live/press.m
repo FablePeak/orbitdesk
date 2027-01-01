@@ -25,6 +25,20 @@ int main(int argc, const char **argv) {
             }
             return 0;
         }
+        if (argc > 1 && !strcmp(argv[1], "marks")) {
+            // The keys that type a mark for the letter before it, and those that type several characters or wait for the next key.
+            NSData *d = (__bridge NSData *)TISGetInputSourceProperty(TISCopyCurrentKeyboardLayoutInputSource(), kTISPropertyUnicodeKeyLayoutData);
+            for (int k = 0; k < 127; k++) for (int shift = 0; shift < 2; shift++) {
+                UInt32 dead = 0, dead2 = 0; UniCharCount n = 0, m = 0; UniChar out[8];
+                OSStatus a = UCKeyTranslate(d.bytes, k, kUCKeyActionDown, shift ? 2 : 0, LMGetKbdType(), 0, &dead, 8, &n, out);
+                if (!a && n == 1 && [[NSCharacterSet nonBaseCharacterSet] characterIsMember:out[0]]) printf("%d%s: mark U+%04X  ", k, shift ? "+shift" : "", out[0]);
+                else if (!a && n > 1) printf("%d%s: %d characters  ", k, shift ? "+shift" : "", (int)n);
+                else if (!a && n == 0 && dead) printf("%d%s: waits  ", k, shift ? "+shift" : "");
+                (void)dead2; (void)m;
+            }
+            puts("");
+            return 0;
+        }
         // "-private": a source of its own, as Orbitdesk has one.
         bool own = argc > 1 && !strcmp(argv[1], "-private");
         CGEventSourceRef s = CGEventSourceCreate(own ? kCGEventSourceStatePrivate : kCGEventSourceStateHIDSystemState);

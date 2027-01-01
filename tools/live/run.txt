@@ -1,1 +1,2 @@
-probe-after-intel
+probe-which-intel
+win-flashes

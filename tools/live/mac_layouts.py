@@ -108,5 +108,35 @@ def after_which_key():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def what_ends_it():
+    """How long a text is lost after a letter's key under the Vietnamese layout."""
+    sh([str(L), "com.apple.keylayout.Vietnamese"], quiet=True)
+    for what, k in (("two seconds", ("0", "~2000")), ("the key Space", ("0", "49")), ("the key Return", ("0", "36")), ("Right", ("0", "124")), ("Left and Right", ("0", "123", "124")), ("Shift alone", ("0", "56")), ("a text, then Space", ("0", "=ế", "49")), ("the key e and the acute key: a letter made of both", ("20", "28"))):
+        note(f"Vietnamese: a letter's key, {what}, then ế ệ as text", repr(got(*k, "=ế", "=ệ")))
+    sh([str(L), H["us"]], quiet=True)
+
+
+@part
+def which_layouts():
+    """The same under many layouts: a letter's key, then a text."""
+    for name in "USExtended British French Canadian-CSA German Spanish-ISO Portuguese Italian Swedish Polish PolishPro Czech Slovak Hungarian Romanian-Standard Croatian-PC Turkish-QWERTY Greek GreekPolytonic Ukrainian Bulgarian-Phonetic Hebrew Arabic Persian-ISIRI2901 Thai Hawaiian Vietnamese Devanagari-QWERTY Bangla-QWERTY Tamil99 Georgian-QWERTY Armenian-HMQWERTY 2SetHangul".split():
+        i = "com.apple.keylayout." + name
+        sh([str(L), i], quiet=True)
+        if sh([str(L)], quiet=True)[1].strip() != i:
+            note(f"{name}: not here")
+            continue
+        g = got("0", "=ế", "=ệ", "=b")
+        note(f"{name}: {'complete' if g and g.endswith('ếệb') else 'LOST'}", (repr(g), sh([str(P), "marks"], quiet=True)[1].strip()[:400]))
+    for name, parent, i in (("Telex", "com.apple.inputmethod.VietnameseIM", "com.apple.inputmethod.VietnameseIM.VietnameseSimpleTelex"), ("Pinyin", "com.apple.inputmethod.SCIM", "com.apple.inputmethod.SCIM.ITABC")):
+        outs = [sh([str(L), x], quiet=True)[1].strip() for x in (parent, i)]
+        if sh([str(L)], quiet=True)[1].strip() == i:
+            note(f"{name}: text alone; a letter's key, then text", (repr(got("=ế", "=ệ", "=b")), repr(got("0", "=ế", "=ệ", "=b"))))
+            shot("with-" + name)
+        else:
+            note(f"{name}: can't be chosen here", outs)
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

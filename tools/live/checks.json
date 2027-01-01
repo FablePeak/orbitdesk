@@ -44,6 +44,11 @@
    "name": "probe-after-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py begin after_which_key"
+  },
+  {
+   "name": "probe-which-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin what_ends_it which_layouts"
   }
  ],
  "linux": [
