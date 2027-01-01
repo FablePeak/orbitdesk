@@ -1,0 +1,246 @@
+# Tries the functions that need a throwaway machine (they lock, restart or
+# blank it, open the microphone, or install something), in the running
+# program. Only on the branch claude/live-checks; publishes nothing.
+name: Live checks
+
+on:
+  push:
+    branches: [claude/live-checks]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.p.outputs.linux }}
+      windows: ${{ steps.p.outputs.windows }}
+      macos: ${{ steps.p.outputs.macos }}
+      probes: ${{ steps.p.outputs.probes }}
+      next: ${{ steps.p.outputs.next }}
+      build: ${{ steps.p.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: python3 tools/live/plan.py
+
+  # Probes need no build.
+  probe:
+    needs: plan
+    if: needs.plan.outputs.probes != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.probes) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ${{ matrix.run }}
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.name }}
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # The jobs are called as in release.yml, so its caches on main serve here.
+  linux:
+    needs: plan
+    if: needs.plan.outputs.linux != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: done
+        uses: actions/cache@v4
+        with:
+          path: prog
+          key: live-prog-linux-${{ needs.plan.outputs.build }}
+      - if: steps.done.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shm0-dev libxcb-xkb-dev libxrandr-dev libxi-dev libxtst-dev libxdo-dev libegl-dev libgbm-dev libdbus-1-dev libpipewire-0.3-dev libfontconfig-dev libfreetype-dev libssl-dev libvulkan1 libasound2-dev cmake
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - if: steps.done.outputs.cache-hit != 'true'
+        run: bash tools/live/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prog-linux
+          path: prog
+          retention-days: 1
+          overwrite: true
+
+  macos:
+    needs: plan
+    if: needs.plan.outputs.macos != '[]'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: done
+        uses: actions/cache@v4
+        with:
+          path: prog
+          key: live-prog-macos-${{ needs.plan.outputs.build }}
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-apple-darwin
+          save-if: false
+      - if: steps.done.outputs.cache-hit != 'true'
+        run: bash tools/live/build-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prog-macos
+          path: prog
+          retention-days: 1
+          overwrite: true
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows != '[]'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: done
+        uses: actions/cache@v4
+        with:
+          path: prog
+          key: live-prog-windows-${{ needs.plan.outputs.build }}
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - if: steps.done.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash tools/live/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prog-windows
+          path: prog
+          retention-days: 1
+          overwrite: true
+
+  # The same program with a higher version number, to update to.
+  windows-next:
+    needs: plan
+    if: needs.plan.outputs.next == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: done
+        uses: actions/cache@v4
+        with:
+          path: prog
+          key: live-prog-windows-next-${{ needs.plan.outputs.build }}
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.done.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+          save-if: false
+      - if: steps.done.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          python tools/live/bump.py 0.9.90
+          bash tools/live/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prog-windows-next
+          path: prog
+          retention-days: 1
+          overwrite: true
+
+  on-linux:
+    needs: [plan, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.linux) }}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps: &check
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prog-${{ matrix.sys }}*
+          path: prog
+      - run: ${{ matrix.run }}
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ matrix.name }}
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
+
+  on-macos:
+    needs: [plan, macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.macos) }}
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps: *check
+
+  on-windows:
+    needs: [plan, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.windows) }}
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps: *check
+
+  on-windows-next:
+    needs: [plan, windows, windows-next]
+    if: needs.plan.outputs.next == 'true'
+    name: win-update
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prog-windows*
+          path: prog
+      - run: python tools/live/win_update.py
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-win-update
+          path: out
+          retention-days: 1
+          if-no-files-found: ignore
