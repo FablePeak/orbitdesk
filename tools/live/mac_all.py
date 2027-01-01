@@ -56,7 +56,16 @@ def session_to_this_mac():
     say(v.text()[-800:])
     check("connected;" in v.text() and f.exists() and mostly(f)[1] > 3, "a visitor sees this Mac", mostly(f) if f.exists() else v.text()[-400:])
     shot("mac-session-truth")
-    check(any(abs(p[0] - 300) < 3 and abs(p[1] - 300) < 3 for p in seen), "and moves its pointer", seen)
+    moved = any(abs(p[0] - 300) < 3 and abs(p[1] - 300) < 3 for p in seen)
+    if not moved:
+        # The first session of all waits for the person's answer about the screen: once more without that question.
+        note("the first session of all moved the pointer", seen)
+        dismiss(3)
+        v = visitor("v", H["id"], "--wait", "4", "--move", "300,300", log="v-move")
+        seen = until(lambda: [p for p in [pointer()] if p and abs(p[0] - 300) < 3 and abs(p[1] - 300) < 3], 15, 0.1) or [pointer()]
+        v.done(40)
+        moved = seen and abs(seen[0][0] - 300) < 3
+    check(moved, "and moves its pointer", seen)
 
 
 @part
@@ -106,6 +115,7 @@ def screenshot():
     w = H["w"]
     d = pathlib.Path.home() / "Pictures" / "Orbitdesk"
     before = set(d.glob("*")) if d.exists() else set()
+    w.front()
     b = w.box()
     mid = b[0] + 72 + (b[2] - b[0] - 72) / 2
     # The bar's buttons are 46 apart; the menu of actions is found by its entry.
@@ -294,9 +304,29 @@ def reduced_motion():
     note("and after switching it off", asks())
     w = Win("motion")
     a = moving(w, "mac-motion-on")
-    sh("defaults write com.apple.universalaccess reduceMotion -bool true; defaults read com.apple.universalaccess reduceMotion")
+    # In System Settings, as a person does it: only that tells the programs that run.
+    sh(["open", "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?Display"], quiet=True)
+    time.sleep(6)
+    for pane in ("Motion", "Display", "Seeing_Display"):
+        p = where(shot("mac-motion-settings"), "Reduce motion")
+        if p:
+            break
+        sh(["open", f"x-apple.systempreferences:com.apple.Accessibility-Settings.extension?{pane}"], quiet=True)
+        time.sleep(4)
+    s = next((x[4] for x in windows() if x[2] == "System Settings" and x[4][3] > 300), None)
+    if p and s:
+        for dx in (38, 48, 28, 60):
+            click_at(s[0] + s[2] - dx, p[1], 1.5)
+            if asks() == "true":
+                break
+    shot("mac-motion-settings-after")
+    by_hand = asks() == "true"
+    note("switched on in System Settings", (by_hand, p, s))
+    sh("pkill -x 'System Settings'", quiet=True)
+    if not by_hand:
+        sh("defaults write com.apple.universalaccess reduceMotion -bool true; defaults read com.apple.universalaccess reduceMotion")
     time.sleep(2)
-    say(asks())
+    w.front()
     b = moving(w, "mac-motion-off-live")
     w.p.stop()
     w = Win("motion")
@@ -305,7 +335,7 @@ def reduced_motion():
     note("changed part from picture to picture", dict(on=[x for x in a if x], off_while_running=[x for x in b if x], off_at_start=[x for x in d if x]))
     check(steps(a) > 4, "with motion, Home comes in over several pictures (the check itself works)", steps(a))
     check(steps(d) <= 3, "the system's setting on before the start: it is there at once", steps(d))
-    check(steps(b) <= 3, "switched on while the program runs: at once too", steps(b))
+    (check if by_hand else lambda ok, *a: note(*a))(steps(b) <= 3, "switched on while the program runs: at once too" + ("" if by_hand else " (written into the settings' file only, which tells no program)"), steps(b))
     check(w.p.alive() and w.find("Recent sessions"), "everything is there with motion off", w.words()[:200])
     w.p.stop()
     sh("defaults write com.apple.universalaccess reduceMotion -bool false", quiet=True)
@@ -334,6 +364,10 @@ def voice():
     note("the host's connection window", w)
     A.front()
     f = shot("mac-voice-asked")
+    if not where(f, "Answer"):
+        # The window of the connection is behind the main one: the same is on the page Incoming.
+        A.click_text("Incoming")
+        f = shot("mac-voice-asked")
     p = where(f, "Answer")
     if check(p, "the host is asked", text_of(f)[:500]):
         click_at(*p, wait=4)

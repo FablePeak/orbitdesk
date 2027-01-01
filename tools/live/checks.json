@@ -60,6 +60,10 @@
   {
    "name": "lin-nogpu",
    "run": "python3 tools/live/lin_nogpu.py"
+  },
+  {
+   "name": "lin-echo",
+   "run": "python3 tools/live/lin_echo.py"
   }
  ],
  "windows": [
@@ -110,6 +114,10 @@
   {
    "name": "win-voice",
    "run": "python tools/live/win_voice.py"
+  },
+  {
+   "name": "win-p13",
+   "run": "python tools/live/win_p13.py"
   }
  ],
  "macos": [

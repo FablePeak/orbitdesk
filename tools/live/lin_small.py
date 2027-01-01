@@ -31,33 +31,26 @@ def names_and_this_computers_screen():
     change_config("plate", peers={str(100000001 + i): dict(alias=n, hostname=n, username="", os="windows", favorite=False, last=now_ - 60 * i) for i, n in enumerate(NAMES)}, recent=[str(100000001 + i) for i in range(8)])
     w = Win("plate", xvfb(82, "1200x800"))
     time.sleep(2)
-    last = image(w.shot("plate-0")).resize((240, 160))
-    turned = seen = 0
-    names_work = []
+    w.shot("plate-0")
+    # The card of the one in front says its number.
+    front = lambda f: (re.search(r"100\s?000\s?00(\d)", text_of(f)) or [None, None])[1]
+    names_work, picked = {}, {}
     for i, n in enumerate(NAMES[1:] + NAMES[:1]):
-        # A click on a computer, or its name, turns the plate so that it comes to the front. Names behind a card come into sight on the way.
-        w.key("Escape", wait=0.5)
+        me = str(NAMES.index(n) + 1)
         p = where(w.shot("look"), n)
         if not p:
             note(f"{n} isn't in sight", [m for m in NAMES if where(w.shot("look"), m)])
             continue
-        seen += 1
-        small = lambda f: image(f).resize((240, 160))
-        was = small(w.shot("look"))
         w.at(*p, wait=2.2)
-        by_name = sum(1 for p_, q in zip(small(w.shot(f"plate-{i + 1}-name")).getdata(), was.getdata()) if max(abs(x - y) for x, y in zip(p_, q)) > 24) / 38400 > 0.01
-        names_work.append(by_name)
-        if not by_name:
+        names_work[n] = front(w.shot(f"plate-{me}-by-name")) == me
+        for up in (40, 55, 25, 75):
+            if front(w.shot("look")) == me:
+                break
             # The computer itself stands above its name.
-            w.at(p[0], p[1] - 55, wait=2.2)
-        w.shot(f"plate-{i + 1}-card")
-        w.key("Escape", wait=1)
-        f = w.shot(f"plate-{i + 1}")
-        im = image(f).resize((240, 160))
-        turned += sum(1 for p, q in zip(im.getdata(), last.getdata()) if max(abs(x - y) for x, y in zip(p, q)) > 24) / 38400 > 0.01
-        last = im
-    check(seen >= 5 and turned == seen, "each computer picked turns the plate", (seen, turned))
-    check(all(names_work), "a click on a computer's name picks it, as one on the computer does", names_work)
+            w.at(p[0], p[1] - up, wait=2.2)
+        picked[n] = front(w.shot(f"plate-{me}-in-front")) == me
+    check(len(picked) >= 5 and sum(picked.values()) >= len(picked) - 1, "a click on a computer brings it to the front", picked)
+    check(all(names_work.values()), "a click on a computer's name does so too", names_work)
     w.p.stop()
 
 

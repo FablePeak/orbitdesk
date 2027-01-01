@@ -109,7 +109,10 @@ def elevation():
     time.sleep(3)
     shot("act-uac")
     check(asked, "Windows asks the person at the computer", v.text()[-300:])
-    sh("taskkill /F /IM consent.exe")
+    # Escape is No. The question belongs to SYSTEM and takes keys from nobody below it.
+    o = OUT / "act-no"
+    sh(f'schtasks /create /tn live-no /tr "\\"{sys.executable}\\" \\"{ROOT}\\tools\\live\\winlogon.py\\" spawn {this_session()} {o} no" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-no', quiet=True)
+    check(until(lambda: "consent.exe" not in sh("tasklist", quiet=True)[1], 20, 0.5), "No was pressed", pathlib.Path(f"{o}.txt").read_text() if pathlib.Path(f"{o}.txt").exists() else "the key wasn't sent")
     told = v.wait_for("failed: .*didn't allow", 40)
     check(told, "refused: the visitor is told", "\n".join(l for l in v.text().splitlines() if not l.startswith("frame"))[-500:])
     note("the question is gone", "consent.exe" not in sh("tasklist", quiet=True)[1])

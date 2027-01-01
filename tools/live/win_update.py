@@ -175,7 +175,9 @@ def nothing_newer():
         check(S["asked"] and not where(f, "is available", box=w.box()), f"{what} out there: no banner", S["asked"][:3])
         if mode == "same":
             said = ask(w)
-            check("latest version" in said, "asked in Settings: it says this is the latest version", said[:300])
+            b = w.box()
+            said = said if "latest version" in said else said + " " + str(any(says_dark(OUT / f"upd-said-{mode}-{i}.png", "latest version", box=b, scale=3) for i in (1, 2)))
+            check("latest version" in said or said.endswith("True"), "asked in Settings: it says this is the latest version", said[:300])
             shot("upd-same-asked")
         stop_all()
 

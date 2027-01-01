@@ -64,14 +64,14 @@ class IN(C.Structure):
     _fields_ = [("type", W.DWORD), ("u", U)]
 
 
-def typed(out):
-    """The words in <out>.in and Enter, as keys on the screen that is there."""
+def typed(out, escape=False):
+    """The words in <out>.in and Enter (or Escape alone), as keys on the screen that is there."""
     import time
     h = u.OpenInputDesktop(0, False, 0x10000000)
     u.SetThreadDesktop(W.HANDLE(h))
     n = 0
-    for c in open(out + ".in").read() + "\r":
-        v = u.VkKeyScanW(ord(c)) if c != "\r" else 13
+    for c in "\x1b" if escape else open(out + ".in").read() + "\r":
+        v = {"\r": 13, "\x1b": 27}.get(c) or u.VkKeyScanW(ord(c))
         ks = ([0x10] if v & 0x100 else []) + [v & 0xFF]
         for x, f in [(x, 0) for x in ks] + [(x, 2) for x in reversed(ks)]:
             i = IN(type=1)
@@ -85,5 +85,7 @@ if sys.argv[1] == "spawn":
     spawn(int(sys.argv[2]), sys.argv[3], *sys.argv[4:5])
 elif sys.argv[1] == "type":
     typed(sys.argv[2])
+elif sys.argv[1] == "no":
+    typed(sys.argv[2], True)
 else:
     look(sys.argv[2])

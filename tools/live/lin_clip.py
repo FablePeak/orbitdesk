@@ -66,8 +66,14 @@ def text():
         check(s is not None, f"text ({n}) visitor to host", s)
     big = "x" * 1_200_000
     put(A.d, big)
-    s = comes(B.d, big, 4)
-    note("text of 1.2 MB host to visitor", "arrived" if s else "not sent (the limit is 1 MB); said anything? " + A.p.text()[-200:])
+    told = says_soon(A, "clip-too-big-host", "over 1 MB")
+    s = comes(B.d, big, 1)
+    check(not s and told, "text of 1.2 MB copied at the host: it doesn't go, and the host's window says so", (s, told))
+    big = "y" * 1_200_000
+    put(B.d, big)
+    told = says_soon(B, "clip-too-big-visitor", "over 1 MB")
+    s = comes(A.d, big, 1)
+    check(not s and told, "text of 1.2 MB copied at the visitor: it doesn't go, and the visitor's window says so", (s, told))
     put(A.d, "after the big one")
     check(comes(B.d, "after the big one") is not None, "text still goes after one that was too big")
 

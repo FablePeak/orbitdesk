@@ -332,6 +332,31 @@ def text_of(f, **kw):
     return " ".join(w[0] for w in words(f, **kw))
 
 
+def says_dark(f, phrase, **kw):
+    """Whether a picture has these words, also as light ones on dark: what the program says for some seconds."""
+    from PIL import ImageOps
+    if phrase.lower() in " ".join(text_of(f, **kw).split()).lower():
+        return True
+    g = pathlib.Path(f).with_suffix(".inverted.png")
+    ImageOps.invert(image(f).convert("RGB")).save(g)
+    found = phrase.lower() in " ".join(text_of(g, **kw).split()).lower()
+    g.unlink()
+    return found
+
+
+def says_soon(w, name, phrase, n=8):
+    """Pictures first, one after another, then reading: reading takes longer than the message stays."""
+    fs = []
+    for i in range(n):
+        fs.append(w.shot(f"{name}-{i}"))
+        time.sleep(0.5)
+    hit = next((i for i, f in enumerate(fs) if says_dark(f, phrase)), None)
+    for i, f in enumerate(fs):
+        if i != (hit if hit is not None else 2):
+            pathlib.Path(f).unlink()
+    return hit is not None
+
+
 def where(f, phrase, nth=0, **kw):
     """The middle of a phrase in a picture, or None."""
     ws = words(f, **kw)

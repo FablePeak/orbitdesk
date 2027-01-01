@@ -118,6 +118,14 @@ def clipboard():
         check(until(lambda: get() == t, 8, 0.3), f"text ({n}) host to visitor", repr(get()[:80]))
         put(t + " back")
         check(until(lambda: there_get() == t + " back", 8, 0.3), f"text ({n}) visitor to host", repr(there_get()[:80]))
+    # Over the limit, at a host without a window: the visitor's window says it. And at the visitor.
+    H["B"].front()
+    there("[Windows.Forms.Clipboard]::SetText('x' * 1200000)")
+    told = says_soon(H["B"], "two-too-big-there", "over 1 MB")
+    check(told and len(get()) < 1_000_000, "1.2 MB copied at a host without a window: it doesn't come, and the visitor's window says so", told)
+    ps("Set-Clipboard -Value ('y' * 1200000)", quiet=True)
+    told = says_soon(H["B"], "two-too-big-here", "over 1 MB")
+    check(told, "1.2 MB copied at the visitor: its window says that it isn't sent", told)
     there("$b = New-Object Drawing.Bitmap 900, 600; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::SteelBlue); $g.FillEllipse([Drawing.Brushes]::Gold, 100, 100, 300, 200); [Windows.Forms.Clipboard]::SetImage($b)")
     f = OUT / "two-clip.png"
     got = until(lambda: "True" in ps(f"Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $i = [Windows.Forms.Clipboard]::GetImage(); if ($i) {{ $i.Save('{f}'); $true }}", quiet=True)[1], 12, 0.5)

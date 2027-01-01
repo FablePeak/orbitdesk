@@ -381,7 +381,7 @@ def display_driver_restarts():
         seen = False
         if p:
             click_at(*p, wait=0.5)
-            type_text("123456789")
+            press_text("123456789")
             time.sleep(1.5)
             seen = "123456789" in re.sub(r"\s", "", text_of(shot(f"drv-{n}-typed"), box=b))
         check(seen, f"the display driver went and came back: {names[n]} shows what is typed into it", p)
