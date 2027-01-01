@@ -9,6 +9,19 @@ use x11rb::protocol::shm::ConnectionExt as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
 use x11rb::rust_connection::RustConnection;
 
+/// The X server's monitors (RandR): the outputs that show each, and its place
+/// in the screen's pixels. None when it can't be asked.
+pub fn monitors() -> Vec<(Vec<u32>, (i32, i32, u32, u32))> {
+    use x11rb::protocol::randr::ConnectionExt as _;
+    let ask = || {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        let monitors = conn.randr_get_monitors(root, true).ok()?.reply().ok()?.monitors;
+        Some(monitors.into_iter().map(|m| (m.outputs, (m.x.into(), m.y.into(), m.width.into(), m.height.into()))).collect())
+    };
+    ask().unwrap_or_default()
+}
+
 /// A shared-memory segment the X server writes pictures into.
 struct Segment {
     id: u32,
@@ -177,11 +190,12 @@ mod tests {
     }
 
     /// Against a real X server: `DISPLAY=:99 cargo test -p orbitdesk grabs_like_xcap -- --ignored`.
+    /// With `Xft.dpi: 192` loaded too: xcap's own picture is the whole display.
     #[test]
     #[ignore]
     fn grabs_like_xcap() {
         let mon = xcap::Monitor::all().unwrap().remove(0);
-        let (x, y, w, h) = (mon.x().unwrap(), mon.y().unwrap(), mon.width().unwrap(), mon.height().unwrap());
+        let (x, y, w, h) = crate::capture::place(&mon);
         let mut g = super::Grab::new().expect("an X display");
         let t = std::time::Instant::now();
         let ours = g.grab(x, y, w, h, false).unwrap().unwrap();

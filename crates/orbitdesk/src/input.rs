@@ -281,7 +281,7 @@ fn apply(e: &mut Enigo, ctl: &Control, m: Msg) -> Result<(), enigo::InputError> 
 }
 
 /// Image pixels -> injector coordinates (handles HiDPI scaling).
-fn scale(g: &Geometry, x: i32, y: i32) -> (i32, i32) {
+pub(crate) fn scale(g: &Geometry, x: i32, y: i32) -> (i32, i32) {
     if g.img_w == 0 {
         // Nothing captured yet: pass the position through unchanged.
         return (x, y);
