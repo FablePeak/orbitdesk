@@ -3,10 +3,12 @@
 //! blank much of the time on Windows (longbridge/nsh#9364).
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker, wgpu};
 
+use super::soft::{Cut, scaled};
 use crate::config::ViewStyle;
 use crate::controller::Patch;
 
@@ -105,8 +107,25 @@ impl Picture {
 
     /// Whether there is a screen to show.
     pub fn has_picture(&self) -> bool {
-        let size = self.pixels.lock().unwrap().size;
+        let size = self.size();
         size.0 > 0 && size.1 > 0
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        self.pixels.lock().unwrap().size
+    }
+
+    /// Goes up with every change.
+    pub fn version(&self) -> u64 {
+        self.pixels.lock().unwrap().version
+    }
+
+    /// The pixels of `cut`, at its size; `None` if the screen is no longer
+    /// large enough to have them.
+    pub fn cut_out(&self, cut: &Cut) -> Option<Vec<u8>> {
+        let p = self.pixels.lock().unwrap();
+        let [x, y, w, h] = cut.from;
+        (x + w <= p.size.0 && y + h <= p.size.1).then(|| scaled(&p.rgba, p.size.0, cut.from, cut.size))
     }
 
     /// The screen as it is now, for a screenshot.
@@ -174,11 +193,19 @@ pub struct Renderer {
     seen: u64,
     /// It has said that the picture is drawn.
     told: bool,
+    /// The picture's version as last drawn, for whoever checks that it is.
+    drawn: Arc<AtomicU64>,
 }
 
 impl Renderer {
     pub fn new(picture: Arc<Picture>, place: Placement) -> Self {
-        Renderer { picture, place, pipeline: None, uploaded: None, seen: 0, told: false }
+        Renderer { picture, place, pipeline: None, uploaded: None, seen: 0, told: false, drawn: Arc::default() }
+    }
+
+    /// Writes the version it draws into `drawn`.
+    pub fn counting(mut self, drawn: Arc<AtomicU64>) -> Self {
+        self.drawn = drawn;
+        self
     }
 
     fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
@@ -317,6 +344,7 @@ impl GpuRenderer for Renderer {
             shown = w > 0.0 && h > 0.0;
         }
         drop(pass);
+        self.drawn.store(self.seen, Ordering::Relaxed);
         // Said once, for whoever waits to see it.
         if shown && !self.told {
             self.told = true;

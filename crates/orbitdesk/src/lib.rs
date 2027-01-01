@@ -58,6 +58,7 @@ mod config;
 mod controller;
 mod files;
 mod follow;
+mod graphics;
 #[cfg(target_os = "linux")]
 mod headless;
 mod core;
@@ -118,6 +119,8 @@ pub fn run() -> Result<()> {
             if !args.is_empty() {
                 screens::open_hidden();
             }
+            // Beside the engine's start: the screens ask before they draw.
+            let looking = std::thread::spawn(graphics::probe);
             // Share this computer from the app, unless a host that can't
             // step aside now (it's in a session) already does.
             let lock = hostlock::take_over(Duration::from_secs(6));
@@ -127,6 +130,7 @@ pub fn run() -> Result<()> {
                 leftovers::undo_left();
             }
             let core = core::Core::start_as(config::Config::load()?, rt.handle().clone(), lock.is_some());
+            let _ = core.graphics.set(looking.join().unwrap_or(graphics::Graphics::Card));
             let r = screens::run(core);
             drop(lock);
             r

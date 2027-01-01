@@ -415,6 +415,7 @@
   "settings.general.running": "Instalado y en ejecución. Mientras esta ventana esté abierta, la app comparte la pantalla; el servicio vuelve a encargarse al cerrarla.",
   "settings.general.scene": "Escena 3D",
   "settings.general.sceneFull": "Completa",
+  "settings.general.sceneNoCard": "Este equipo no tiene tarjeta gráfica, así que se muestra la lista en lugar de la placa 3D.",
   "settings.general.sceneStill": "Fija",
   "settings.general.separateDisplays": "Mostrar las pantallas del otro equipo en ventanas separadas",
   "settings.general.sessionNotes": "Notas de sesión",

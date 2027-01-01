@@ -415,6 +415,7 @@
   "settings.general.running": "インストール済みで実行中です。このウィンドウが開いている間はアプリが画面を共有し、閉じるとサービスが引き継ぎます。",
   "settings.general.scene": "3Dシーン",
   "settings.general.sceneFull": "フル",
+  "settings.general.sceneNoCard": "このコンピューターにはグラフィックカードがないため、3D プレートの代わりに一覧を表示します。",
   "settings.general.sceneStill": "静止",
   "settings.general.separateDisplays": "相手のコンピューターの画面を別々のウィンドウで表示",
   "settings.general.sessionNotes": "セッションメモ",

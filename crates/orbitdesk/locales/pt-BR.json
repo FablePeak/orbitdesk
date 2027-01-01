@@ -415,6 +415,7 @@
   "settings.general.running": "Instalado e em execução. Enquanto esta janela estiver aberta, o app compartilha a tela; o serviço assume quando ela fecha.",
   "settings.general.scene": "Cena 3D",
   "settings.general.sceneFull": "Completa",
+  "settings.general.sceneNoCard": "Este computador não tem placa de vídeo, então a lista é exibida no lugar do prato 3D.",
   "settings.general.sceneStill": "Parada",
   "settings.general.separateDisplays": "Mostrar as telas do outro computador em janelas separadas",
   "settings.general.sessionNotes": "Notas de sessão",

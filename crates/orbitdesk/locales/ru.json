@@ -415,6 +415,7 @@
   "settings.general.running": "Установлена и работает. Пока это окно открыто, экран передаёт приложение; после закрытия работу продолжает служба.",
   "settings.general.scene": "3D-сцена",
   "settings.general.sceneFull": "Полная",
+  "settings.general.sceneNoCard": "На этом компьютере нет видеокарты, поэтому вместо 3D-диска показывается список.",
   "settings.general.sceneStill": "Неподвижная",
   "settings.general.separateDisplays": "Показывать экраны другого компьютера в отдельных окнах",
   "settings.general.sessionNotes": "Заметки к сеансам",

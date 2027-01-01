@@ -30,6 +30,13 @@ Three rules keep the 3D useful:
    Settings › General › 3D scene has Full, Still and Off, and the app starts
    in the list when shaders aren't available.
 
+A computer without a graphics card has no plate: on Windows the plate's shader
+would take the Basic Render Driver from the other computer's screen, and with
+no adapter at all nsh draws neither. Home is the list, the setting is shown
+locked with the reason (the saved choice stays), and with no adapter the screen
+of a session or a recording is drawn by the processor, into an image, at most
+15 times a second.
+
 ## What draws the 3D
 
 Only what nsh documents:

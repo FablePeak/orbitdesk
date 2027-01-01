@@ -232,6 +232,9 @@ pub struct Core {
     reconnect: tokio::sync::Notify,
     /// A window is open, so someone can answer accept prompts.
     pub ui: std::sync::atomic::AtomicBool,
+    /// What there is to draw with, as the app found it before its window.
+    /// Unset in a test, which has a card unless it says otherwise.
+    pub graphics: std::sync::OnceLock<crate::graphics::Graphics>,
     /// This process shares the screen (it holds the host lock). Otherwise
     /// another one does (the service, say) and this one only connects out.
     pub host_mode: bool,
@@ -293,6 +296,7 @@ impl Core {
             pressed: Default::default(),
             reconnect: tokio::sync::Notify::new(),
             ui: std::sync::atomic::AtomicBool::new(false),
+            graphics: Default::default(),
             host_mode: host,
         });
         let c = core.clone();

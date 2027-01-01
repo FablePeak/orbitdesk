@@ -74,7 +74,7 @@ pub fn home() -> View {
     }
     // The scene needs shaders and the setting; the list has the same actions.
     let drawable = scene::available();
-    let can_orbit = computed(move || drawable && store.cfg.get().scene != SceneMode::Off);
+    let can_orbit = computed(move || drawable && store.graphics.get().plate() && store.cfg.get().scene != SceneMode::Off);
     let orbit = computed(move || can_orbit.get() && store.orbit.get());
     let (id_dialog, change) = super::settings::change_id(store, Jobs::new(), toasts());
     // What is there when Home opens comes in with the page; only a change

@@ -3,6 +3,8 @@
 //! shows another computer live.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use nsh_core::element::{ContextMenuEvent, ImageSrc, MouseEvent, NativeEvent, PressEvent, WheelEvent, pixel_ratio};
 use nsh_core::keyboard::{KeyCapture, KeyEvent};
@@ -13,9 +15,12 @@ use nsh_gpu::GpuViewExt;
 use orbitdesk_proto::msg::MouseButton as Button;
 
 use super::input::KeyIn;
-use super::picture::{BAR, Fit, Placement, Renderer, fit, thumb};
-use super::{Session, Sessions};
+use super::picture::{BAR, Fit, Picture, Placement, Renderer, fit, thumb};
+use super::{Session, Sessions, soft};
 use crate::config::{KeyboardMode, ScrollStyle, ViewStyle};
+use crate::graphics::{self, Graphics};
+use crate::screens::job::Jobs;
+use crate::screens::store::Store;
 use crate::ui::theme as tokens;
 
 /// A scroll bar being dragged.
@@ -157,22 +162,7 @@ pub fn screen(sessions: Sessions, session: Session, on_move: impl Fn(f32) + Copy
             pan.update(|p| if held.down { p.1 = to } else { p.0 = to });
         })
         .on_mouse_up(move |_: &MouseEvent| drag.set(None))
-        .child(
-            gpu_view()
-                .renderer({
-                    let (picture, place) = (picture.clone(), place.clone());
-                    move || Renderer::new(Arc::clone(&picture), Arc::clone(&place))
-                })
-                .on_native_event(move |e: &NativeEvent| {
-                    if &*e.name == "drawn" {
-                        sessions.drawn();
-                    }
-                })
-                .test_id("remote-picture")
-                .absolute()
-                .inset_0()
-                .pointer_events(PointerEvents::None),
-        )
+        .child(surface(sessions, picture.clone(), place.clone(), area, fitted))
         .child(when(
             move || cursor.get().is_some(),
             move || {
@@ -190,6 +180,82 @@ pub fn screen(sessions: Sessions, session: Session, on_move: impl Fn(f32) + Copy
         .child(dynamic(move || input_view(session, map.get(), fitted, pointer)))
         .child(when(move || bars.get().0, move || bar(false, area, fitted, pan, drag)))
         .child(when(move || bars.get().1, move || bar(true, area, fitted, pan, drag)))
+}
+
+/// The picture itself: by the graphics card, or by the processor where there
+/// is none.
+fn surface(
+    sessions: Sessions,
+    picture: Arc<Picture>,
+    place: Placement,
+    area: Signal<(f32, f32)>,
+    fitted: Memo<Fit>,
+) -> impl IntoElement {
+    let store = use_context::<Store>();
+    let soft = computed(move || store.is_some_and(|s| s.graphics.get() == Graphics::Nothing));
+    let drawn = Arc::new(AtomicU64::new(0));
+    if let Some(store) = store {
+        watch(store, picture.clone(), drawn.clone());
+    }
+    dynamic(move || {
+        let (picture, place, drawn) = (picture.clone(), place.clone(), drawn.clone());
+        match (soft.get(), store) {
+            (true, Some(store)) => soft::screen(
+                picture,
+                untracked(|| store.core()),
+                move || {
+                    let at = fitted.get_untracked();
+                    [at.x, at.y, at.w, at.h]
+                },
+                move || area.get_untracked(),
+                move || sessions.drawn(),
+            )
+            .into_element(),
+            _ => gpu_view()
+                .renderer(move || Renderer::new(Arc::clone(&picture), Arc::clone(&place)).counting(Arc::clone(&drawn)))
+                .on_native_event(move |e: &NativeEvent| {
+                    if &*e.name == "drawn" {
+                        sessions.drawn();
+                    }
+                })
+                .test_id("remote-picture")
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None)
+                .into_element(),
+        }
+    })
+}
+
+/// A picture that is due and stays undrawn while the window is in sight: the
+/// card may be gone. Looked for again, and without one the processor draws.
+fn watch(store: Store, picture: Arc<Picture>, drawn: Arc<AtomicU64>) {
+    let jobs = Jobs::new();
+    let last = stored((0_u64, 0_u32, None::<Instant>));
+    let _ = set_interval(Duration::from_secs(1), move || {
+        if store.graphics.get_untracked() == Graphics::Nothing {
+            return;
+        }
+        let now = drawn.load(Ordering::Relaxed);
+        let due = !crate::screens::tray::out_of_sight() && picture.has_picture() && picture.version() > now;
+        let look = last.with(|(before, stalls, looked)| {
+            *stalls = if due && *before == now { *stalls + 1 } else { 0 };
+            *before = now;
+            let look = *stalls >= 2 && looked.is_none_or(|at| at.elapsed() > Duration::from_secs(30));
+            if look {
+                *looked = Some(Instant::now());
+            }
+            look
+        });
+        // Only the app that looked to begin with looks again.
+        if look && store.core().graphics.get().is_some() {
+            jobs.run(&store.core(), async { tokio::task::spawn_blocking(graphics::probe).await }, move |found| {
+                if matches!(found, Some(Ok(found)) if found != Graphics::Card) {
+                    store.graphics.set(Graphics::Nothing);
+                }
+            });
+        }
+    });
 }
 
 /// The layer that takes the keyboard and the mouse. Made anew when the

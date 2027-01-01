@@ -415,6 +415,7 @@
   "settings.general.running": "Installiert und aktiv. Solange dieses Fenster offen ist, teilt die App den Bildschirm; der Dienst übernimmt wieder, wenn Sie es schließen.",
   "settings.general.scene": "3D-Szene",
   "settings.general.sceneFull": "Vollständig",
+  "settings.general.sceneNoCard": "Dieser Computer hat keine Grafikkarte, deshalb wird statt der 3D-Platte die Liste angezeigt.",
   "settings.general.sceneStill": "Unbewegt",
   "settings.general.separateDisplays": "Bildschirme des anderen Computers in getrennten Fenstern zeigen",
   "settings.general.sessionNotes": "Sitzungsnotizen",
