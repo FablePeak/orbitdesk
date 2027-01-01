@@ -1062,6 +1062,10 @@ computer is the graphics driver and the system libraries, not orbitdesk.
 - macOS: a program on the controlled Mac that reads how far the mouse moved, and
   not where it is (games, some 3D tools), gets that distance reversed. The
   pointer itself goes where it should.
+- macOS with an input method, typed to from the web client or in Map mode: the
+  letters go as keys, so the input method takes them as from the Mac's own keyboard.
+  With Telex "as" becomes "á"; with Pinyin, characters that no key has are lost while
+  it composes. The app's own default mode sends text.
 - macOS: a shortcut with a sign that needs Shift on the Mac's layout, but not on the
   other side's, is pressed without it: Command+"." is Command+";" on a French Mac.
 - macOS: a turn of the wheel sent at the same moment as a move can scroll what was

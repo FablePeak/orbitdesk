@@ -66,7 +66,10 @@ impl Keys {
 /// The keys of the layouts a letter can be pressed by.
 #[derive(Default)]
 pub struct Table {
-    /// The layout in use.
+    /// The layout in use, by what a key types at once as it goes down: what
+    /// is merely typed is pressed by these. A dead key types nothing then.
+    typed: Keys,
+    /// The layout in use, by what its keys show: for shortcuts and Option.
     layout: Keys,
     /// The ASCII capable one, macOS's own for shortcuts while the layout in
     /// use has no Latin letters, as a Russian or a Greek one has none.
@@ -99,8 +102,10 @@ impl Table {
             let row = if letter.is_ascii_digit() { self.layout.beside_keypad(letter) } else { None };
             row.or_else(|| self.layout.any(letter))
         } else {
-            // Merely typed: only a key that gives just that, with Shift as it is.
-            self.layout.with(typed, shift)
+            // Merely typed: only a key that gives just that as it goes down,
+            // with Shift as it is. A dead key waits for the next one instead,
+            // and macOS loses the text of key events while it does.
+            self.typed.with(typed, shift)
         };
         key.map_or(Press::Text(typed), Press::Key)
     }
@@ -161,6 +166,7 @@ mod system {
     type Ref = *const c_void;
     type Callback = unsafe extern "C" fn(Ref, *mut c_void, Ref, Ref, Ref);
 
+    const DOWN: u16 = 0; // kUCKeyActionDown
     const DISPLAY: u16 = 3; // kUCKeyActionDisplay
     const SHIFT: u32 = 2; // shiftKey >> 8
     const AT_ONCE: isize = 4; // CFNotificationSuspensionBehaviorDeliverImmediately
@@ -238,20 +244,25 @@ mod system {
     fn read() -> Table {
         // As enigo: a source without a layout's data, as an input method may
         // be, gives way to the layout under it, and that to the ASCII one.
-        let layout = keys_of(TISCopyCurrentKeyboardInputSource)
+        let in_use = keys_of(TISCopyCurrentKeyboardInputSource)
             .or_else(|| keys_of(TISCopyCurrentKeyboardLayoutInputSource))
             .or_else(|| keys_of(TISCopyCurrentASCIICapableKeyboardLayoutInputSource));
-        if layout.is_none() {
+        if in_use.is_none() {
             tracing::warn!("input: the keyboard layout can't be read, so letters are typed as text");
         }
-        let ascii = keys_of(TISCopyCurrentASCIICapableKeyboardLayoutInputSource);
-        Table { layout: layout.unwrap_or_default(), ascii: ascii.unwrap_or_default() }
+        let (typed, layout) = in_use.unwrap_or_default();
+        let ascii = keys_of(TISCopyCurrentASCIICapableKeyboardLayoutInputSource).map(|(_, shown)| shown);
+        Table { typed, layout, ascii: ascii.unwrap_or_default() }
     }
 
-    /// The keys of the input source `copy` gives, if it has a layout's data.
-    fn keys_of(copy: unsafe extern "C" fn() -> Ref) -> Option<Keys> {
-        // SAFETY: `with_layout` holds the layout while it is asked.
-        with_layout(copy, |layout, keyboard| keys(|key, shift| unsafe { types(layout, keyboard, key, shift) }))
+    /// The keys of the input source `copy` gives, if it has a layout's data: by
+    /// what each types at once as it goes down, and by what it shows.
+    fn keys_of(copy: unsafe extern "C" fn() -> Ref) -> Option<(Keys, Keys)> {
+        with_layout(copy, |layout, keyboard| {
+            // SAFETY: `with_layout` holds the layout while it is asked.
+            let by = |action| keys(|key, shift| unsafe { types(layout, keyboard, key, shift, action) });
+            (by(DOWN), by(DISPLAY))
+        })
     }
 
     /// Looks at the layout of the input source `copy` gives, if it has the
@@ -271,15 +282,16 @@ mod system {
         }
     }
 
-    /// What `key` types on `layout`, if that is one letter.
+    /// What `key` types on `layout`, if that is one letter: as it goes `DOWN`,
+    /// where a dead key gives none, or as it would `DISPLAY` it.
     ///
     /// # Safety
     /// `layout` is the data of a source still held.
-    unsafe fn types(layout: *const u8, keyboard: u32, key: u16, shift: bool) -> Option<char> {
-        let (mut dead_keys, mut length, mut text) = (0, 0, [0u16; 1]);
+    unsafe fn types(layout: *const u8, keyboard: u32, key: u16, shift: bool, action: u16) -> Option<char> {
+        let (mut dead_keys, mut length, mut text) = (0, 0, [0u16; 4]);
         let modifiers = if shift { SHIFT } else { 0 };
-        let status = unsafe { UCKeyTranslate(layout, key, DISPLAY, modifiers, keyboard, 0, &mut dead_keys, text.len(), &mut length, text.as_mut_ptr()) };
-        if status != 0 || length != 1 {
+        let status = unsafe { UCKeyTranslate(layout, key, action, modifiers, keyboard, 0, &mut dead_keys, text.len(), &mut length, text.as_mut_ptr()) };
+        if status != 0 || length != 1 || (action == DOWN && dead_keys != 0) {
             return None;
         }
         char::from_u32(text[0].into())
@@ -303,7 +315,7 @@ mod system {
                 let press = Letters::default().press(character.to_ascii_lowercase(), &table, held);
                 let Press::Key(key) = press else { panic!("{character:?}: {press:?}") };
                 // SAFETY: `with_layout` holds the layout while it is asked.
-                let typed = with_layout(TISCopyCurrentKeyboardInputSource, |layout, keyboard| unsafe { types(layout, keyboard, key, shift) });
+                let typed = with_layout(TISCopyCurrentKeyboardInputSource, |layout, keyboard| unsafe { types(layout, keyboard, key, shift, DOWN) });
                 assert_eq!(typed, Some(Some(character)), "key {key}, Shift {shift}");
             }
             // The main block's keys, not the keypad's.
@@ -344,22 +356,33 @@ mod tests {
         (86, '4', '4'),
     ];
     const FRENCH: &[(u16, char, char)] =
-        &[(0, 'q', 'Q'), (12, 'a', 'A'), (19, 'é', '2'), (21, '\'', '4'), (43, ';', '.'), (46, ',', '?'), (65, ',', '.'), (86, '4', '4')];
-    const VIETNAMESE: &[(u16, char, char)] = &[(0, 'a', 'A'), (18, 'ă', '!'), (21, 'ô', '$'), (86, '4', '4')];
+        &[(0, 'q', 'Q'), (12, 'a', 'A'), (19, 'é', '2'), (21, '\'', '4'), (33, '^', '¨'), (43, ';', '.'), (46, ',', '?'), (65, ',', '.'), (86, '4', '4')];
+    const VIETNAMESE: &[(u16, char, char)] = &[(0, 'a', 'A'), (11, 'b', 'B'), (18, 'ă', '!'), (21, 'ô', '$'), (86, '4', '4')];
     const RUSSIAN: &[(u16, char, char)] = &[(0, 'ф', 'Ф'), (8, 'с', 'С'), (22, '6', ',')];
 
-    fn of(layout: &[(u16, char, char)]) -> Keys {
-        keys(|code, shift| layout.iter().find(|k| k.0 == code).map(|k| if shift { k.2 } else { k.1 }))
+    fn on(layout: &[(u16, char, char)], code: u16, shift: bool) -> Option<char> {
+        layout.iter().find(|k| k.0 == code).map(|k| if shift { k.2 } else { k.1 })
     }
 
-    /// A Latin layout in use, which is the ASCII capable one as well.
+    fn of(layout: &[(u16, char, char)]) -> Keys {
+        keys(|code, shift| on(layout, code, shift))
+    }
+
+    /// A Latin layout in use, which is the ASCII capable one as well. The keys
+    /// in `dead`, each alone or with Shift, wait for the next one.
+    fn waiting(layout: &[(u16, char, char)], dead: &[(u16, bool)]) -> Table {
+        let typed = keys(|code, shift| on(layout, code, shift).filter(|_| !dead.contains(&(code, shift))));
+        Table { typed, layout: of(layout), ascii: of(layout) }
+    }
+
+    /// One with no dead keys.
     fn latin(layout: &[(u16, char, char)]) -> Table {
-        Table { layout: of(layout), ascii: of(layout) }
+        waiting(layout, &[])
     }
 
     /// The Russian layout in use, with the US one as the ASCII capable one.
     fn russian() -> Table {
-        Table { layout: of(RUSSIAN), ascii: of(US) }
+        Table { ascii: of(US), ..latin(RUSSIAN) }
     }
 
     /// What `letter` does as it first goes down.
@@ -416,7 +439,7 @@ mod tests {
         }
         // A Latin layout's own keys come first, one that types the letter
         // alone before one that needs Shift.
-        let french = Table { layout: of(FRENCH), ascii: of(US) };
+        let french = Table { ascii: of(US), ..latin(FRENCH) };
         for (letter, key) in [('q', 0), (',', 46), ('.', 43), ('c', 8)] {
             assert_eq!(press(&french, letter, COMMAND), Press::Key(key), "{letter}");
         }
@@ -429,7 +452,7 @@ mod tests {
         let french = latin(FRENCH);
         // Vietnamese types a letter there: the ASCII layout says where the
         // digit is, and where that is the Vietnamese one itself, the row does.
-        let vietnamese = Table { layout: of(VIETNAMESE), ascii: of(US) };
+        let vietnamese = Table { ascii: of(US), ..latin(VIETNAMESE) };
         let only_vietnamese = latin(VIETNAMESE);
         for table in [&french, &vietnamese, &only_vietnamese] {
             for held in [COMMAND, &[Key::Meta, Key::Shift], &[Key::Control]] {
@@ -438,6 +461,24 @@ mod tests {
         }
         // Merely typed, it is whichever key gives it.
         assert_eq!(press(&french, '4', &[]), Press::Key(86));
+    }
+
+    #[test]
+    fn a_character_is_typed_by_its_key_only_where_that_types_it_at_once() {
+        // The Vietnamese vowels wait for a tone, and the text then is lost.
+        let vietnamese = Table { ascii: of(US), ..waiting(VIETNAMESE, &[(0, false), (0, true), (18, false), (21, false)]) };
+        assert_eq!(press(&vietnamese, 'a', &[]), Press::Text('a'));
+        assert_eq!(press(&vietnamese, 'a', SHIFT), Press::Text('A'));
+        assert_eq!(press(&vietnamese, 'ô', &[]), Press::Text('ô'));
+        assert_eq!(press(&vietnamese, 'b', &[]), Press::Key(11));
+        // A shortcut and Option find the key by what it shows.
+        assert_eq!(press(&vietnamese, 'a', COMMAND), Press::Key(0));
+        assert_eq!(press(&vietnamese, 'a', OPTION), Press::Key(0));
+        // A French "^" would sit on the next letter.
+        let french = waiting(FRENCH, &[(33, false), (33, true)]);
+        assert_eq!(press(&french, '^', &[]), Press::Text('^'));
+        assert_eq!(press(&french, 'a', &[]), Press::Key(12));
+        assert_eq!(press(&french, '^', COMMAND), Press::Key(33));
     }
 
     #[test]
