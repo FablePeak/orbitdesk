@@ -190,17 +190,16 @@ def what_macos_asks():
 
 
 def box_in_front():
-    for _ in range(3):
-        ws = [x for x in windows() if x[2] == "typed" and x[4][2] > 100]
-        if ws:
-            x, y, w, h = ws[0][4]
-            click_at(x + w // 2, y + 12)
-            click_at(x + w // 2, y + h // 2)
-            sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
-            time.sleep(1)
-            say("in front:", sh(["osascript", "-e", 'tell application "System Events" to name of first process whose frontmost is true'], 20, quiet=True)[1].strip())
-            return
-        time.sleep(2)
+    """A box of its own for each session, in front: a click beside a question lands on the wallpaper, and macOS then sweeps every window aside."""
+    sh(["defaults", "write", "com.apple.WindowManager", "EnableStandardClickToShowDesktop", "-bool", "false"], 20, quiet=True)
+    sh("killall WindowManager; killall typed", quiet=True)
+    time.sleep(3)
+    (WORK / "typed.txt").unlink(missing_ok=True)
+    Proc([WORK / "typed", WORK / "typed.txt"], "typed")
+    time.sleep(3)
+    sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
+    time.sleep(1)
+    note("in front before the session", (sh(["osascript", "-e", 'tell application "System Events" to name of first process whose frontmost is true'], 20, quiet=True)[1].strip(), [x[4] for x in windows() if x[2] == "typed"]))
 
 
 @part
