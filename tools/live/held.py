@@ -174,6 +174,7 @@ def case(kind, what, hold, end, limit=15):
     h.do(*(hold[:-1] if by_keys else hold), wait=1)
     first = held()
     check(want - ({hold[-1].split()[1]} if by_keys else set()) <= first, f"{what}: held before (the check itself works)", (sorted(want), sorted(first)))
+    look_in = sampled(what) if MAC and kind == "window" else None
     if by_keys:
         h.do(hold[-1], wait=0.1)
     else:
@@ -187,10 +188,50 @@ def case(kind, what, hold, end, limit=15):
     check(left, f"{what}: everything is let go", sorted(held()))
     time.sleep(3)
     note(f"{what}: held some seconds later", sorted(held()))
+    if look_in:
+        look_in()
+        the_person_after(what)
     h.p.kill()
     if gone == "the host goes on" or not gone:
         kill()
     let_go()
+
+
+def sampled(what):
+    """What its threads are at while it quits: macOS' own `sample`, begun a little before."""
+    f = OUT / f"sample-{re.sub(r'[^a-z]+', '-', what.lower())[:60]}.txt"
+    p = subprocess.Popen(["sample", str(H["pid"]), "4", "2", "-mayDie", "-file", str(f)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+
+    def read():
+        try:
+            p.wait(30)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        t = f.read_text(errors="replace") if f.exists() else ""
+        i = t.find("orbitdesk-input")
+        mine = re.split(r"\n    \d+ Thread_", t[i:])[0] if i >= 0 else ""
+        say("the input thread while it quits:\n" + (mine[:6000] or "not in the sample: " + t[:300]))
+        note(f"{what}: the input thread was seen in", sorted(set(re.findall(r"\b(TIS\w+|TSM\w+|isl\w+|_?dispatch_\w+|__ulock_wait\w*|nanosleep|semaphore_\w+|mach_msg\w*|get_layoutdependent_keycode|letter_by_letter)\b", mine)))[:14])
+    return read
+
+
+def the_person_after(what):
+    """A letter that is still down: does it write by itself, and does the person's own one come through?"""
+    f = WORK / "after.txt"
+    f.unlink(missing_ok=True)
+    sh(["cliclick", "ku:cmd,ctrl,shift"], 20, quiet=True)
+    sh(f"clang -fobjc-arc -framework Cocoa {ROOT}/tools/live/typed.m -o {WORK}/typed", quiet=True)
+    p = Proc([WORK / "typed", f], "after")
+    time.sleep(4)
+    sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
+    time.sleep(2)
+    got = lambda: f.read_text(encoding="utf-8") if f.exists() else ""
+    alone = got()
+    sh(["osascript", "-e", 'tell application "System Events" to keystroke "xcqcqx"'], 20, quiet=True)
+    time.sleep(1.5)
+    check((alone, got()) == ("", "xcqcqx"), f"{what}: the person then types as always, and nothing writes by itself", (alone, got()))
+    p.kill()
 
 
 def kill():
@@ -228,6 +269,12 @@ def ctrl_c_by_the_visitor():
 def quit_in_its_window():
     if MAC:
         case("window", "Command+Q by the visitor in Orbitdesk's own window", ["key cmd down", "key q down"], None)
+        # As the Dock's Quit does it. A letter held with it makes the difference, or not.
+        js = lambda: f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({H['pid']}).terminate"
+        quit_ = lambda h: say("quit:", sh(["osascript", "-l", "JavaScript", "-e", js()], 20, quiet=True))
+        case("window", "quit from outside while the visitor holds Command alone", ["key cmd down"], quit_)
+        case("window", "quit from outside while the visitor holds Shift and a letter", ["key shift down", "key c down"], quit_)
+        case("window", "quit from outside while the visitor holds Shift and the button", BOTH, quit_)
     elif WIN:
         case("window", "Quit in the icon's menu while the visitor holds Shift", ["key shift down"], lambda h: sh([sys.executable, str(ROOT / "tools/live/hand.py"), "quit", str(H["pid"])], 40))
 
@@ -252,11 +299,7 @@ def by_service():
     H["pid"], H["alive"] = None, service_runs
 
 
-@part
-def the_service_stopped():
-    """The host that a service started, stopped with it. Linux: lin_ends.py."""
-    if not (WIN or MAC):
-        return
+def service_begin():
     if WIN:
         d = pathlib.Path(os.environ["ProgramFiles"]) / "Orbitdesk live"
         d.mkdir(exist_ok=True)
@@ -271,8 +314,18 @@ def the_service_stopped():
     f.write_text(json.dumps(c), encoding="utf-8")
     c, out = own("service", "install")
     if not check(c == 0 and until(service_runs, 20, 1), "the service runs (the check itself works)", out):
+        return None
+    return "sc stop Orbitdesk" if WIN else f"launchctl bootout gui/{os.getuid()}/app.orbitdesk.host"
+
+
+@part
+def the_service_stopped():
+    """The host that a service started, stopped with it. Linux: lin_ends.py."""
+    if not (WIN or MAC):
         return
-    stop = "sc stop Orbitdesk" if WIN else f"launchctl bootout gui/{os.getuid()}/app.orbitdesk.host"
+    stop = service_begin()
+    if not stop:
+        return
     case("by_service", "the service stopped", BOTH, lambda h: sh(stop, 60), 30)
     own("service", "uninstall")
 
