@@ -1393,6 +1393,38 @@ fn the_command_line_says_when_no_picture_came_to_record_or_save() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// "View camera" with a camera that shows nothing doesn't leave the visitor at
+/// a black window; one that is slow to start comes through.
+#[test]
+fn a_camera_without_a_picture_is_said_and_a_slow_one_comes_through() {
+    const SAID: &str = "text:The camera there gives no picture";
+    let host = host_apart();
+    let (address, done) = serving(&host);
+    let view = || {
+        // A one-time password is good for one session.
+        let password = host.state.lock().unwrap().otp.clone();
+        let mut app = start(core(NOWHERE, |_| {}));
+        app.type_text("remote-id", &address).unwrap();
+        app.press("label:More ways to connect >> nth=0").unwrap();
+        app.press("role:menu >> text:View camera").unwrap();
+        app.wait_for("secret").unwrap();
+        app.type_text("secret", &password).unwrap();
+        app.press_key("Enter").unwrap();
+        app.wait_for_gone("secret", GONE).unwrap();
+        app
+    };
+    let mut app = view();
+    app.wait_until("it is said", Duration::from_secs(20), |s| s.layout(SAID).ok().flatten().is_some()).unwrap();
+    done.recv_timeout(Duration::from_secs(10)).expect("the host kept the session");
+
+    host.state.lock().unwrap().camera_after = Some(Duration::from_secs(1));
+    let mut app = view();
+    std::thread::sleep(crate::camera::FIRST_PICTURE + Duration::from_secs(1));
+    app.settle();
+    assert!(app.screen().layout(SAID).unwrap().is_none());
+    assert_eq!(host.state.lock().unwrap().incoming.len(), 1, "a slow camera's session was closed");
+}
+
 /// A transfer that didn't happen is a failure to whoever scripted it. (A
 /// terminal session is refused files, so none of this screen is shared.)
 #[test]

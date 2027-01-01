@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Komputer itu hanya mengizinkan orang yang masuk ke servernya",
   "error.host.managedNoIncoming": "Komputer itu tidak menerima sesi masuk (dikelola organisasinya)",
   "error.host.noCamera": "Komputer itu tidak punya kamera",
+  "error.host.noPicture": "Kamera di komputer itu tidak menampilkan gambar",
   "error.host.notLocked": "Layar komputer itu tidak terkunci",
   "error.host.lockUnknown": "Komputer itu sudah diminta mengunci, tetapi tidak memberi tahu apakah sudah terkunci",
   "error.host.noLinuxAccount": "Tidak ada akun Linux yang diberikan",

@@ -66,6 +66,7 @@
   "error.host.loginRequired": "那台电脑只允许已登录其服务器的人进入",
   "error.host.managedNoIncoming": "那台电脑不接受传入的会话（由其组织管理）",
   "error.host.noCamera": "那台电脑没有摄像头",
+  "error.host.noPicture": "那台电脑的摄像头没有画面",
   "error.host.notLocked": "对方屏幕没有锁定",
   "error.host.lockUnknown": "已请求对方电脑锁定，但无法得知是否已锁定",
   "error.host.noLinuxAccount": "未提供 Linux 账户",

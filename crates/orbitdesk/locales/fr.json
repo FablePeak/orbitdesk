@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Cet ordinateur n'admet que les personnes connectées à son serveur",
   "error.host.managedNoIncoming": "Cet ordinateur n'accepte pas les sessions entrantes (géré par son organisation)",
   "error.host.noCamera": "Cet ordinateur n'a pas de caméra",
+  "error.host.noPicture": "La caméra de cet ordinateur ne donne pas d'image",
   "error.host.notLocked": "L'écran de cet ordinateur ne s'est pas verrouillé",
   "error.host.lockUnknown": "Le verrouillage a été demandé à cet ordinateur, mais il ne dit pas s'il l'a fait",
   "error.host.noLinuxAccount": "Aucun compte Linux n'a été indiqué",

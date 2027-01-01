@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Ese equipo solo admite a quienes han iniciado sesión en su servidor",
   "error.host.managedNoIncoming": "Ese equipo no acepta sesiones entrantes (lo gestiona su organización)",
   "error.host.noCamera": "Ese equipo no tiene cámara",
+  "error.host.noPicture": "La cámara de ese equipo no da imagen",
   "error.host.notLocked": "La pantalla de ese equipo no se bloqueó",
   "error.host.lockUnknown": "Se pidió a ese equipo que se bloqueara, pero no dice si lo hizo",
   "error.host.noLinuxAccount": "No se indicó ninguna cuenta de Linux",

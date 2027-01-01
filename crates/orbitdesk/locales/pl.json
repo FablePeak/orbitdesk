@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Tamten komputer wpuszcza tylko zalogowanych na jego serwerze",
   "error.host.managedNoIncoming": "Tamten komputer nie przyjmuje sesji przychodzących (zarządza nim organizacja)",
   "error.host.noCamera": "Tamten komputer nie ma kamery",
+  "error.host.noPicture": "Kamera na tamtym komputerze nie daje obrazu",
   "error.host.notLocked": "Ekran tamtego komputera nie został zablokowany",
   "error.host.lockUnknown": "Poproszono tamten komputer o zablokowanie, ale nie informuje, czy to zrobił",
   "error.host.noLinuxAccount": "Nie podano konta Linux",

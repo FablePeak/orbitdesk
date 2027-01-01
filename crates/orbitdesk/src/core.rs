@@ -233,6 +233,9 @@ pub struct State {
     /// Tests stand in a display that sleeps, which gives no pictures.
     #[cfg(test)]
     pub screen_asleep: bool,
+    /// A test's camera gives its first picture after this long; none: never.
+    #[cfg(test)]
+    pub camera_after: Option<std::time::Duration>,
     /// Tests stand in the displays, which they can't plug or unplug.
     #[cfg(test)]
     pub screens: Option<Vec<orbitdesk_proto::msg::DisplayInfo>>,
@@ -335,6 +338,8 @@ impl Core {
                 online: Default::default(),
                 #[cfg(test)]
                 screen_asleep: false,
+                #[cfg(test)]
+                camera_after: None,
                 copy_too_big: false,
                 #[cfg(test)]
                 screens: None,

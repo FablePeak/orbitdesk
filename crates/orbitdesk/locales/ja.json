@@ -66,6 +66,7 @@
   "error.host.loginRequired": "そのコンピューターは自身のサーバーにログインしている人だけが接続できます",
   "error.host.managedNoIncoming": "そのコンピューターは着信セッションを受け付けません（組織の管理）",
   "error.host.noCamera": "そのコンピューターにはカメラがありません",
+  "error.host.noPicture": "そのコンピューターのカメラから映像が届きません",
   "error.host.notLocked": "相手の画面はロックされませんでした",
   "error.host.lockUnknown": "相手のコンピューターにロックを要求しましたが、ロックされたかどうかはわかりません",
   "error.host.noLinuxAccount": "Linux アカウントが指定されていません",

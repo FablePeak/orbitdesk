@@ -192,6 +192,40 @@ fn screens(_: &CoreRef) -> Vec<DisplayInfo> {
     capture::displays()
 }
 
+/// The cameras there are to show.
+#[cfg(not(test))]
+fn cameras() -> Vec<DisplayInfo> {
+    crate::camera::list()
+}
+
+/// A test's stand-in: never the cameras of the computer the tests run on.
+#[cfg(test)]
+fn cameras() -> Vec<DisplayInfo> {
+    vec![DisplayInfo { index: 0, name: "Camera".into(), width: 0, height: 0, primary: true }]
+}
+
+#[cfg(not(test))]
+fn start_camera(_: &CoreRef, ctl: std::sync::Arc<capture::Control>, out: mpsc::Sender<Msg>) -> std::thread::JoinHandle<()> {
+    crate::camera::spawn(ctl, out)
+}
+
+/// A test's stand-in for a camera: its first picture after `camera_after`, or
+/// none at all.
+#[cfg(test)]
+fn start_camera(core: &CoreRef, ctl: std::sync::Arc<capture::Control>, out: mpsc::Sender<Msg>) -> std::thread::JoinHandle<()> {
+    let after = core.state.lock().unwrap().camera_after;
+    std::thread::spawn(move || {
+        if let Some(wait) = after {
+            std::thread::sleep(wait);
+            let _ = out.blocking_send(Msg::Frame { seq: 1, display: 0, width: 1, height: 1, full: true, tiles: Vec::new() });
+        }
+        while !ctl.stop.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(out);
+    })
+}
+
 /// Starts recording what this computer plays, on a thread of its own.
 fn start_capture(core: &CoreRef, out: mpsc::Sender<audio::Sound>) -> tokio::task::JoinHandle<Result<audio::Capture>> {
     #[cfg(test)]
@@ -568,7 +602,7 @@ async fn serve(
         }
     }
 
-    let displays = if kind == SessionKind::Camera { tokio::task::spawn_blocking(crate::camera::list).await? } else if wayland_screen() { Vec::new() } else { screens(&core) };
+    let displays = if kind == SessionKind::Camera { tokio::task::spawn_blocking(cameras).await? } else if wayland_screen() { Vec::new() } else { screens(&core) };
     if kind == SessionKind::Camera && displays.is_empty() {
         info!("refused {who}: no camera");
         e.tx.send(&refuse("this computer has no camera")).await?;
@@ -684,10 +718,12 @@ async fn serve(
         Some(capture::spawn(ctl.clone(), frame_tx))
     } else if perms.camera {
         ctl.display.store(0, Ordering::Relaxed);
-        Some(crate::camera::spawn(ctl.clone(), frame_tx))
+        Some(start_camera(&core, ctl.clone(), frame_tx))
     } else {
         None
     };
+    // By when a camera session's first picture has to be here.
+    let mut picture_due = (kind == SessionKind::Camera).then(|| tokio::time::Instant::now() + crate::camera::FIRST_PICTURE);
     #[cfg(target_os = "linux")]
     let injector = perms.input.then(|| Injector::spawn(ctl.clone(), core.pressed.clone(), portal.clone().filter(|p| p.input)));
     #[cfg(not(target_os = "linux"))]
@@ -935,6 +971,13 @@ async fn serve(
                         }
                     }
                 }
+                // A camera that can't be opened, or opens and shows nothing,
+                // would leave the visitor at a black window.
+                _ = tokio::time::sleep_until(picture_due.unwrap_or_else(tokio::time::Instant::now)), if picture_due.is_some() => {
+                    warn!("closing the camera session with {who}: no picture from the camera");
+                    let _ = out.send(Msg::Bye(crate::camera::NO_PICTURE.into()));
+                    break;
+                }
                 _ = idle_check.tick(), if idle.is_some() => {
                     if idle.is_some_and(|d| last_active.elapsed() >= d) {
                         info!("closing the session with {who}: no activity for {} minutes", cfg.idle_minutes);
@@ -1099,6 +1142,7 @@ async fn serve(
                 // would spin this loop (file transfer, tunnel and terminal sessions).
                 f = frame_rx.recv(), if capture_thread.is_some() && free => match f {
                     Some(f) => {
+                        picture_due = None;
                         if let (Some(r), Msg::Frame { width, height, full, tiles, .. }) = (rec.as_mut(), &f) {
                             r.frame(*width, *height, *full, tiles);
                             if r.wants_full() {
@@ -1121,6 +1165,9 @@ async fn serve(
                         Msg::SelectDisplay(i) => {
                             ctl.display.store(i as u32, Ordering::Relaxed);
                             ctl.force_full.store(true, Ordering::Release);
+                            // Another camera, picked while none showed yet,
+                            // gets its own time.
+                            picture_due = picture_due.map(|_| tokio::time::Instant::now() + crate::camera::FIRST_PICTURE);
                         }
                         Msg::SetQuality { quality, fps } => {
                             ctl.quality.store(quality.min(max_q) as u32, Ordering::Relaxed);
