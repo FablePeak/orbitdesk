@@ -151,13 +151,31 @@ jobs:
           sed "s/APP_VERSION/$VERSION/g" packaging/macos/Info.plist > $app/Info.plist
           cp crates/orbitdesk/assets/fonts/bevietnampro/OFL.txt $app/Resources/BeVietnamPro-OFL.txt
           cd dist
-          ditto -c -k --keepParent Orbitdesk.app orbitdesk-$VERSION-macos-${{ matrix.arch }}.zip
+          # Signed ad hoc (no account, no secret) once everything is in. Put
+          # together by cp, the bundle has only the linker's signature on its
+          # program, and macOS calls a download of it damaged, with no way past
+          # that; sealed whole, it says it can't check who made it. Nothing in
+          # the bundle may change from here on.
+          codesign --force --deep --sign - Orbitdesk.app
+          codesign --verify --deep --strict Orbitdesk.app
+          zip=orbitdesk-$VERSION-macos-${{ matrix.arch }}.zip
+          dmg=orbitdesk-$VERSION-macos-${{ matrix.arch }}.dmg
+          ditto -c -k --keepParent Orbitdesk.app $zip
           # The disk image: Orbitdesk.app beside a link to Applications, to drag across.
           mkdir dmg
           mv Orbitdesk.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "Orbitdesk $VERSION" -srcfolder dmg -ov -format UDZO orbitdesk-$VERSION-macos-${{ matrix.arch }}.dmg
+          hdiutil create -volname "Orbitdesk $VERSION" -srcfolder dmg -ov -format UDZO $dmg
           rm -rf dmg
+          # The seal again, on the app as people get it: out of each of the two.
+          out=$(mktemp -d)
+          ditto -x -k $zip "$out/zip"
+          codesign --verify --deep --strict "$out/zip/Orbitdesk.app"
+          mkdir "$out/dmg"
+          hdiutil attach $dmg -nobrowse -readonly -mountpoint "$out/dmg"
+          codesign --verify --deep --strict "$out/dmg/Orbitdesk.app"
+          hdiutil detach "$out/dmg" || hdiutil detach -force "$out/dmg"
+          rm -rf "$out"
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 7
