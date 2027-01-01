@@ -78,6 +78,43 @@ def session_from_this_mac():
 
 
 @part
+def return_key():
+    """Return in the box for the ID: several times, sent in two ways, beside a text box of macOS' own."""
+    ways = {"cliclick": lambda: key("return", 0.2), "System Events": lambda: sh(["osascript", "-e", 'tell application "System Events" to key code 36'], 20)}
+    got = WORK / "return.txt"
+    sh(["clang", "-fobjc-arc", "-framework", "Cocoa", ROOT / "tools/live/typed.m", "-o", WORK / "typed-return"], 60)
+    t = Proc([WORK / "typed-return", got], "typed-return")
+    time.sleep(3)
+    for n, press in ways.items():
+        before = got.read_text() if got.exists() else ""
+        for _ in range(5):
+            type_text("a", 0.3)
+            press()
+            time.sleep(0.5)
+        note(f"Return by {n} in a text box of macOS' own: new lines of 5", got.read_text()[len(before):].count("\n") if got.exists() else "no file")
+    t.stop()
+    quiet_config("returns")
+    w = Win("returns")
+    for n, press in ways.items():
+        for pause in (0.8, 2.5):
+            r = []
+            for k in range(4):
+                w.click_text("Home", wait=1)
+                b = w.box()
+                click_at(b[0] + 210, b[1] + 130, 0.4)
+                sh(["cliclick", "kd:cmd", "t:a", "ku:cmd"], 20, quiet=True)
+                type_text(H["id"], wait=pause)
+                press()
+                f = shot(f"return-{n.split()[0].lower()}-{pause}-{k}")
+                hit = bool(w.find("Password Required", t=5))
+                r.append(hit)
+                if hit:
+                    w.click_text("Cancel", wait=1.2)
+            check(all(r), f"Return in the box for the ID, by {n}, {pause} s after the last letter: it connects, 4 times", r)
+    w.p.stop()
+
+
+@part
 def password_window_and_another_program():
     """The password is in another program: it comes to the front while the question is open, then Orbitdesk again."""
     quiet_config("asker")
@@ -364,13 +401,14 @@ def voice():
     note("the host's connection window", w)
     A.front()
     f = shot("mac-voice-asked")
-    if not where(f, "Answer"):
+    if not where(f, "Decline"):
         # The window of the connection is behind the main one: the same is on the page Incoming.
         A.click_text("Incoming")
         f = shot("mac-voice-asked")
-    p = where(f, "Answer")
+    p = where(f, "Decline")
     if check(p, "the host is asked", text_of(f)[:500]):
-        click_at(*p, wait=4)
+        # Answer is black on orange, which the reader of words misses: left of Decline.
+        click_at(p[0] - 96, p[1], wait=4)
         f = shot("mac-voice-on")
         check("Hang" in text_of(f) or "call" in text_of(f).lower(), "answered: the call is on", text_of(f)[:400])
         say(A.p.text()[-500:])

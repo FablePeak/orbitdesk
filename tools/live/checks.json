@@ -172,6 +172,14 @@
   {
    "name": "win-update-012-all",
    "run": "python tools/live/win_update_012.py everyone"
+  },
+  {
+   "name": "win-everyone",
+   "run": "python tools/live/win_everyone.py exe"
+  },
+  {
+   "name": "win-everyone-msi",
+   "run": "python tools/live/win_everyone.py msi"
   }
  ]
 }

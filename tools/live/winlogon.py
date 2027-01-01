@@ -81,11 +81,51 @@ def typed(out, escape=False):
     open(out + ".txt", "w").write(f"{n} key events taken, {C.get_last_error()}")
 
 
+def consent_in_front():
+    """Windows' question waits in the taskbar when a program behind another asks."""
+    found = []
+
+    @C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def cb(w, _):
+        p, n = W.DWORD(), C.create_unicode_buffer(300)
+        u.GetWindowThreadProcessId(W.HWND(w), C.byref(p))
+        h = k.OpenProcess(0x1000, False, p.value)
+        if h and u.IsWindowVisible(W.HWND(w)):
+            k.QueryFullProcessImageNameW(W.HANDLE(h), 0, n, C.byref(W.DWORD(300)))
+            if n.value.lower().endswith("consent.exe"):
+                found.append(w)
+        return True
+
+    k.OpenProcess.restype = W.HANDLE
+    u.EnumDesktopWindows(W.HANDLE(u.OpenInputDesktop(0, False, 0x10000000)), cb, 0)
+    for w in found[:1]:
+        u.SetForegroundWindow(W.HWND(w))
+    return len(found)
+
+
+def yes(out):
+    """Alt+Y."""
+    import time
+    u.SetThreadDesktop(W.HANDLE(u.OpenInputDesktop(0, False, 0x10000000)))
+    f, n = consent_in_front(), 0
+    time.sleep(0.5)
+    for x, flags in ((0x12, 0), (0x59, 0), (0x59, 2), (0x12, 2)):
+        i = IN(type=1)
+        i.ki = KI(x, u.MapVirtualKeyW(x, 0), flags, 0, None)
+        n += u.SendInput(1, C.byref(i), C.sizeof(IN))
+        time.sleep(0.08)
+    open(out + ".txt", "w").write(f"{n} key events taken, {f} windows of the question")
+
+
 if sys.argv[1] == "spawn":
     spawn(int(sys.argv[2]), sys.argv[3], *sys.argv[4:5])
 elif sys.argv[1] == "type":
     typed(sys.argv[2])
 elif sys.argv[1] == "no":
+    u.SetThreadDesktop(W.HANDLE(u.OpenInputDesktop(0, False, 0x10000000)))
+    consent_in_front()
     typed(sys.argv[2], True)
+elif sys.argv[1] == "yes":
+    yes(sys.argv[2])
 else:
     look(sys.argv[2])

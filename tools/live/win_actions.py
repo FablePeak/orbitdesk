@@ -98,20 +98,27 @@ def start_plain_host(log):
     return pid
 
 
+def as_system(what, name):
+    """winlogon.py on the screen that takes the keys now."""
+    o = OUT / name
+    sh(f'schtasks /create /tn live-{what} /tr "\\"{sys.executable}\\" \\"{ROOT}\\tools\\live\\winlogon.py\\" spawn {this_session()} {o} {what}" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-{what}', quiet=True)
+    until(lambda: pathlib.Path(f"{o}.txt").exists(), 15, 0.5)
+    return o
+
+
 @part
 def elevation():
     pid = start_plain_host("plain")
     check(pid and elevated(pid) is False, "a host without administrator rights", pid)
     # The person says no: the question is closed for them.
-    ps("Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System ConsentPromptBehaviorAdmin 5; Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System PromptOnSecureDesktop 0", quiet=True)
+    ps("Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System ConsentPromptBehaviorAdmin 5; Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System PromptOnSecureDesktop 1", quiet=True)
     v = visitor("v", H["id"], "--action", "elevate", "--wait", "60", log="v-elevate-refused")
     asked = until(lambda: "consent.exe" in sh("tasklist", quiet=True)[1], 20, 0.5)
     time.sleep(3)
-    shot("act-uac")
+    as_system("look", "act-uac")
     check(asked, "Windows asks the person at the computer", v.text()[-300:])
-    # Escape is No. The question belongs to SYSTEM and takes keys from nobody below it.
-    o = OUT / "act-no"
-    sh(f'schtasks /create /tn live-no /tr "\\"{sys.executable}\\" \\"{ROOT}\\tools\\live\\winlogon.py\\" spawn {this_session()} {o} no" /sc once /st 00:00 /ru SYSTEM /f & schtasks /run /tn live-no', quiet=True)
+    # Escape is No. The question is on Windows' own screen, where only SYSTEM's keys go.
+    o = as_system("no", "act-no")
     check(until(lambda: "consent.exe" not in sh("tasklist", quiet=True)[1], 20, 0.5), "No was pressed", pathlib.Path(f"{o}.txt").read_text() if pathlib.Path(f"{o}.txt").exists() else "the key wasn't sent")
     told = v.wait_for("failed: .*didn't allow", 40)
     check(told, "refused: the visitor is told", "\n".join(l for l in v.text().splitlines() if not l.startswith("frame"))[-500:])

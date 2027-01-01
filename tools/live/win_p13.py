@@ -164,6 +164,7 @@ def round_(secs, n):
 
 @part
 def begin():
+    tesseract()
     server()
     # Beside the visitor's window, not over it.
     (WORK / "busy.py").write_text(re.sub(r"40x40\+\d+\+\d+", "40x40+1800+80", N.BUSY.replace("480x320+640+120", "480x320+1300+700")))

@@ -176,6 +176,7 @@ def nothing_newer():
         if mode == "same":
             said = ask(w)
             b = w.box()
+            b = (b[0] + 350, b[3] - 80, b[2] - 100, b[3] - 15)
             said = said if "latest version" in said else said + " " + str(any(says_dark(OUT / f"upd-said-{mode}-{i}.png", "latest version", box=b, scale=3) for i in (1, 2)))
             check("latest version" in said or said.endswith("True"), "asked in Settings: it says this is the latest version", said[:300])
             shot("upd-same-asked")

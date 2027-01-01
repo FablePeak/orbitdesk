@@ -321,7 +321,6 @@ def plate_without_it():
     w.p.stop()
 
 
-@part
 def display_driver_restarts():
     """The display adapter is switched off and on while the program runs, as at a driver's update: 0.1.2 and this version at the same moment."""
     ps_, hs = {}, {}

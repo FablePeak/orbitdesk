@@ -234,6 +234,11 @@ class Win:
             if self.find("Password Required", t=4):
                 type_text(PW)
                 key("return", 1)
+                if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 6):
+                    note(f"{self.name}: Return in the box for the password did nothing, now the button")
+                    b = self.find("Remember password", t=2)
+                    if b:
+                        click_at(b[0] + 128, b[1] + 56, 2)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             shot("not-connected")
             raise RuntimeError(f"no session with {hid}; the window says: {self.words()[:400]}; the log: {self.p.text()[since:][-400:]}")

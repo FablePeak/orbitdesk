@@ -172,6 +172,45 @@ def off_on_visitor():
 
 
 @part
+def copied_in_other_programs():
+    """xclip hands over up to 1 MB at once; programs with windows give a longer text or picture in pieces."""
+    from PIL import Image
+    packages("python3-gi", "gir1.2-gtk-3.0", "python3-pyqt5")
+    im = Image.frombytes("RGB", (900, 600), os.urandom(900 * 600 * 3))
+    im.save(WORK / "noise.png")
+    note("the picture's size, bytes", (WORK / "noise.png").stat().st_size)
+    for kit in ("gtk", "qt"):
+        for src, dst, way in ((A, B, "host to visitor"), (B, A, "visitor to host")):
+            for size in (100_000, 300_000, 900_000, 1_200_000):
+                t = f"{kit} {way} {size} " + "abcdefghi " * (size // 10)
+                (WORK / "long.txt").write_text(t, encoding="utf-8")
+                p = Proc(["/usr/bin/python3", ROOT / "tools/live/owner.py", kit, "text", WORK / "long.txt"], "owner", dict(os.environ, DISPLAY=src.d))
+                p.wait_for("copied", 10)
+                told = says_soon(src, f"clip-{kit}-{src.name}", "over 1 MB") if size > 1_048_576 else None
+                here = len(get(src.d))
+                s = comes(dst.d, t, 1 if size > 1_048_576 else 12)
+                if size > 1_048_576:
+                    check(not s and told, f"{kit}: a text of {len(t)} bytes, {way}: not sent, and said", (s, told, here))
+                else:
+                    check(s is not None, f"{kit}: a text of {len(t)} bytes, {way}", (s, f"another program reads {here}"))
+                p.stop()
+            p = Proc(["/usr/bin/python3", ROOT / "tools/live/owner.py", kit, "image", WORK / "noise.png"], "owner", dict(os.environ, DISPLAY=src.d))
+            p.wait_for("copied", 10)
+            t0 = time.time()
+            here = get(src.d, "image/png")
+
+            def same():
+                b = get(dst.d, "image/png") if "image/png" in kinds(dst.d) else b""
+                if not b:
+                    return False
+                (WORK / "got.png").write_bytes(b)
+                return image(WORK / "got.png").convert("RGB").tobytes() == im.tobytes()
+
+            check(until(same, 15, 1), f"{kit}: a picture of {len(here)} bytes, {way}", round(time.time() - t0, 1))
+            p.stop()
+
+
+@part
 def after_the_end():
     B.front()
     B.tool("disconnect", wait=2)
