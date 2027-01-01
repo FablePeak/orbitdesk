@@ -4,48 +4,75 @@ from mac import *
 from admin import *
 
 H = {}
+# Where System Settings and the right-click are looked at too: a minute or two each.
+LONG = ("a-zip", "b-zip", "b-dmg")
 AX = '''
 set out to ""
 tell application "System Events"
-  repeat with p in (every process whose name is in {NAMES})
-    repeat with w in windows of p
-      set out to out & "[" & (name of p) & "] "
-      repeat with e in (entire contents of w)
-        try
-          set c to (class of e) as text
-          if c is "static text" then set out to out & (value of e) & " | "
-          if c is "button" then
-            set t to ""
+  repeat with n in {NAMES}
+    set n to n as text
+    if exists process n then
+      tell process n
+        repeat with w in windows
+          set out to out & "[" & n & "] "
+          repeat with e in (entire contents of w)
             try
-              set t to title of e
+              set c to (class of e) as text
+              if c is "static text" then set out to out & (value of e) & " | "
+              if c is "button" then
+                set t to ""
+                try
+                  set t to (title of e) as text
+                end try
+                if t is "" or t is "missing value" then set t to (description of e) as text
+                set out to out & "<" & t & "> "
+              end if
             end try
-            if t is "" or t is missing value then set t to description of e
-            set out to out & "<" & t & "> "
-          end if
-        end try
-      end repeat
-      set out to out & linefeed
-    end repeat
+          end repeat
+          set out to out & linefeed
+        end repeat
+      end tell
+    end if
   end repeat
 end tell
 return out'''
 PRESS = '''
-tell application "System Events" to tell process "System Settings"
-  repeat with e in (entire contents of window 1)
-    try
-      if (class of e) is button and (title of e is "Open Anyway" or description of e is "Open Anyway" or name of e is "Open Anyway") then
-        click e
-        return "pressed"
-      end if
-    end try
-  end repeat
+tell application "System Events"
+  if not (exists process "{WHO}") then return "no such program"
+  tell process "{WHO}"
+    repeat with w in windows
+      repeat with e in (entire contents of w)
+        try
+          if (class of e) is button then
+            set t to ""
+            try
+              set t to (title of e) as text
+            end try
+            if t is "" or t is "missing value" then set t to (description of e) as text
+            if t is in {WHAT} then
+              click e
+              return "pressed " & t
+            end if
+          end if
+        end try
+      end repeat
+    end repeat
+  end tell
 end tell
 return "not found"'''
 
 
+def listed(names):
+    return "{" + ", ".join(f'"{n}"' for n in names) + "}"
+
+
+def press(who, *what, t=90):
+    return sh(["osascript", "-e", PRESS.replace("{WHO}", who).replace("{WHAT}", listed(what))], t, quiet=True)[1].strip()
+
+
 def says(*names, t=60):
     """Every word and <button> in the windows of these programs, as macOS gives them."""
-    c, out = sh(["osascript", "-e", AX.replace("{NAMES}", "{" + ", ".join(f'"{n}"' for n in names) + "}")], t, quiet=True)
+    c, out = sh(["osascript", "-e", AX.replace("{NAMES}", listed(names))], t, quiet=True)
     return re.sub(r"[ \t]+", " ", out).strip()
 
 
@@ -53,8 +80,30 @@ def runs():
     return subprocess.run(["pgrep", "-f", "Contents/MacOS/orbitdesk"], capture_output=True, text=True).stdout.split()
 
 
+def shown():
+    """Whether its window is there. A refused program is there as well while macOS asks, held back before its first step."""
+    mine = runs()
+    return [w[3] for w in windows() if str(w[1]) in mine and w[4][2] > 400 and w[4][3] > 300]
+
+
+def answered():
+    """macOS' questions closed, each with the button that changes nothing."""
+    for _ in range(8):
+        if not any(w[2] in ("CoreServicesUIAgent", "UserNotificationCenter") and w[4][2] > 150 for w in windows()):
+            return True
+        said = press("CoreServicesUIAgent", "Done", "Cancel", "OK")
+        if "pressed" not in said:
+            f = shot("look")
+            q = where(f, "Done") or where(f, "Cancel")
+            if not q:
+                return False
+            click_at(*q)
+        time.sleep(1)
+
+
 def stop():
-    sh("pkill -f Contents/MacOS/orbitdesk; killall CoreServicesUIAgent; killall 'System Settings'", quiet=True)
+    answered()
+    sh("pkill -f Contents/MacOS/orbitdesk; killall 'System Settings'; osascript -e 'tell application \"Finder\" to close windows'", quiet=True)
     time.sleep(1.5)
 
 
@@ -107,30 +156,67 @@ def tried(what, name, app_, t=12):
     """Opened by a double click: whether it runs, and macOS' words when it doesn't."""
     sh(["open", str(app_)], 30, quiet=True)
     time.sleep(t)
-    up = bool(runs())
-    w = says("CoreServicesUIAgent", "UserNotificationCenter", "SecurityAgent")
-    shot(f"gate-{name}")
-    note(f"{what}: it runs, and macOS says", (up, w[:900]))
+    up = bool(shown())
+    f = shot(f"gate-{name}")
+    w = says("CoreServicesUIAgent", "UserNotificationCenter", "SecurityAgent") or ("" if up else "read off the picture: " + text_of(f)[:500])
+    note(f"{what}: it opens, and macOS says", (up, w[:900]))
     return up, w
 
 
 def settings_offer(what, name):
-    """System Settings, Privacy & Security: what it says of a blocked program, and where its button leads, up to the password."""
-    sh("killall CoreServicesUIAgent", quiet=True)
+    """System Settings, Privacy & Security: what it says of a blocked program, and where its button leads, up to the password, which is nobody's but the person's."""
+    answered()
     sh(["open", "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"], quiet=True)
-    time.sleep(7)
-    w = says("System Settings")
-    shot(f"gate-{name}-settings")
+    time.sleep(8)
+    f = shot(f"gate-{name}-settings")
+    w = says("System Settings", t=120)
+    t = text_of(f)
+    there = "Open Anyway" in w or bool(re.search(r"Open\s*Anyway", t))
     line = next((x.strip() for x in re.split(r"[|\n]", w) if "blocked" in x or "was prevented" in x), None)
-    there = "Open Anyway" in w
-    note(f"{what}: System Settings offers Open Anyway", (there, line, "" if there else w[-500:]))
+    note(f"{what}: System Settings offers Open Anyway", (there, line, "" if there else (w[-300:], t[-300:])))
     if there:
-        say(sh(["osascript", "-e", PRESS], 60, quiet=True)[1])
-        time.sleep(4)
-        shot(f"gate-{name}-anyway")
-        note(f"{what}: Open Anyway pressed, then macOS asks", "nothing: it runs" if runs() else says("CoreServicesUIAgent", "SecurityAgent", "UserNotificationCenter")[:600])
+        say(press("System Settings", "Open Anyway", t=120))
+        for n in (1, 2, 3):
+            time.sleep(4)
+            g = shot(f"gate-{name}-anyway-{n}")
+            if shown():
+                note(f"{what}: Open Anyway pressed: it opens", n)
+                break
+            w = says("CoreServicesUIAgent", "SecurityAgent", "UserNotificationCenter", "coreauthd", "LocalAuthenticationRemoteService")
+            on_top = sorted({x[2] for x in windows() if x[5] > 0 and x[4][2] > 150 and x[4][3] > 100})
+            note(f"{what}: Open Anyway pressed, step {n}: macOS says", (w[:600], on_top, text_of(g)[:500]))
+            if "password" in (w + text_of(g)).lower():
+                note(f"{what}: it asks for the password; this check goes no further", n)
+                break
+            if "pressed" not in press("CoreServicesUIAgent", "Open Anyway"):
+                break
     sh("killall 'System Settings' SecurityAgent", quiet=True)
     return there
+
+
+def right_click(what, name, app_):
+    """A right-click on its icon and Open, which opened such a program on older systems."""
+    answered()
+    d = pathlib.Path.home() / "Desktop" / app_.name
+    sh(f"rm -rf '{d}'; ditto '{app_}' '{d}'")
+    say("its mark:", sh(["xattr", "-p", "com.apple.quarantine", str(d)], quiet=True)[1].strip())
+    time.sleep(3)
+    c, at = sh(["osascript", "-e", f'tell application "Finder" to get desktop position of item "{app_.name}" of desktop'], quiet=True)
+    n = [int(x) for x in re.findall(r"-?\d+", at)[:2]]
+    if c != 0 or len(n) < 2:
+        return note(f"{what}: its icon isn't found on the desktop", at[:200])
+    click_at(*n, wait=1.5, right=True)
+    f = shot(f"gate-{name}-right-click")
+    q = where(f, "Open")
+    if not q:
+        sh(["cliclick", "kp:esc"], quiet=True)
+        return note(f"{what}: no menu with Open", text_of(f)[:300])
+    click_at(*q)
+    time.sleep(10)
+    f = shot(f"gate-{name}-right-click-open")
+    note(f"{what}: right-click, Open: it opens, and macOS says", (bool(shown()), says("CoreServicesUIAgent", "UserNotificationCenter", "SecurityAgent")[:600] or text_of(f)[:400]))
+    stop()
+    sh(f"rm -rf '{d}'")
 
 
 def measured(what, name, f):
@@ -140,10 +226,12 @@ def measured(what, name, f):
         return None
     mark = sh(["xattr", "-p", "com.apple.quarantine", str(a)], quiet=True)[1].strip()
     check(re.match(r"[0-9a-f]{4};", mark), f"{what}: it carries the browser's mark (the check itself works)", mark)
-    note(f"{what}: codesign and spctl say", sh(f"codesign --verify --deep --strict -vv '{a}' 2>&1 | head -4; codesign -dv '{a}' 2>&1 | grep -E 'flags|Signature|Sealed|Identifier'; spctl -a -vv '{a}' 2>&1 | head -4", quiet=True)[1])
+    note(f"{what}: codesign says", sh(f"codesign --verify --deep --strict -vv '{a}' 2>&1 | head -4", quiet=True)[1])
+    note(f"{what}: spctl says", sh(f"spctl -a -vv '{a}' 2>&1 | head -4", quiet=True)[1])
     up, w = tried(what, name, a)
-    if not up:
+    if not up and name in LONG:
         settings_offer(what, name)
+        right_click(what, name, a)
     stop()
     return a
 
@@ -212,9 +300,7 @@ def client(what, name, folder):
         return
     check((p / "Contents/Resources/orbitdesk.cfg").exists(), f"{what}: the settings are in it")
     note(f"{what}: signed again on the Mac", sh(f"codesign --force --deep --sign - '{p}' 2>&1", quiet=True)[1])
-    up, w = tried(f"{what}, still marked, signed again on the Mac", f"{name}-signed", p)
-    if not up:
-        settings_offer(f"{what}, signed again", f"{name}-signed")
+    tried(f"{what}, still marked, signed again on the Mac", f"{name}-signed", p)
     stop()
     # And without signing it again.
     p = brought(z)

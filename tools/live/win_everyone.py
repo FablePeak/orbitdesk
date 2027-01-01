@@ -548,7 +548,8 @@ if KIND == "exe":
             note(f"{what}: the settings folder of that service", s2 and s2["dir"])
             if not s2:
                 sh([ALL, "service", "install", "--config-dir", before["dir"]], 60)
-        # As it was for what comes next.
+        # As it was for what comes next. One that is there keeps its settings folder whatever is given, so it goes first.
+        sh([ALL, "service", "uninstall"], 60)
         sh([ALL, "service", "install", "--config-dir", before["dir"]], 60)
         runs()
         now_ = service()
