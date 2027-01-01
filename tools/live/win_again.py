@@ -1,5 +1,5 @@
 """Removed and at once installed again, as a script of an administrator does it: whether all of it is there a moment later, the program that removes it too. This version and the released 0.1.2; for one person and for everyone."""
-import sys, urllib.request, winreg
+import shutil, sys, urllib.request, winreg
 from win32 import *
 
 # +old: the released 0.1.2 beside it.
@@ -89,6 +89,60 @@ def plainly_removed():
             time.sleep(8)
             left = sorted(ours() - before)
             check(len(there) >= 3 and a[0] == 0 and not left and not entry(who), f"{v} {who}: removed, and nothing of it is left 8 s later", dict(was=there, left=left, entry=entry(who)))
+
+
+def waiting():
+    """The hidden command that takes the last piece."""
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'uninstall.exe' -and $_.CommandLine -match 'ping' } | ForEach-Object { $_.CommandLine }"], capture_output=True, text=True).stdout
+    return [x for x in out.splitlines() if x.strip()]
+
+
+def box(pid, t=20):
+    """The message box of this program."""
+    return until(lambda: next((x for x in windows(pid) if x[2] == "#32770"), None), t, 0.3)
+
+
+def says(h):
+    out = []
+
+    def one(c, _):
+        b = C.create_unicode_buffer(400)
+        u.GetWindowTextW(W.HWND(c), b, 400)
+        out.append(b.value)
+        return True
+    u.EnumChildWindows(W.HWND(h), C.WINFUNCTYPE(C.c_bool, C.c_void_p, C.c_void_p)(one), 0)
+    return " | ".join(x for x in out if x)
+
+
+@part
+def by_hand():
+    """As most people remove it: asked, Yes, and the last message left open for ten seconds."""
+    for v in ("this version", *(["0.1.2"] if OLD_TOO else [])):
+        for who, d in PLACES.items():
+            before = ours()
+            run([str(H[v]), "/S", who, "/NORUN"])
+            time.sleep(4)
+            p = subprocess.Popen([str(d / "uninstall.exe")])
+            q = box(p.pid)
+            if not check(q, f"{v} {who}, by hand: it asks first (the check itself works)", [x[2:4] for x in windows()]):
+                p.kill()
+                continue
+            asked = says(q[0])
+            u.PostMessageW(W.HWND(q[0]), 0x111, 6, 0)  # Yes
+            r = until(lambda: (lambda b: b and b[0] != q[0] and b)(box(p.pid, 1)), 40, 0.3)
+            said = r and says(r[0])
+            shot(f"again-by-hand-{v.replace(' ', '-')}-{who[1:]}")
+            time.sleep(10)
+            during = dict(there=sorted(x.name for x in d.glob("*")), command=waiting())
+            if r:
+                u.PostMessageW(W.HWND(r[0]), 0x111, 1, 0)  # OK
+            t0 = time.time()
+            until(lambda: p.poll() is not None, 10, 0.1)
+            gone = until(lambda: not (ours() - before) and not waiting(), 15, 0.5)
+            check(said and "was removed" in said and p.poll() == 0 and gone and not entry(who), f"{v} {who}, by hand, the last message open for 10 s: the file, the folder and the hidden command are gone within a few seconds", dict(asked=asked, said=said, while_open=during, after=round(time.time() - t0, 1), left=sorted(ours() - before), command=waiting(), code=p.poll()))
+            p.kill()
+            if d.exists():
+                shutil.rmtree(d, ignore_errors=True)
 
 
 @part
