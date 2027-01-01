@@ -53,5 +53,24 @@ def each_layout():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def mixed():
+    """Keys and single letters as text in turn, as a visitor's letters come: those the layout has by key, the others as text."""
+    for name in ("Vietnamese", "US"):
+        sh([str(L), "com.apple.keylayout." + name], quiet=True)
+        check(sh([str(L)], quiet=True)[1].strip().endswith(name), f"{name}: the layout is chosen")
+        note(f"{name}: the keys it has for these", sh([str(P), "table", "ăâđêôơưếệắộựỳ"], quiet=True)[1].strip().replace("\n", " | "))
+        for src in ((), ("-private",)):
+            t = f"{name}{' (a source of its own)' if src else ''}"
+            note(f"{t}: seven keys, then six letters as text", repr(got(*src, "18", "19", "29", "20", "21", "30", "33", "=ế", "=ệ", "=ắ", "=ộ", "=ự", "=ỳ")))
+            note(f"{t}: one key (33), then letters as text", repr(got(*src, "33", "=ế", "=ệ", "=b")))
+            note(f"{t}: the key a (0), then letters as text", repr(got(*src, "0", "=ế", "=ệ", "=b")))
+            note(f"{t}: the key 33, then a text of three", repr(got(*src, "33", "=ếệắ")))
+            note(f"{t}: the key 33, text, the key 0, text, the key 1", repr(got(*src, "33", "=ế", "0", "=ệ", "1")))
+            note(f"{t}: text first, then the key 33, then text", repr(got(*src, "=ế", "33", "=ệ")))
+    shot("mixed")
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

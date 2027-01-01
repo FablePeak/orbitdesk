@@ -1,6 +1,13 @@
 // A window of this check's own with a text box: what is typed there goes into a file.
 #import <Cocoa/Cocoa.h>
 
+@interface NSTextView (Named)
+- (void)insertTitle:(NSMenuItem *)item;
+@end
+@implementation NSTextView (Named)
+- (void)insertTitle:(NSMenuItem *)item { [self insertText:item.title replacementRange:NSMakeRange(NSNotFound, 0)]; }
+@end
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
         NSString *path = [NSString stringWithUTF8String:argv[1]];
@@ -18,6 +25,11 @@ int main(int argc, const char **argv) {
         [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
         [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
         [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+        // Shortcuts with a sign or a digit: each leaves its name in the text.
+        for (NSArray *k in @[@[@"[slash]", @"/"], @[@"[plus]", @"+"], @[@"[one]", @"1"]]) {
+            NSMenuItem *i = [edit addItemWithTitle:k[0] action:@selector(insertTitle:) keyEquivalent:k[1]];
+            i.target = t;
+        }
         [bar addItem:[NSMenuItem new]];
         NSMenuItem *e = [NSMenuItem new];
         e.submenu = edit;

@@ -52,6 +52,21 @@ def chars(h, s):
             h.do("key shift up", wait=0.03)
 
 
+def plain(h, s):
+    """Each without Shift, as from a keyboard that has the sign without it, or a keypad."""
+    for c in s:
+        h.do(f"key {c} down", f"key {c} up", wait=0.04)
+
+
+def with_all(h, mods, c, wait=0.6):
+    for m in mods:
+        h.do(f"key {m} down", wait=0.05)
+    h.do(f"key {c} down", f"key {c} up", wait=0.05)
+    for m in reversed(mods):
+        h.do(f"key {m} up", wait=0.05)
+    time.sleep(wait)
+
+
 def chord(h, mod, c):
     h.do(f"key {mod} down", f"key {c} down", f"key {c} up", f"key {mod} up", wait=0.5)
 
@@ -77,12 +92,36 @@ def shortcuts(h):
     chord(h, "cmd", "v")
 
 
+def by_sign(h):
+    chord(h, "cmd", "/")
+    with_all(h, ["cmd", "shift"], "+")
+    chord(h, "cmd", "1")
+
+
+DESK = pathlib.Path.home() / "Desktop"
+shots = lambda: {f.name for f in DESK.glob("*.png")} | {f.name for f in DESK.glob(".*.png")}
+
+
+def pictures(where):
+    """Command+Shift+3: macOS' own shortcut, which it knows by the key's code. First by a key of this Mac itself."""
+    for what, do in (("by this Mac's own key (the check itself works)", lambda: sh([str(WORK / "press"), "20+shift+cmd"], quiet=True)), ("sent as 3", lambda: with_all(H["h"], ["cmd", "shift"], "3")), ("sent as #", lambda: with_all(H["h"], ["cmd", "shift"], "#"))):
+        was = shots()
+        do()
+        new = until(lambda: shots() - was, 12, 0.5)
+        note(f"{where}: Command+Shift+3 {what}: a screenshot on the desktop", sorted(new or []))
+        time.sleep(1)
+    lives(f"{where}: Command+Shift+3")
+
+
 def round_(where, us=True):
     typed(f"{where}: small letters and digits by key", SMALL + DIGITS, lambda h: chars(h, SMALL + DIGITS))
     typed(f"{where}: large letters, with Shift", SMALL.upper(), lambda h: chars(h, SMALL.upper()))
-    # Under another layout a sign may need Shift where the visitor's keyboard doesn't: written down, not judged.
-    typed(f"{where}: signs without Shift", PLAIN, lambda h: chars(h, PLAIN), us)
-    typed(f"{where}: signs with Shift", SHIFTED, lambda h: chars(h, SHIFTED), us)
+    # Under another layout a sign may need Shift where the visitor's keyboard doesn't, and the other way round.
+    typed(f"{where}: signs without Shift", PLAIN, lambda h: chars(h, PLAIN))
+    typed(f"{where}: signs with Shift", SHIFTED, lambda h: chars(h, SHIFTED))
+    typed(f"{where}: signs sent without Shift that need it on a US keyboard", "/+@*.?:", lambda h: plain(h, "/+@*.?:"))
+    typed(f"{where}: Command+/, Command+Shift+plus, Command+1", "[slash][plus][one]", by_sign, us)
+    typed(f"{where}: Option+letter gives what that key gives with Option here", "å", lambda h: with_all(h, ["alt"], "a"), us)
     typed(f"{where}: Vietnamese letters by key", VIET, lambda h: chars(h, VIET))
     typed(f"{where}: large Vietnamese letters by key, with Shift", VIET.upper(), lambda h: chars(h, VIET.upper()))
     typed(f"{where}: Vietnamese as text", "Tiếng Việt: Ắ ộ Đ", lambda h: h.do("text Tiếng Việt: Ắ ộ Đ"))
@@ -101,6 +140,9 @@ def round_(where, us=True):
 @part
 def us():
     round_("US layout")
+    c, out = sh(f"clang -fobjc-arc -framework Carbon -framework Cocoa {ROOT}/tools/live/press.m -o {WORK}/press")
+    check(c == 0, "the check's own keys are built", out[-300:])
+    pictures("US layout")
     typed("US layout: a letter held for a while, then let go", "k", lambda h: h.do("key k down", wait=0.2) or h.do("key k up"))
 
 
@@ -113,6 +155,7 @@ def another_layout():
         if not check(now == i, f"{name}: the layout is chosen (the check itself works)", (out, now)):
             continue
         round_(f"{name} layout", name.startswith("US"))
+        pictures(f"{name} layout")
     sh([str(L), H["layout"]], quiet=True)
 
 
@@ -233,7 +276,9 @@ def the_web_client():
             held_with("cmd", c)
         keys("\ue014")
         held_with("cmd", "v")
-    for what, want, do in (("small letters and digits", SMALL + DIGITS, lambda: keys(SMALL + DIGITS)), ("large letters", "ABCXYZ", lambda: keys("ABCXYZ")), ("signs without Shift", PLAIN, lambda: keys(PLAIN)), ("Vietnamese letters", VIET, lambda: keys(VIET)), ("Command+A, C, V", "oneone", copies)):
+    # A keypad's own keys, which come without Shift.
+    pad = lambda: b.call("POST", b.s + "/actions", dict(actions=[dict(type="key", id="k", actions=[dict(type=t, value=v) for v in "\ue029\ue025\ue024\ue01b" for t in ("keyDown", "keyUp")])]))
+    for what, want, do in (("the keypad's / + * 1", "/+*1", pad), ("signs with Shift", ">~", lambda: keys(">~")), ("small letters and digits", SMALL + DIGITS, lambda: keys(SMALL + DIGITS)), ("large letters", "ABCXYZ", lambda: keys("ABCXYZ")), ("signs without Shift", PLAIN, lambda: keys(PLAIN)), ("Vietnamese letters", VIET, lambda: keys(VIET)), ("Command+A, C, V", "oneone", copies)):
         if not web(what, want, do):
             break
     b.shot("letters-web-after")

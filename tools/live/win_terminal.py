@@ -316,7 +316,8 @@ def the_lines_of_the_readme():
         got = typed(p, 'start /wait "" orbitdesk get-id & echo AFTER-IT', "readme-cmd-get-id", 6)
         i = re.search(num, got)
         check(i and got.rfind("AFTER-IT") > i.start(), "cmd: `start /wait` shows the ID, and the prompt waits for it", got[:300])
-        got = typed(p, "orbitdesk login admin", "readme-cmd-login", 5)
+        typed(p, "orbitdesk login admin", "readme-cmd-login", 5)
+        got = buffer(p.pid)
         check("--ask" in got and "start /wait" in got, "cmd: `login` asks for no password there and says how", got[:700])
         typed(p, "echo NOT-A-PASSWORD", "readme-cmd-login-then", 1)
         check("NOT-A-PASSWORD" in buffer(p.pid), "cmd: and the prompt is the shell's", buffer(p.pid)[-200:])
@@ -443,7 +444,9 @@ def no_console_flashes():
     for k in [k for k in os.environ if k.startswith("ORBITDESK")]:
         os.environ.pop(k)
     # The service, for this person and for the system. It is refused from a folder that others can change.
-    sh(f'icacls "{d}" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX', quiet=True)
+    exe, d = d / "orbitdesk.exe", pathlib.Path(r"C:\Program Files\Orbitdesk-live")
+    d.mkdir(exist_ok=True)
+    shutil.copy(exe, d / "orbitdesk.exe")
     live.APP = str(d / "orbitdesk.exe")
     win_service.own("set-password", PW, quiet=True)
     for what, args in (("the service", ()),):

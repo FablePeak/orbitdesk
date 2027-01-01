@@ -29,6 +29,11 @@
    "name": "probe-layouts-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py"
+  },
+  {
+   "name": "probe-mixed-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin mixed"
   }
  ],
  "linux": [
@@ -380,6 +385,10 @@
   {
    "name": "win-ctrlc",
    "run": "python tools/live/win_ctrlc.py"
+  },
+  {
+   "name": "win-flashes",
+   "run": "python tools/live/win_terminal.py begin no_console_flashes"
   }
  ],
  "macos": [

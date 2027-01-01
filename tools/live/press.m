@@ -25,8 +25,10 @@ int main(int argc, const char **argv) {
             }
             return 0;
         }
-        CGEventSourceRef s = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-        for (int i = 1; i < argc; i++) {
+        // "-private": a source of its own, as Orbitdesk has one.
+        bool own = argc > 1 && !strcmp(argv[1], "-private");
+        CGEventSourceRef s = CGEventSourceCreate(own ? kCGEventSourceStatePrivate : kCGEventSourceStateHIDSystemState);
+        for (int i = own ? 2 : 1; i < argc; i++) {
             NSString *a = [NSString stringWithUTF8String:argv[i]];
             if ([a hasPrefix:@"="]) {
                 NSString *t = [a substringFromIndex:1];
@@ -42,14 +44,15 @@ int main(int argc, const char **argv) {
                 continue;
             }
             NSArray *p = [a componentsSeparatedByString:@"+"];
-            CGKeyCode k = [p[0] intValue], m = 0;
+            CGKeyCode k = [p[0] intValue];
             CGEventFlags f = 0;
-            if ([p containsObject:@"ctrl"]) { m = kVK_Control; f = kCGEventFlagMaskControl; }
-            if ([p containsObject:@"shift"]) { m = kVK_Shift; f = kCGEventFlagMaskShift; }
-            if (f) post(s, m, true, f);
+            NSArray *names = @[@"ctrl", @"shift", @"cmd"];
+            CGKeyCode codes[] = {kVK_Control, kVK_Shift, kVK_Command};
+            CGEventFlags flags[] = {kCGEventFlagMaskControl, kCGEventFlagMaskShift, kCGEventFlagMaskCommand};
+            for (int j = 0; j < 3; j++) if ([p containsObject:names[j]]) post(s, codes[j], true, f |= flags[j]);
             post(s, k, true, f);
             post(s, k, false, f);
-            if (f) post(s, m, false, 0);
+            for (int j = 2; j >= 0; j--) if ([p containsObject:names[j]]) post(s, codes[j], false, f &= ~flags[j]);
             usleep(60000);
         }
     }
