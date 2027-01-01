@@ -791,6 +791,8 @@ async fn serve(
         }
         let mut print_check = tokio::time::interval(Duration::from_secs(1));
         let mut print_seen = None;
+        // Held while what is printed here is for this session to have.
+        let mut attending = (printing && live.lock().unwrap().printer).then(crate::printer::attend);
         loop {
             // One message on its way at a time: what is read or captured for
             // the next waits its turn. What they send is heard meanwhile, as
@@ -801,7 +803,11 @@ async fn serve(
                 _ = out.queue.closed() => return Err(out.error()),
                 _ = out.sent.notified(), if !free => {}
                 _ = print_check.tick(), if printing && free => {
-                    if live.lock().unwrap().printer {
+                    let allowed = live.lock().unwrap().printer;
+                    if allowed != attending.is_some() {
+                        attending = allowed.then(crate::printer::attend);
+                    }
+                    if allowed {
                         let mut seen = print_seen.take();
                         let (job, seen) = tokio::task::spawn_blocking(move || (crate::printer::take_job(&mut seen), seen)).await?;
                         print_seen = seen;
