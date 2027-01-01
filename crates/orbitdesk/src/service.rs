@@ -48,6 +48,9 @@ pub enum Way {
     /// A copy installed for one person, where their programs can change it:
     /// it has to move to where only an administrator can.
     ForEveryone,
+    /// A copy installed for everyone already, which others can still change:
+    /// its installer sets that right where it is.
+    Again,
     /// Such a place, and no installer beside the program to move it.
     Installer,
 }
@@ -57,7 +60,11 @@ pub fn way() -> Way {
     #[cfg(windows)]
     if let Ok(exe) = exe() {
         if crate::rights::others_can_change(&exe) {
-            return if exe.with_file_name("uninstall.exe").exists() { Way::ForEveryone } else { Way::Installer };
+            return match exe.with_file_name("uninstall.exe").exists() {
+                false => Way::Installer,
+                true if crate::update::installed_for_everyone() => Way::Again,
+                true => Way::ForEveryone,
+            };
         }
     }
     Way::Here
@@ -272,7 +279,8 @@ fn in_full(folder: &std::path::Path) -> PathBuf {
 /// changes it, and turns the service on there with these settings. That is the
 /// installer's work, which asks Windows for an administrator itself. When it
 /// works it ends this program and opens the other one, so what comes back from
-/// here is why nothing changed.
+/// here is why nothing changed. A copy that is for everyone already stays open:
+/// its installer only sets the service up.
 #[cfg(windows)]
 pub fn move_to_everyone() -> Result<()> {
     if cfg!(test) {

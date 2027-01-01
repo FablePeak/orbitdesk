@@ -41,6 +41,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked
+      - name: Only Windows' own libraries
+        if: runner.os == 'Windows'
+        run: cargo xtask imports target/debug/orbitdesk.exe target/debug/orbitdesk-setup.exe target/debug/orbitdeskd.exe
       - run: cargo test --workspace --locked
 
   web:

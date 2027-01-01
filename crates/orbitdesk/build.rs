@@ -1,5 +1,6 @@
-//! Two jobs:
+//! Three jobs:
 //!
+//! - Lets the program start on a Windows without Media Foundation.
 //! - Sets the product name, description and version in the Windows .exe, so
 //!   Explorer, the installer and code signing show "Orbitdesk" and the right
 //!   version.
@@ -13,7 +14,20 @@ fn main() {
     locales();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows_resource();
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            media_foundation_when_called();
+        }
     }
+}
+
+/// Windows Server and the N editions have no Media Foundation, and a program
+/// that names it at start doesn't run there. Only the cameras use it (View
+/// camera), and camera.rs looks for it before they do.
+fn media_foundation_when_called() {
+    for library in ["mf", "mfplat", "mfreadwrite"] {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{library}.dll");
+    }
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
 
 /// `{"<language>": {"<key>": "<text>"}}`, from the files in `locales/`.

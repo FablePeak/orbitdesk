@@ -1,3 +1,8 @@
 # `cargo xtask <step>` runs the release build steps in crates/xtask.
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# The C runtime is linked in: a clean Windows has no VCRUNTIME140.dll. A
+# RUSTFLAGS variable would replace this; `cargo xtask imports` finds that.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

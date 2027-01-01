@@ -17,6 +17,14 @@ full feature list and rounds.
   Windows service; not tested against a real login screen.
 - The Windows service and moving a copy for everyone: setting the service up
   anew from an installer or from Settings was not run with a real service.
+- An install for everyone run by a program that has an administrator's whole
+  rights already: the installer hands the folder and its files to
+  Administrators. The entries were tried on folders in a temporary directory;
+  the owner, which takes an administrator, and a real Program Files were not.
+- Starting on a Windows with nothing installed. The C runtime is linked in and
+  Media Foundation is looked for only when called, which `cargo xtask imports`
+  checks; no build was started here on a clean Windows, a Server or an N
+  edition.
 - HTTPS / `wss://` behind a reverse proxy or Cloudflare tunnel: supported by
   `ORBITDESK_PUBLIC_URL`, not tested end to end.
 

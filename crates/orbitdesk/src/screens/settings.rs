@@ -488,6 +488,8 @@ fn service(page: Page) -> impl IntoElement {
         move || match way() {
             Way::Here => change(Change::On),
             Way::ForEveryone => moving.set(true),
+            // Nothing moves, so there is nothing to ask before Windows does.
+            Way::Again => change(Change::Move),
             Way::Installer => page.toasts.say(t!("settings.general.serviceNeedsInstall", app = super::brand::name())),
         }
     };

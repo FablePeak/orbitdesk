@@ -122,7 +122,7 @@ pub fn installed() -> bool {
 
 /// Whether this copy was installed for everyone (in Program Files), so the
 /// installer needs administrator rights.
-fn installed_for_everyone() -> bool {
+pub(crate) fn installed_for_everyone() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     ["ProgramFiles", "ProgramW6432"]
         .iter()
