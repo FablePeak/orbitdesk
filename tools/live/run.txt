@@ -1,2 +1,2 @@
-public-win-trial
-public-mac-trial
+public-win-update
+public-win-update-all
