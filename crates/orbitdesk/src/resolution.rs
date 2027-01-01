@@ -39,6 +39,35 @@ pub fn modes(index: usize) -> Option<Modes> {
     }
 }
 
+/// The name display `index` keeps when the others change, and across
+/// restarts of this program.
+pub fn name(index: usize) -> Result<String> {
+    Ok(monitor(index)?.name()?)
+}
+
+/// The size of the display called `name` now; `None` when there is none.
+pub fn size_of(name: &str) -> Result<Option<(u32, u32)>> {
+    match named(name)? {
+        Some((_, m)) => Ok(Some(imp::modes(&m)?.current)),
+        None => Ok(None),
+    }
+}
+
+/// Like `set`, for the display called `name`.
+pub fn set_named(name: &str, w: u32, h: u32) -> Result<()> {
+    let (index, _) = named(name)?.ok_or_else(|| anyhow!("no display {name}"))?;
+    set(index, w, h)
+}
+
+fn named(name: &str) -> Result<Option<(usize, xcap::Monitor)>> {
+    for (index, m) in xcap::Monitor::all()?.into_iter().enumerate() {
+        if m.name()? == name {
+            return Ok(Some((index, m)));
+        }
+    }
+    Ok(None)
+}
+
 /// Switch display `index` to `w` x `h`, one of the sizes `modes` lists.
 pub fn set(index: usize, w: u32, h: u32) -> Result<()> {
     let m = monitor(index)?;
@@ -85,6 +114,12 @@ mod imp {
         bail!("no RandR output named {name}")
     }
 
+    /// A size as the screen shows it: the sides of a display turned on end swap.
+    fn shown(rotation: randr::Rotation, mi: &randr::ModeInfo) -> (u32, u32) {
+        let (w, h) = (u32::from(mi.width), u32::from(mi.height));
+        if rotation.contains(randr::Rotation::ROTATE90) || rotation.contains(randr::Rotation::ROTATE270) { (h, w) } else { (w, h) }
+    }
+
     fn connect(m: &xcap::Monitor) -> Result<(x11rb::rust_connection::RustConnection, usize, String)> {
         let name = m.name()?;
         let (conn, screen) = x11rb::connect(None).context("X11")?;
@@ -98,7 +133,7 @@ mod imp {
             .output_modes
             .iter()
             .filter_map(|id| f.modes.iter().find(|mi| mi.id == *id))
-            .map(|mi| (u32::from(mi.width), u32::from(mi.height)))
+            .map(|mi| shown(f.info.rotation, mi))
             .collect();
         Ok(tidy(list, (u32::from(f.info.width), u32::from(f.info.height))))
     }
@@ -117,14 +152,12 @@ mod imp {
             .output_modes
             .iter()
             .filter_map(|id| f.modes.iter().find(|mi| mi.id == *id))
-            .filter(|mi| (u32::from(mi.width), u32::from(mi.height)) == (w, h))
+            .filter(|mi| shown(f.info.rotation, mi) == (w, h))
             .min_by(|a, b| (hz(a) - now_hz).abs().total_cmp(&(hz(b) - now_hz).abs()))
             .ok_or_else(|| anyhow!("{name} has no {w}x{h} mode"))?;
         // The screen must hold every display: grow it first, shrink it after.
-        let rotated = f.info.rotation.contains(randr::Rotation::ROTATE90) || f.info.rotation.contains(randr::Rotation::ROTATE270);
-        let (cw, ch) = if rotated { (h, w) } else { (w, h) };
-        let mut bw = u32::try_from(i32::from(f.info.x) + cw as i32).unwrap_or(cw);
-        let mut bh = u32::try_from(i32::from(f.info.y) + ch as i32).unwrap_or(ch);
+        let mut bw = u32::try_from(i32::from(f.info.x) + w as i32).unwrap_or(w);
+        let mut bh = u32::try_from(i32::from(f.info.y) + h as i32).unwrap_or(h);
         for &c in &f.res.crtcs {
             if c == f.crtc {
                 continue;
@@ -142,6 +175,7 @@ mod imp {
             conn.randr_set_screen_size(f.root, w as u16, h as u16, mm(w, root.width_in_millimeters, sw), mm(h, root.height_in_millimeters, sh))
         };
         if bw > sw || bh > sh {
+            crate::privacy::cover(&conn, bw.max(sw), bh.max(sh));
             size(bw.max(sw), bh.max(sh))?.check().context("growing the X screen")?;
         }
         let r = conn
@@ -219,6 +253,7 @@ mod imp {
             .min_by_key(|d| d.dmDisplayFrequency.abs_diff(cur.dmDisplayFrequency))
             .ok_or_else(|| anyhow!("no {w}x{h} mode"))?;
         dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+        crate::privacy::cover_growth(w.saturating_sub(cur.dmPelsWidth), h.saturating_sub(cur.dmPelsHeight));
         // Flags 0: change it now, for now; nothing goes in the registry.
         let r = unsafe { ChangeDisplaySettingsExW(PCWSTR(dev.as_ptr()), Some(&dm), None, CDS_TYPE(0), None) };
         if r != DISP_CHANGE_SUCCESSFUL {

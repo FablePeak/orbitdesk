@@ -11,6 +11,10 @@
 //!   "none", made by a small JavaScript for Automation helper (osascript).
 //!   macOS 15 and later may capture it anyway; see UNFINISHED.md.
 //!
+//! The black covers the screen at all times: on a display added or moved and
+//! on another size, by growing with it, and beforehand where this program
+//! makes the change (a visitor's choice of resolution). It never shrinks.
+//!
 //! The mode stays on while any session holds a [`Guard`].
 
 use anyhow::{anyhow, Result};
@@ -66,7 +70,22 @@ pub fn enable() -> Result<Guard> {
 /// The capture to use while privacy mode is on (Linux only: elsewhere the
 /// system leaves the black window out of the normal capture).
 #[cfg(target_os = "linux")]
-pub use imp::Grabber;
+pub use imp::{cover, Grabber};
+/// Before this program makes a display larger by so much.
+#[cfg(windows)]
+pub use imp::cover_growth;
+
+/// Left, top, right and bottom.
+#[cfg_attr(not(windows), allow(dead_code))]
+type Area = (i32, i32, i32, i32);
+
+/// The black window's place: over the screen now and `more` beyond it on each
+/// side, and over all it has covered before.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn over(covered: Option<Area>, screen: Area, more: (i32, i32)) -> Area {
+    let want = (screen.0 - more.0, screen.1 - more.1, screen.2 + more.0, screen.3 + more.1);
+    covered.map_or(want, |c| (c.0.min(want.0), c.1.min(want.1), c.2.max(want.2), c.3.max(want.3)))
+}
 
 #[cfg(target_os = "linux")]
 mod imp {
@@ -91,6 +110,33 @@ mod imp {
 
     /// The black window's id, so capture leaves it out.
     static WINDOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    /// How large it has been made. It only grows.
+    static SIZE: Mutex<(u16, u16)> = Mutex::new((0, 0));
+
+    /// Makes the black window at least this large.
+    fn grow(conn: &impl Connection, win: u32, width: u32, height: u32) -> Result<()> {
+        let mut size = SIZE.lock().unwrap();
+        let (width, height) = (u16::try_from(width).unwrap_or(u16::MAX), u16::try_from(height).unwrap_or(u16::MAX));
+        if width <= size.0 && height <= size.1 {
+            return Ok(());
+        }
+        let to = (size.0.max(width), size.1.max(height));
+        let place = xproto::ConfigureWindowAux::new().width(u32::from(to.0)).height(u32::from(to.1)).stack_mode(StackMode::ABOVE);
+        conn.configure_window(win, &place)?.check()?;
+        *size = to;
+        Ok(())
+    }
+
+    /// Before this program makes the screen `width` x `height`: black there
+    /// already when it does.
+    pub fn cover(conn: &impl Connection, width: u32, height: u32) {
+        let win = WINDOW.load(Ordering::Acquire);
+        if win != 0 {
+            if let Err(e) = grow(conn, win, width, height) {
+                tracing::warn!("privacy mode: covering {width}x{height}: {e:#}");
+            }
+        }
+    }
 
     pub struct Overlay {
         stop: Arc<AtomicBool>,
@@ -138,6 +184,7 @@ mod imp {
             conn.xfixes_destroy_region(region)?;
             conn.map_window(win)?;
             conn.flush()?;
+            *SIZE.lock().unwrap() = (root.width_in_pixels, root.height_in_pixels);
             WINDOW.store(win, Ordering::Release);
             let stop = Arc::new(AtomicBool::new(false));
             let st = stop.clone();
@@ -162,18 +209,33 @@ mod imp {
             let _ = conn.open_font(font, b"fixed");
             let _ = conn.create_gc(gc, win, &xproto::CreateGCAux::new().foreground(0x8a8a8a).background(root.black_pixel).font(font));
         }
-        let draw = |conn: &RustConnection| {
+        // In the middle of the screen as it is.
+        let draw = |conn: &RustConnection, screen: (u16, u16)| {
             if let Some(gc) = gc {
-                let x = (root.width_in_pixels as i32 - TEXT.len() as i32 * 6) / 2;
-                let _ = conn.image_text8(win, gc, x.max(0) as i16, root.height_in_pixels as i16 / 2, TEXT);
+                let x = (screen.0 as i32 - TEXT.len() as i32 * 6) / 2;
+                let _ = conn.image_text8(win, gc, x.max(0) as i16, screen.1 as i16 / 2, TEXT);
                 let _ = conn.flush();
             }
         };
+        let mut screen = (0, 0);
         let mut last_raise = Instant::now() - Duration::from_secs(1);
         while !stop.load(Ordering::Acquire) {
+            // The screen may change at any time, and not only by this program:
+            // a display added or moved, another size picked at this computer.
+            if let Ok(Ok(g)) = conn.get_geometry(root.root).map(|c| c.reply()) {
+                if (g.width, g.height) != screen {
+                    screen = (g.width, g.height);
+                    if let Err(e) = grow(&conn, win, u32::from(g.width), u32::from(g.height)) {
+                        tracing::warn!("privacy mode: covering the screen: {e:#}");
+                    }
+                    // Wipes the words, and asks for them again.
+                    let _ = conn.clear_area(true, win, 0, 0, 0, 0);
+                    let _ = conn.flush();
+                }
+            }
             while let Ok(Some(ev)) = conn.poll_for_event() {
                 if let Event::Expose(_) = ev {
-                    draw(&conn);
+                    draw(&conn, screen);
                 }
             }
             // Stay above windows opened later.
@@ -182,7 +244,7 @@ mod imp {
                 let _ = conn.flush();
                 last_raise = Instant::now();
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(10));
         }
         let _ = conn.destroy_window(win);
         let _ = conn.flush();
@@ -255,7 +317,8 @@ mod imp {
 mod imp {
     use super::*;
     use std::{
-        sync::{mpsc, Arc},
+        cell::Cell,
+        sync::{atomic::AtomicIsize, mpsc, Arc},
         thread::JoinHandle,
         time::Duration,
     };
@@ -269,13 +332,60 @@ mod imp {
         },
     };
 
+    /// Asks the window to cover so much more on each side.
+    const GROW: u32 = WM_APP + 1;
+    /// The black window, for `cover_growth`.
+    static WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+    thread_local! {
+        /// Where the window is, on the thread that owns it.
+        static COVERED: Cell<Option<Area>> = const { Cell::new(None) };
+    }
+
+    /// Puts the window over every display and `more` beyond, never smaller
+    /// than it was. Only the window's own thread moves it.
+    unsafe fn fit(h: HWND, more: (i32, i32)) {
+        unsafe {
+            let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+            let screen = (x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            let area = over(COVERED.get(), screen, more);
+            if COVERED.get() != Some(area) {
+                let (w, hgt) = (area.2 - area.0, area.3 - area.1);
+                if SetWindowPos(h, Some(HWND_TOPMOST), area.0, area.1, w, hgt, SWP_NOACTIVATE).is_ok() {
+                    COVERED.set(Some(area));
+                }
+            }
+        }
+    }
+
+    /// Before this program makes a display `dw` wider and `dh` taller: black
+    /// there already when it does. The others may move by as much either way.
+    pub fn cover_growth(dw: u32, dh: u32) {
+        let h = WINDOW.load(Ordering::Acquire);
+        if h != 0 && (dw, dh) != (0, 0) {
+            unsafe {
+                SendMessageTimeoutW(HWND(h as *mut _), GROW, WPARAM(dw as usize), LPARAM(dh as isize), SMTO_ABORTIFHUNG, 1000, None);
+            }
+        }
+    }
+
     pub struct Overlay {
         stop: Arc<AtomicBool>,
         thread: Option<JoinHandle<()>>,
     }
 
     unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-        unsafe { DefWindowProcW(h, m, w, l) }
+        unsafe {
+            match m {
+                WM_DISPLAYCHANGE => fit(h, (0, 0)),
+                GROW => {
+                    fit(h, (w.0 as i32, l.0 as i32));
+                    return LRESULT(0);
+                }
+                _ => {}
+            }
+            DefWindowProcW(h, m, w, l)
+        }
     }
 
     impl Overlay {
@@ -328,7 +438,9 @@ mod imp {
                     let _ = tx.send(Err(anyhow!("privacy mode needs Windows 10 version 2004 or later ({e})")));
                     return;
                 }
+                COVERED.set(Some((x, y, x + cw, y + ch)));
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                WINDOW.store(hwnd.0 as isize, Ordering::Release);
                 let _ = tx.send(Ok(()));
                 let mut n = 0u32;
                 while !st.load(Ordering::Acquire) {
@@ -337,12 +449,16 @@ mod imp {
                         let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
                     }
+                    // A display added, moved or resized by anyone.
+                    fit(hwnd, (0, 0));
                     n += 1;
                     if n % 5 == 0 {
                         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     }
-                    std::thread::sleep(Duration::from_millis(50));
+                    // Woken at once by a change of the displays.
+                    MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
                 }
+                WINDOW.store(0, Ordering::Release);
                 let _ = DestroyWindow(hwnd);
             })?;
             match rx.recv_timeout(Duration::from_secs(5)) {
@@ -370,23 +486,58 @@ mod imp {
     use std::{process::Child, time::Duration};
 
     /// Black, borderless, above everything, ignored by the mouse, and left
-    /// out of screen sharing.
+    /// out of screen sharing. Two windows for each display: one of its size,
+    /// and a spare as large again to the right and below, where a display
+    /// about to grow will reach. (With separate Spaces a window shows on one
+    /// display only, so the spare alone wouldn't do.) They follow displays
+    /// added and moved, and go when this program does, however it ended.
     const SCRIPT: &str = r#"
 ObjC.import('Cocoa');
+ObjC.import('stdlib');
+ObjC.bindFunction('getppid', ['int', []]);
+var parent = $.getppid();
 var app = $.NSApplication.sharedApplication;
 app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
-var screens = $.NSScreen.screens;
 var keep = [];
-for (var i = 0; i < screens.count; i++) {
-  var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(screens.objectAtIndex(i).frame, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
-  w.backgroundColor = $.NSColor.blackColor;
-  w.level = $.NSScreenSaverWindowLevel;
-  w.sharingType = $.NSWindowSharingNone;
-  w.ignoresMouseEvents = true;
-  w.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces | $.NSWindowCollectionBehaviorStationary;
-  w.orderFrontRegardless;
-  keep.push(w);
+function place(n, x, y, width, height) {
+  var r = $.NSMakeRect(x, y, width, height);
+  if (n == keep.length) {
+    var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(r, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
+    w.backgroundColor = $.NSColor.blackColor;
+    w.level = $.NSScreenSaverWindowLevel;
+    w.sharingType = $.NSWindowSharingNone;
+    w.ignoresMouseEvents = true;
+    w.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces | $.NSWindowCollectionBehaviorStationary;
+    w.orderFrontRegardless;
+    keep.push(w);
+  }
+  var o = keep[n].frame;
+  if (o.origin.x != x || o.origin.y != y || o.size.width != width || o.size.height != height) {
+    keep[n].setFrameDisplay(r, true);
+  }
 }
+function cover() {
+  var screens = $.NSScreen.screens;
+  for (var i = 0; i < screens.count; i++) {
+    var f = screens.objectAtIndex(i).frame;
+    place(2 * i, f.origin.x, f.origin.y, f.size.width, f.size.height);
+    place(2 * i + 1, f.origin.x, f.origin.y - f.size.height, f.size.width * 2, f.size.height * 2);
+  }
+}
+ObjC.registerSubclass({
+  name: 'OrbitdeskCover',
+  methods: {
+    'tick:': {
+      types: ['void', ['id']],
+      implementation: function (timer) {
+        if ($.getppid() != parent) { $.exit(0); }
+        cover();
+      }
+    }
+  }
+});
+cover();
+$.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(0.1, $.OrbitdeskCover.alloc.init, 'tick:', $(), true);
 app.run;
 "#;
 
@@ -429,5 +580,23 @@ mod imp {
             anyhow::bail!("privacy mode isn't supported on this system")
         }
         pub fn close(self) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::over;
+
+    #[test]
+    fn the_black_grows_with_the_screen_and_never_shrinks() {
+        let first = over(None, (0, 0, 1280, 720), (0, 0));
+        assert_eq!(first, (0, 0, 1280, 720));
+        // A display added to the left.
+        let two = over(Some(first), (-1920, 0, 1280, 1080), (0, 0));
+        assert_eq!(two, (-1920, 0, 1280, 1080));
+        // It goes again: still covered, should it come back.
+        assert_eq!(over(Some(two), (0, 0, 1280, 720), (0, 0)), two);
+        // About to grow by 640 x 360: covered beforehand, whichever way the others move.
+        assert_eq!(over(Some(first), (0, 0, 1280, 720), (640, 360)), (-640, -360, 1920, 1080));
     }
 }

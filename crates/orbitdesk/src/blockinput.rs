@@ -7,7 +7,9 @@
 //!   out for the person at the computer.
 //! * Linux (X11): the physical keyboards and pointers are switched off with
 //!   XInput 2's "Device Enabled" property, and switched back on after. The
-//!   XTEST devices the controller's input goes through stay on.
+//!   XTEST devices the controller's input goes through stay on. The X server
+//!   keeps them off when this program is killed, so they are written down
+//!   first and switched on by `leftovers`.
 //! * macOS: an event tap drops every keyboard and mouse event that another
 //!   process posted (the person's own), and lets this app's through. It needs
 //!   the Accessibility permission, which controlling this Mac already needs.
@@ -40,6 +42,27 @@ impl Drop for Guard {
     }
 }
 
+/// Switches on those of `devices` that are still off, on the X server
+/// `server`: what a program that was killed left.
+pub fn switch_on(server: Option<&str>, devices: &[(u16, String)]) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    return imp::switch_on(server, devices);
+    #[cfg(not(target_os = "linux"))]
+    {
+        // Elsewhere what blocks the input goes with the program that did it.
+        let _ = (server, devices);
+        Ok(())
+    }
+}
+
+/// Those of `switched` that are here under the same number and name, and off.
+/// (A number can be another device's after one is unplugged.)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn still_off(switched: &[(u16, String)], here: &[(u16, String, bool)]) -> Vec<u16> {
+    let off = |&&(id, ref name): &&(u16, String)| here.iter().any(|(i, n, on)| *i == id && n == name && !on);
+    switched.iter().filter(off).map(|(id, _)| *id).collect()
+}
+
 /// Block the person's input (or keep it blocked for one more session). Blocking.
 pub fn enable() -> Result<Guard> {
     let mut st = STATE.lock().unwrap();
@@ -68,9 +91,56 @@ mod imp {
 
     /// The devices switched off, to switch back on.
     pub struct Blocker {
+        x: X,
+        off: Vec<u16>,
+    }
+
+    /// A connection that can switch devices off and on.
+    struct X {
         conn: RustConnection,
         enabled_atom: u32,
-        off: Vec<u16>,
+    }
+
+    impl X {
+        fn open(server: Option<&str>) -> Result<X> {
+            let (conn, _) = x11rb::connect(server).map_err(|e| anyhow!("can't reach the X display: {e}"))?;
+            conn.xinput_xi_query_version(2, 0)
+                .map_err(|e| anyhow!("{e}"))?
+                .reply()
+                .map_err(|_| anyhow!("the X server has no XInput 2"))?;
+            let enabled_atom = conn.intern_atom(false, b"Device Enabled")?.reply()?.atom;
+            Ok(X { conn, enabled_atom })
+        }
+
+        /// Every device: its number, name, kind and whether it is on.
+        fn devices(&self) -> Result<Vec<(u16, String, DeviceType, bool)>> {
+            let devices = self.conn.xinput_xi_query_device(0u16)?.reply()?;
+            Ok(devices.infos.into_iter().map(|d| (d.deviceid, String::from_utf8_lossy(&d.name).into_owned(), d.type_, d.enabled)).collect())
+        }
+
+        fn set(&self, id: u16, on: bool) -> Result<()> {
+            xinput::xi_change_property(
+                &self.conn,
+                id,
+                PropMode::REPLACE,
+                self.enabled_atom,
+                AtomEnum::INTEGER.into(),
+                1,
+                &XIChangePropertyAux::Data8(vec![on as u8]),
+            )?
+            .check()?;
+            Ok(())
+        }
+    }
+
+    pub fn switch_on(server: Option<&str>, devices: &[(u16, String)]) -> Result<()> {
+        let x = X::open(server)?;
+        let here: Vec<(u16, String, bool)> = x.devices()?.into_iter().map(|(id, name, _, on)| (id, name, on)).collect();
+        for id in super::still_off(devices, &here) {
+            x.set(id, true)?;
+        }
+        x.conn.flush()?;
+        Ok(())
     }
 
     /// A physical keyboard or pointer: not one of X's own virtual devices,
@@ -87,47 +157,38 @@ mod imp {
             if crate::wayland::active() {
                 bail!("blocking the mouse and keyboard isn't possible on Wayland");
             }
-            let (conn, _) = x11rb::connect(None).map_err(|e| anyhow!("can't reach the X display: {e}"))?;
-            conn.xinput_xi_query_version(2, 0)
-                .map_err(|e| anyhow!("{e}"))?
-                .reply()
-                .map_err(|_| anyhow!("the X server has no XInput 2"))?;
-            let enabled_atom = conn.intern_atom(false, b"Device Enabled")?.reply()?.atom;
-            let devices = conn.xinput_xi_query_device(0u16)?.reply()?;
-            let mut b = Blocker { conn, enabled_atom, off: Vec::new() };
-            for d in devices.infos {
-                let name = String::from_utf8_lossy(&d.name);
-                if !d.enabled || !physical(&name, d.type_) {
-                    continue;
+            // What a program that is gone left off would be missed here, and
+            // lost to its note.
+            crate::leftovers::undo_left();
+            let x = X::open(None)?;
+            let off: Vec<(u16, String)> =
+                x.devices()?.into_iter().filter(|(_, name, kind, on)| *on && physical(name, *kind)).map(|(id, name, ..)| (id, name)).collect();
+            // Written down first: they stay off when this program is killed.
+            crate::leftovers::here().switching_off(&off)?;
+            let mut b = Blocker { x, off: Vec::new() };
+            for (id, _) in off {
+                if let Err(e) = b.x.set(id, false) {
+                    b.stop();
+                    return Err(e);
                 }
-                b.set(d.deviceid, false)?;
-                b.off.push(d.deviceid);
+                b.off.push(id);
             }
-            b.conn.flush()?;
+            b.x.conn.flush()?;
             Ok(b)
         }
 
-        fn set(&self, id: u16, on: bool) -> Result<()> {
-            xinput::xi_change_property(
-                &self.conn,
-                id,
-                PropMode::REPLACE,
-                self.enabled_atom,
-                AtomEnum::INTEGER.into(),
-                1,
-                &XIChangePropertyAux::Data8(vec![on as u8]),
-            )?
-            .check()?;
-            Ok(())
-        }
-
         pub fn stop(self) {
+            let mut all = true;
             for &id in &self.off {
-                if let Err(e) = self.set(id, true) {
+                if let Err(e) = self.x.set(id, true) {
                     tracing::warn!("can't switch input device {id} back on: {e:#}");
+                    all = false;
                 }
             }
-            let _ = self.conn.flush();
+            let _ = self.x.conn.flush();
+            if all {
+                crate::leftovers::here().switched_on();
+            }
         }
     }
 }
@@ -332,6 +393,24 @@ mod imp {
             anyhow::bail!("blocking the mouse and keyboard isn't supported on this system")
         }
         pub fn stop(self) {}
+    }
+}
+
+#[cfg(test)]
+mod tests_anywhere {
+    use super::still_off;
+
+    #[test]
+    fn only_what_is_still_off_is_switched_on_again() {
+        let switched = vec![(6, "a mouse".to_string()), (7, "a keyboard".to_string()), (8, "a pad".to_string()), (9, "a pen".to_string())];
+        let here = vec![
+            (6, "a mouse".to_string(), false),
+            // Switched on since.
+            (7, "a keyboard".to_string(), true),
+            // The number is another's now; the pen was unplugged.
+            (8, "a camera's button".to_string(), false),
+        ];
+        assert_eq!(still_off(&switched, &here), [6]);
     }
 }
 
