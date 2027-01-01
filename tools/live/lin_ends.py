@@ -277,7 +277,9 @@ def ended_at_the_host():
     for what, sig in (("SIGTERM", signal.SIGTERM), ("Ctrl+C", signal.SIGINT)):
         for kind in ("window", "command"):
             the_host(kind)
-    XXf"{what} to the host's {kind} without any session", 5)
+            g = Going(H["proc"])
+            H["proc"].p.send_signal(sig)
+            g.said(f"{what} to the host's {kind} without any session", 5)
     the_host("window")
     g = Going(H["proc"])
     quit_by_menu()
