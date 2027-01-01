@@ -61,6 +61,8 @@ enum Input {
     Button { code: i32, down: bool },
     Scroll { dx: i32, dy: i32 },
     Key { sym: i32, down: bool },
+    /// Answered once all before it has been asked of the desktop.
+    Heard(std::sync::mpsc::Sender<()>),
 }
 
 /// A started portal session. Dropping it ends the session (the desktop's
@@ -215,6 +217,10 @@ async fn serve_input(rd: &RemoteDesktop, session: &ashpd::desktop::Session<Remot
                     r
                 }
                 Input::Key { sym, down } => rd.notify_keyboard_keysym(session, sym, state(down), Default::default()).await,
+                Input::Heard(done) => {
+                    let _ = done.send(());
+                    Ok(())
+                }
             };
             if let Err(e) = r {
                 warn!("portal input: {e}");
@@ -238,11 +244,22 @@ impl PortalInput {
         PortalInput { portal, held: Default::default() }
     }
 
-    /// Let go of every key and mouse button held from the other side.
-    pub fn release_all(&mut self) {
-        for m in self.held.releases() {
+    /// Let go of every key and mouse button held from the other side: whether
+    /// there were any.
+    pub fn release_all(&mut self) -> bool {
+        let ups = self.held.releases();
+        let any = !ups.is_empty();
+        for m in ups {
             self.apply_rest(m);
         }
+        any
+    }
+
+    /// Until the desktop has been asked for all that was sent, a moment at most.
+    pub fn flush(&self) {
+        let (done, heard) = std::sync::mpsc::channel();
+        self.send(Input::Heard(done));
+        let _ = heard.recv_timeout(std::time::Duration::from_millis(200));
     }
 
     fn send(&self, m: Input) {
