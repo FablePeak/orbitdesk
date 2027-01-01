@@ -1,1 +1,2 @@
-win-flashes
+mac-release
+mac-release-15
