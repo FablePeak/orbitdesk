@@ -646,9 +646,8 @@ impl Session {
     }
 
     fn remove(&self, store: Store) {
-        let state = self.state.get_untracked();
-        if state.connected && state.opts.lock_after && state.perms.input && state.kind == SessionKind::Control {
-            self.send(Msg::Action(RemoteAction::LockScreen));
+        if let Some(ask) = self.state.get_untracked().lock_at_hang_up() {
+            self.send(ask);
         }
         self.hang_up();
         let sessions = store.sessions;
@@ -751,8 +750,14 @@ impl Session {
     /// Changes a display or input option and remembers it for this computer.
     pub fn set_opts(&self, store: Store, f: impl FnOnce(&mut ViewOpts)) {
         let mut opts = self.state.with_untracked(|s| s.opts);
+        let locked_after = opts.lock_after;
         f(&mut opts);
         self.state.update(|s| s.opts = opts);
+        if opts.lock_after != locked_after {
+            if let Some(wish) = self.state.get_untracked().lock_wish() {
+                self.send(wish);
+            }
+        }
         self.live.with(|l| {
             if let Some(handle) = &l.handle {
                 handle.clipboard.store(!opts.no_clipboard, std::sync::atomic::Ordering::Relaxed);
@@ -891,6 +896,9 @@ impl Session {
                     if !waiting {
                         // Used: the other computer is in control now.
                         session.state.update(|s| s.opts.lock_after = false);
+                        if let Some(wish) = session.state.get_untracked().lock_wish() {
+                            session.send(wish);
+                        }
                         session.remove(store);
                         break;
                     }

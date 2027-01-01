@@ -11,8 +11,9 @@ use tracing::info;
 /// Set when this process was started by the system service (`host --service`).
 pub static AS_SERVICE: AtomicBool = AtomicBool::new(false);
 
+/// A test never restarts the computer it runs on, whatever its environment says.
 fn stubbed() -> bool {
-    std::env::var("ORBITDESK_TEST_NO_REBOOT").is_ok_and(|v| v == "1")
+    cfg!(test) || std::env::var("ORBITDESK_TEST_NO_REBOOT").is_ok_and(|v| v == "1")
 }
 
 pub fn name(a: RemoteAction) -> &'static str {
@@ -38,7 +39,7 @@ pub fn ctrl_alt_del_is_sas() -> bool {
 /// Run an action. Blocking; call it off the async loop.
 pub fn run(a: RemoteAction) -> Result<()> {
     match a {
-        RemoteAction::LockScreen => lock(),
+        RemoteAction::LockScreen => lock_screen(),
         RemoteAction::Restart => {
             if stubbed() {
                 info!("ORBITDESK_TEST_NO_REBOOT: would restart this computer now");
@@ -135,8 +136,16 @@ fn lock() -> Result<()> {
     until_locked(mac::screen_locked, std::time::Duration::from_secs(3))
 }
 
+/// A test never locks the computer it runs on.
+fn lock_screen() -> Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    lock()
+}
+
 /// Done only once the screen is locked. Where the session can't be read at all, the asking has to do.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn until_locked(locked: impl Fn() -> Option<bool>, within: std::time::Duration) -> Result<()> {
     let until = std::time::Instant::now() + within;
     while locked() == Some(false) {
@@ -218,7 +227,36 @@ fn ctrl_alt_del() -> Result<()> {
 
 #[cfg(windows)]
 fn lock() -> Result<()> {
-    unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| anyhow!("can't lock: {e}"))
+    unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| anyhow!("can't lock: {e}"))?;
+    // That only asks, and the screen locks a moment later. Waited for, so that
+    // what a session puts back at its end isn't seen on an open desktop. Nothing
+    // is claimed from it: a computer may be set never to lock.
+    let _ = until_locked(screen_locked, std::time::Duration::from_secs(3));
+    Ok(())
+}
+
+/// Whether this session's screen is locked; None when it can't be told.
+#[cfg(windows)]
+fn screen_locked() -> Option<bool> {
+    use windows::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
+        WTSQuerySessionInformationW, WTSSessionInfoEx,
+    };
+    let mut data = windows::core::PWSTR::null();
+    let mut len = 0u32;
+    let flags = unsafe {
+        WTSQuerySessionInformationW(Some(WTS_CURRENT_SERVER_HANDLE), WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut data, &mut len).ok()?;
+        let info = data.0 as *const WTSINFOEXW;
+        let whole = len as usize >= std::mem::size_of::<WTSINFOEXW>() && (*info).Level == 1;
+        let flags = whole.then(|| (*info).Data.WTSInfoExLevel1.SessionFlags);
+        WTSFreeMemory(data.0 as *mut _);
+        flags? as u32
+    };
+    match flags {
+        WTS_SESSIONSTATE_LOCK => Some(true),
+        WTS_SESSIONSTATE_UNLOCK => Some(false),
+        _ => None,
+    }
 }
 
 #[cfg(windows)]
@@ -325,6 +363,16 @@ mod tests {
         assert_eq!(super::until_locked(|| Some(false), short).unwrap_err().to_string(), "the screen didn't lock");
         // A session that can't be read is not a failure.
         assert!(super::until_locked(|| None, short).is_ok());
+    }
+
+    /// The read that says when a lock has taken hold. The value depends on the
+    /// computer running the test, so only that there is one.
+    #[cfg(windows)]
+    #[test]
+    fn windows_says_whether_this_session_is_locked() {
+        let locked = super::screen_locked();
+        println!("locked: {locked:?}");
+        assert!(locked.is_some());
     }
 
     #[cfg(windows)]

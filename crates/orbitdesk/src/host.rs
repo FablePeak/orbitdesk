@@ -27,6 +27,32 @@ const MAX_TRIES: u32 = 3;
 const NO_FILES: &str = "file transfer isn't allowed in this session";
 /// How long a goodbye has to be read before the link is dropped.
 const GOODBYE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+/// A session that owes a lock and from which nothing at all comes for this long
+/// is over. A visitor with this feature pings every two seconds, and a network
+/// that is gone tells nobody on a direct connection.
+const SILENT: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 120 });
+/// A session ending this soon after its computer was told to restart is one
+/// that will be back, unless it said goodbye.
+const RESTARTS_WITHIN: Duration = Duration::from_secs(120);
+/// How long a session that is over waits for the screen to be locked.
+const LOCK_WAIT: Duration = Duration::from_secs(12);
+
+/// Whether this session is to lock the computer when it ends.
+fn owes_lock(core: &CoreRef, session: &str) -> bool {
+    core.state.lock().unwrap().incoming.iter().any(|i| i.session == session && i.lock_at_end)
+}
+
+/// Does what was asked on a thread of its own, and says how it went. It goes on
+/// though the session ends.
+fn perform(a: RemoteAction, told: mpsc::UnboundedSender<(RemoteAction, Option<String>)>, who: String) {
+    tokio::task::spawn_blocking(move || {
+        let r = crate::actions::run(a);
+        if let Err(e) = &r {
+            warn!("{who}: {}: {e:#}", crate::actions::name(a));
+        }
+        let _ = told.send((a, r.err().map(|e| format!("{e:#}"))));
+    });
+}
 
 /// The way to the other computer. A task of its own sends: they may stop
 /// reading, and the session still does what the person here says.
@@ -589,7 +615,7 @@ async fn serve(
             hostname: core.cfg().device_name(),
             os: std::env::consts::OS.into(),
             username: core.cfg().device_username(),
-            version: env!("CARGO_PKG_VERSION").into(),
+            version: format!("{}{}", env!("CARGO_PKG_VERSION"), orbitdesk_proto::msg::LOCKS_AT_END),
         }),
     })
     .await?;
@@ -615,6 +641,9 @@ async fn serve(
             recording: false,
             host_recording: false,
             call: Default::default(),
+            visitor: e.remote_key.clone(),
+            serving: false,
+            lock_at_end: false,
         });
     }
     core.changed();
@@ -728,6 +757,10 @@ async fn serve(
     let mut voice: Option<audio::Voice> = None;
     // Results of actions run on a blocking thread.
     let (act_tx, mut act_rx) = mpsc::unbounded_channel::<(RemoteAction, Option<String>)>();
+    // Locks asked for whose result hasn't come yet.
+    let mut locks_asked = 0usize;
+    let mut said_bye = false;
+    let mut last_heard = tokio::time::Instant::now();
     macro_rules! update_audio {
         () => {{
             let need = live.lock().unwrap().audio && (want_audio || rec.is_some());
@@ -825,6 +858,7 @@ async fn serve(
         let mut print_seen = None;
         // Held while what is printed here is for this session to have.
         let mut attending = (printing && live.lock().unwrap().printer).then(crate::printer::attend);
+        flag(&|i| i.serving = true);
         loop {
             // One message on its way at a time: what is read or captured for
             // the next waits its turn. What they send is heard meanwhile, as
@@ -837,6 +871,10 @@ async fn serve(
             tokio::select! {
                 _ = cancel.notified() => break,
                 _ = out.queue.closed() => return Err(out.error()),
+                _ = tokio::time::sleep_until(last_heard + SILENT), if room && owes_lock(core, session) => {
+                    info!("closing the session with {who}: nothing heard from it for {} s", SILENT.as_secs());
+                    break;
+                }
                 _ = out.sent.notified(), if !free => {}
                 started = async { audio_starting.as_mut().unwrap().await }, if audio_starting.is_some() => {
                     audio_starting = None;
@@ -1050,6 +1088,10 @@ async fn serve(
                 }
                 Some(d) = follow_rx.recv(), if free => out.send(Msg::FollowDisplay(d))?,
                 Some((action, error)) = act_rx.recv() => {
+                    locks_asked = locks_asked.saturating_sub(usize::from(action == RemoteAction::LockScreen));
+                    if error.is_some() && matches!(action, RemoteAction::Restart | RemoteAction::Elevate) {
+                        core.state.lock().unwrap().restarting = None;
+                    }
                     audit(AuditEvent::Action { session: session.to_string(), action: crate::actions::name(action).into(), error: error.clone() });
                     out.send(Msg::ActionDone { action, error })?;
                 }
@@ -1069,6 +1111,7 @@ async fn serve(
                 },
                 m = rx.recv(), if room => {
                     let Some(m) = m? else { break };
+                    last_heard = tokio::time::Instant::now();
                     let perms = *live.lock().unwrap();
                     if !matches!(m, Msg::FrameAck { .. } | Msg::Ping(_) | Msg::Pong(_)) {
                         last_active = tokio::time::Instant::now();
@@ -1191,15 +1234,11 @@ async fn serve(
                                 let _ = act_tx.send((a, None));
                             } else {
                                 info!("{who} asks: {}", crate::actions::name(a));
-                                let (t, who) = (act_tx.clone(), who.clone());
-                                // Goes on though the session ends, as it does right after "lock at the end".
-                                tokio::task::spawn_blocking(move || {
-                                    let r = crate::actions::run(a);
-                                    if let Err(e) = &r {
-                                        warn!("{who}: {}: {e:#}", crate::actions::name(a));
-                                    }
-                                    let _ = t.send((a, r.err().map(|e| format!("{e:#}"))));
-                                });
+                                locks_asked += usize::from(a == RemoteAction::LockScreen);
+                                if matches!(a, RemoteAction::Restart | RemoteAction::Elevate) {
+                                    core.state.lock().unwrap().restarting = Some(Instant::now());
+                                }
+                                perform(a, act_tx.clone(), who.clone());
                             }
                         }
                         Msg::SwitchSides(token) => {
@@ -1412,7 +1451,15 @@ async fn serve(
                             }
                         }
                         Msg::Ping(n) => out.send(Msg::Pong(n))?,
-                        Msg::Bye(_) => break,
+                        // "Lock the computer when the session ends": done here, however it ends.
+                        Msg::LockAtEnd(on) if kind == SessionKind::Control => {
+                            info!("{who}: lock at the end {}", if on { "on" } else { "off" });
+                            flag(&|i| i.lock_at_end = on);
+                        }
+                        Msg::Bye(_) => {
+                            said_bye = true;
+                            break;
+                        }
                         _ => {}
                     }
                 }
@@ -1421,6 +1468,28 @@ async fn serve(
         Ok(())
     }
     .await;
+    // Lock first, so that the desktop isn't shown open while the rest is put
+    // back: "Lock the computer when the session ends", and a lock asked for on
+    // the way out, as 0.1.2 asks as it hangs up.
+    let (due, restarting) = {
+        let mut state = core.state.lock().unwrap();
+        (state.lock_due(session), state.restarting.is_some_and(|at| at.elapsed() < RESTARTS_WITHIN))
+    };
+    if due && locks_asked == 0 {
+        let p = *live.lock().unwrap();
+        // Back in a moment: locking now would only be in their way.
+        let reconnecting = restarting && !said_bye;
+        if (p.input || p.actions) && !reconnecting {
+            info!("locking the screen: the session with {who} ended");
+            perform(RemoteAction::LockScreen, act_tx.clone(), who.clone());
+            locks_asked += 1;
+        }
+    }
+    while locks_asked > 0 {
+        let Ok(Some((action, error))) = tokio::time::timeout(LOCK_WAIT, act_rx.recv()).await else { break };
+        locks_asked = locks_asked.saturating_sub(usize::from(action == RemoteAction::LockScreen));
+        audit(AuditEvent::Action { session: session.to_string(), action: crate::actions::name(action).into(), error });
+    }
     drop(audio_cap);
     drop(privacy_on);
     drop(blocked);

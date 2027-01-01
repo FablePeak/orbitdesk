@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
-use orbitdesk_proto::msg::{DisplayInfo, HostInfo, Msg, Permissions, RemoteAction, SessionKind};
+use orbitdesk_proto::msg::{DisplayInfo, HostInfo, LOCKS_AT_END, Msg, Permissions, RemoteAction, SessionKind};
 
 use crate::config::{CodecPref, Quality, ViewOpts};
 use crate::controller::Event;
@@ -179,6 +179,24 @@ impl State {
     }
 
     /// Mouse and keyboard go to the other computer.
+    /// The other computer locks by itself when the session ends, once told to.
+    fn host_locks_itself(&self) -> bool {
+        self.info.as_ref().is_some_and(|i| i.version.ends_with(LOCKS_AT_END))
+    }
+
+    /// What such a computer is to know of "Lock the computer when the session
+    /// ends": sent when the session connects with it on, and at every change.
+    pub fn lock_wish(&self) -> Option<Msg> {
+        (self.connected && self.kind == SessionKind::Control && self.host_locks_itself()).then_some(Msg::LockAtEnd(self.opts.lock_after))
+    }
+
+    /// What to ask at hang-up of one that can't be told (0.1.2). Only this way
+    /// of ending reaches it.
+    pub fn lock_at_hang_up(&self) -> Option<Msg> {
+        let wanted = self.connected && self.kind == SessionKind::Control && self.opts.lock_after && self.perms.input;
+        (wanted && !self.host_locks_itself()).then_some(Msg::Action(RemoteAction::LockScreen))
+    }
+
     pub fn input_on(&self) -> bool {
         self.connected && self.perms.input && self.kind == SessionKind::Control && !self.opts.view_only
     }
@@ -413,6 +431,10 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
             if s.kind == SessionKind::Control && (s.opts.follow_cursor || s.opts.follow_window) {
                 out.push(Effect::Send(Msg::SetFollow { cursor: s.opts.follow_cursor, window: s.opts.follow_window }));
             }
+            // A new session there knows nothing of it yet, and takes it as off.
+            if s.opts.lock_after {
+                out.extend(s.lock_wish().map(Effect::Send));
+            }
             if back {
                 toast(words!("session.back").to_string(), &mut out);
             }
@@ -610,6 +632,53 @@ mod tests {
             key_changed: false,
             session: Some("s1".into()),
         }
+    }
+
+    /// A 0.1.2 host would drop the session at the new message: it is asked to
+    /// lock at hang-up, as before, and a new host never that way too.
+    #[test]
+    fn a_host_is_told_of_lock_at_the_end_only_when_it_takes_it() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let ask = Msg::Action(RemoteAction::LockScreen);
+        let connect = |version: &str, kind: SessionKind, lock_after: bool| {
+            let mut s = state();
+            s.kind = kind;
+            s.opts.lock_after = lock_after;
+            let mut event = connected(vec![display(0, true)]);
+            if let Event::Connected { info, perms, .. } = &mut event {
+                *info = Some(HostInfo { id: String::new(), hostname: String::new(), os: String::new(), username: String::new(), version: version.into() });
+                *perms = Permissions::ALL;
+            }
+            let effects = apply(&mut s, &Setup::default(), Instant::now(), event);
+            let told: Vec<Msg> = effects
+                .into_iter()
+                .filter_map(|e| match e {
+                    Effect::Send(m @ (Msg::LockAtEnd(_) | Msg::Action(_))) => Some(m),
+                    _ => None,
+                })
+                .collect();
+            (s, told)
+        };
+        let new = "0.2.0+lockatend";
+
+        let (mut s, told) = connect(new, SessionKind::Control, true);
+        assert_eq!((told, s.lock_at_hang_up()), (vec![Msg::LockAtEnd(true)], None));
+        s.opts.lock_after = false;
+        assert_eq!(s.lock_wish(), Some(Msg::LockAtEnd(false)), "switched off");
+
+        // Off from the start: nothing to say.
+        let (s, told) = connect(new, SessionKind::Control, false);
+        assert_eq!((told, s.lock_at_hang_up()), (Vec::new(), None));
+
+        let (mut s, told) = connect("0.1.2", SessionKind::Control, true);
+        assert_eq!((told, s.lock_wish(), s.lock_at_hang_up()), (Vec::new(), None, Some(ask)));
+        s.perms.input = false;
+        assert_eq!(s.lock_at_hang_up(), None, "no leave to type there, as before");
+
+        let (s, told) = connect(new, SessionKind::View, true);
+        assert_eq!((told, s.lock_wish(), s.lock_at_hang_up()), (Vec::new(), None, None));
     }
 
     #[test]

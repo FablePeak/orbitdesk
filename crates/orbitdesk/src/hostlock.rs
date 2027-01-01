@@ -64,6 +64,10 @@ pub fn yield_requested() -> bool {
 pub fn acquire_blocking(mut waiting: impl FnMut()) -> HostLock {
     let mut told = false;
     loop {
+        // Asked to quit while it waits: nothing is under way here.
+        if crate::service::quit_asked() {
+            std::process::exit(0);
+        }
         if !yield_requested() {
             if let Some(l) = try_acquire() {
                 return l;
