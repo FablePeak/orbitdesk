@@ -252,7 +252,26 @@ const SHEET: &[Item] = &[
     Rule(".rail .dest.on span.l", &[("font-weight", "700")]),
     Rule(".rail .spacer", &[("flex", "1")]),
     Rule(".rail form", &[("margin", "0")]),
-    Rule(".main", &[("flex", "1"), ("min-width", "0"), ("padding", "24px 32px 48px"), ("max-width", "1440px")]),
+    // A window too short for every place: the rail scrolls by itself, so that
+    // all of them and Log out can be reached. The bar takes its width from the
+    // rail, never from the page.
+    Media("@media (min-width: 721px)", &[
+        Rule(
+            ".rail",
+            &[
+                ("overflow", "hidden auto"),
+                ("scrollbar-width", "thin"),
+                ("scrollbar-color", "var(--outline-variant) transparent"),
+                // A place scrolled to by Tab keeps its ring off the edge.
+                ("scroll-padding", "4px 0"),
+            ],
+        ),
+        Rule(".rail .logo", &[("flex", "none")]),
+        // The places give way to the bar, keeping room for their focus ring.
+        Rule(".rail nav", &[("align-self", "stretch"), ("align-items", "center")]),
+        Rule(".rail .dest", &[("max-width", "calc(100% - 4px)")]),
+    ]),
+    Rule(".main",&[("flex", "1"), ("min-width", "0"), ("padding", "24px 32px 48px"), ("max-width", "1440px")]),
     Rule(
         ".top",
         &[
