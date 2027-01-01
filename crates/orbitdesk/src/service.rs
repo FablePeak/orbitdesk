@@ -1133,6 +1133,10 @@ mod tests {
         let (exe, dir) = (Path::new(r"\\?\C:\Users\A B\AppData\Local\Programs\Orbitdesk\orbitdesk.exe"), Path::new(r"C:\Users\A B\AppData\Roaming\orbitdesk"));
         let as_printed = command_line(exe, dir);
         assert_eq!(of_command(OsStr::new(&as_printed)), (exe.to_path_buf(), Some(dir.to_path_buf())));
+        // What the MSI runs after an upgrade: the old command line as its
+        // registry search reads it, after `service install`.
+        let old = format!(r"orbitdesk.exe service install #%{as_printed}");
+        assert_eq!(of_command(OsStr::new(&old)).1, Some(dir.to_path_buf()));
         // As the system writes one whose paths have no spaces.
         let bare = r"C:\Apps\orbitdesk.exe service run --config-dir C:\Settings";
         assert_eq!(of_command(OsStr::new(bare)), (PathBuf::from(r"C:\Apps\orbitdesk.exe"), Some(PathBuf::from(r"C:\Settings"))));

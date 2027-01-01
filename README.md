@@ -109,8 +109,8 @@ or newer (Ubuntu 24.04, Debian 13, Fedora 40).
   For deploying to many computers there is also
   `orbitdesk-<version>-windows-x86_64.msi`, which installs for everyone with the
   service (`msiexec /i orbitdesk-<version>-windows-x86_64.msi /qn`; add
-  `SERVICE=0` to leave the service out, `DESKTOPSHORTCUT=1` for a desktop
-  shortcut).
+  `SERVICE=0` to leave the service out (one that is there already is kept),
+  `DESKTOPSHORTCUT=1` for a desktop shortcut).
 - macOS: `orbitdesk-<version>-macos-aarch64.dmg` (Apple silicon) or
   `-x86_64.dmg` (Intel); open it and drag Orbitdesk to Applications. The same
   app also comes as a `.zip`. Builds are not notarized yet, so the first
