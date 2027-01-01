@@ -1,6 +1,7 @@
 win-nogpu
 win-sso
 win-cover
+win-privacy
 win-lock
 win-voice
 win-actions
@@ -9,6 +10,7 @@ win-update-012
 win-update-012-all
 lin-nogpu
 lin-cover
+lin-privacy
 lin-small
 lin-voice
 lin-service
