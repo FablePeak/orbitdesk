@@ -35,6 +35,8 @@ def begin_():
     with open(SHM / "src.bin", "wb") as f:
         for _ in range(MB):
             f.write(os.urandom(1 << 20))
+    # The libraries the program needs.
+    install_app()
     server()
     d = xvfb(70)
     sh("pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=spk; pactl set-default-sink spk")

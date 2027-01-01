@@ -161,7 +161,10 @@ def package_removed():
     sh("sudo apt-get remove -y -qq orbitdesk 2>&1 | tail -3")
     time.sleep(4)
     note("after the package was removed", sc("systemctl --user is-active orbitdesk; systemctl --user is-enabled orbitdesk; pgrep -af '[o]rbitdesk host'; ls ~/.config/systemd/user; systemctl is-active orbitdesk; systemctl is-enabled orbitdesk; ls -l /etc/systemd/system/orbitdesk.service", True)[1])
-    reach("still reachable after the package was removed", 3)
+    os.environ["LIVE_APP"] = find("orbitdesk")
+    import live
+    live.APP = None
+    reach("the computer can still be reached after the package was removed", 3)
 
 
 if __name__ == "__main__":

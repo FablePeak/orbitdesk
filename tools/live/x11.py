@@ -179,11 +179,20 @@ class Win:
         self.enter(hid)
         since = len(self.p.text())
         self.key("Return", wait=1)
+        # The password is asked for: one in the settings goes only to a computer seen before.
+        self.password(since, pw)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             self.shot("not-connected")
             raise RuntimeError(f"no session with {hid}; the window says: {text_of(self.shot('look'))[:400]}; the log: {self.p.text()[since:][-400:]}")
-        time.sleep(1.5)
+        until(lambda: re.search(r"session|input|display", self.p.text()[since:]), 2)
+        time.sleep(2.5)
         return True
+
+    def password(self, since, pw=PW):
+        """Answers the question for the password, when it comes."""
+        if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.sees("Password Required", 8):
+            self.type(pw)
+            self.key("Return", wait=1)
 
     def enter(self, hid):
         """An ID into the box on Home, in place of what is there."""

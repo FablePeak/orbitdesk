@@ -194,7 +194,10 @@ def rdp():
     f = shot("rdp-menu")
     if not check(where(f, "RDP", box=w.box()), "More ways to connect has RDP", text_of(f, box=w.box())[:300]):
         return
-    w.click_text("RDP", wait=6)
+    since = len(w.p.text())
+    w.click_text("RDP", wait=1)
+    w.password(since)
+    time.sleep(6)
     cmd = ps("Get-CimInstance Win32_Process -Filter \"Name='mstsc.exe'\" | % CommandLine", quiet=True)[1].strip()
     m = re.search(r"/v:127\.0\.0\.1:(\d+)", cmd)
     check(m, "mstsc is started on the tunnel's address", cmd)

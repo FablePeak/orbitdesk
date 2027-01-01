@@ -222,11 +222,18 @@ class Win:
         self.enter(hid)
         since = len(self.p.text())
         keys("enter", 1)
+        self.password(since)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             shot("not-connected")
             raise RuntimeError(f"no session with {hid}; the window says: {self.says()[:400]}; the log: {self.p.text()[since:][-400:]}")
         time.sleep(1.5)
         return True
+
+    def password(self, since):
+        """Answers the question for the password, when it comes."""
+        if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.sees("Password Required", 8):
+            type_text(PW)
+            keys("enter", 1)
 
     def enter(self, hid):
         """An ID into the box on Home, in place of what is there."""

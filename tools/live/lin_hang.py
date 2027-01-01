@@ -64,7 +64,7 @@ def sink_server(port, read):
 KINDS = {
     "control": ["privacy-no"],
     "view": [],
-    "files": [f"get={WORK}/big.bin"],
+    "files": [f"get={WORK}/big.bin", "after=0.2"],
     "upload": [f"put={WORK}/in"],
     "tunnel": ["open=127.0.0.1:9301"],
     "terminal": [],
@@ -194,11 +194,11 @@ def what_a_switch_does():
     v = Proc([BENCH, "hang", ADDR, PW, "terminal"], "hang-take-terminal")
     v.wait_for("stopped reading", 15)
     time.sleep(2)
-    check(running("yes live-check-flood"), "a terminal: a command runs in it")
+    check(running("[y]es live-check-flood"), "a terminal: a command runs in it")
     since = log_len()
     v.kill()
     t0 = time.time()
-    ok = until(lambda: not running("yes live-check-flood"), 30, 0.1)
+    ok = until(lambda: not running("[y]es live-check-flood"), 30, 0.1)
     check(ok, "the visitor's program is killed: the command in its terminal ends", f"after {round(time.time() - t0, 1)} s")
 
 
@@ -245,13 +245,13 @@ def tunnel_target_stops_reading():
             time.sleep(2)
             continue
         since = log_len()
+        n = len(v.text())
         t0 = time.time()
         H["w"].at(*p, wait=0)
         if what == "disconnect":
             s = ended(since, 40)
             check(s is not None and s < 2, "a tunnel's target has stopped reading: Disconnect ends the session at once", f"{s} s")
         elif what == "tunnel":
-            n = len(v.text())
             ok = until(lambda: "Perms" in v.text()[n:] or "TunnelClose" in v.text()[n:], 40, 0.05)
             check(ok and time.time() - t0 < 2, "tunnels taken back: the visitor is told and the tunnel closed", f"{round(time.time() - t0, 2)} s: {v.text()[n:][:300]}")
         else:
@@ -272,6 +272,7 @@ def second_tunnel():
     f.wait_for("forwarding", 15)
     time.sleep(1)
     b = socket.create_connection(("127.0.0.1", 9402), 5)
+    b.settimeout(None)
     got = [0]
 
     def read():
@@ -299,7 +300,7 @@ def second_tunnel():
 
     threading.Thread(target=push, daemon=True).start()
     marks = []
-    for _ in range(30):
+    for _ in range(40):
         g = got[0]
         time.sleep(1)
         marks.append(round((got[0] - g) / 1e6, 1))

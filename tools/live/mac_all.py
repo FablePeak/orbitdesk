@@ -215,7 +215,10 @@ def rdp():
     click_at(b[0] + 352, p[1], wait=1)
     shot("mac-more-ways")
     if check(w.find("RDP", t=3), "More ways to connect has RDP", w.words()[:300]):
-        w.click_text("RDP", wait=6)
+        w.click_text("RDP", wait=2)
+        if w.find("Password Required", t=4):
+            type_text(PW)
+            key("return", 6)
         f = shot("mac-rdp")
         t = text_of(f)
         check("No RDP app found" in w.words() or "no application" in t.lower(), "no such app on this Mac: something says so", t[:500])

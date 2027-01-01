@@ -177,6 +177,9 @@ def wake():
     # The entry of a computer's menu in the window.
     w = Win("visitor", xvfb(95))
     w.shot("wake-home")
+    time.sleep(8)
+    f = w.shot("wake-home-later")
+    check(H["p"].alive() and not where(f, "Offline"), "the card of a computer that is on doesn't say Offline", text_of(f)[:500])
     q = where(w.shot("look"), "Discovered")
     H["w"] = w
     menu_of_front(w)
@@ -194,7 +197,11 @@ def wake():
 
 
 def menu_of_front(w):
-    """The menu of the computer at the front of the plate: a right click on its card."""
+    """The menu of the computer at the front of the plate: the three dots of its card."""
+    w.click(1060, 382, wait=1)
+    if where(w.shot("look"), "Wake up"):
+        return True
+    w.key("Escape")
     f = w.shot("look")
     i = H["id"]
     pretty = " ".join([i[:3], i[3:6], i[6:]])
@@ -218,7 +225,10 @@ def rdp():
     w.shot("rdp-menu")
     if not check(where(w.shot("look"), "RDP"), "More ways to connect has RDP", text_of(w.shot("look"))[:400]):
         return
-    w.click_text("RDP", wait=5)
+    since = len(w.p.text())
+    w.click_text("RDP", wait=1)
+    w.password(since)
+    time.sleep(3)
     f = w.shot("rdp-none")
     check("No RDP app found" in text_of(f) or where(f, "No RDP app"), "no such app here: it says where to point one", text_of(f)[:500])
 
@@ -258,7 +268,10 @@ open({str(WORK / "rdp.txt")!r}, "a").write("closed\\n")
     w.home()
     w.enter(H["id"])
     w.more_ways()
-    w.click_text("RDP", wait=5)
+    since = len(w.p.text())
+    w.click_text("RDP", wait=1)
+    w.password(since)
+    time.sleep(4)
     w.shot("rdp-client")
     t = (WORK / "rdp.txt").read_text() if (WORK / "rdp.txt").exists() else ""
     check("rdp port says: hello" in t and "/v:" in t, "the RDP app is started on the tunnel, and the host's RDP port answers through it", t)

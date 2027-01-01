@@ -56,12 +56,22 @@ def begin():
     check(c != 0 and "no provider called nope" in out, "a provider that isn't there is refused", out)
 
 
+WHO = ["cli", 0]
+
+
+def fresh():
+    """Another device: the server takes ten sign-ins in ten minutes from each."""
+    WHO[1] += 1
+    WHO[0] = f"cli{WHO[1]}"
+    quiet_config(WHO[0])
+
+
 def sign_in(how, mode="accept", t=40):
-    return cli("cli", "login", "--sso", "live", t=t, ORBITDESK_BROWSER=browser(how, mode))
+    return cli(WHO[0], "login", "--sso", "live", t=t, ORBITDESK_BROWSER=browser(how, mode))
 
 
 def signed_in():
-    return cli("cli", "whoami", quiet=True)[1].strip()
+    return cli(WHO[0], "whoami", quiet=True)[1].strip()
 
 
 @part
@@ -96,6 +106,7 @@ def not_let_in():
 @part
 def wrong_state():
     """The answer has a state the server never gave: the browser says so, the app goes on waiting and can be stopped."""
+    fresh()
     t0 = time.time()
     c, out = sign_in("go", "wrong-state", t=25)
     check("testperson" not in signed_in(), "a wrong state signs nobody in")
@@ -106,7 +117,13 @@ def wrong_state():
         check(c is None, f"{what}: the app still waits after 15 s (up to its 5 minutes)", out[-200:])
     c, out = sign_in("go")
     check(c == 0, "and a new try works right after", out[-200:])
-    cli("cli", "logout")
+    cli(WHO[0], "logout")
+    for _ in range(12):
+        c, out = sign_in("cancel")
+        if "Too many" in out:
+            break
+    note("one device asking again and again", out.strip()[-200:])
+    fresh()
 
 
 @part
@@ -115,6 +132,10 @@ def waits_five_minutes():
     t0 = time.time()
     c, out = sign_in("close", t=340)
     check(c not in (0, None), "left alone it ends by itself", f"{round(time.time() - t0)} s: {out.strip()[-200:]}")
+
+
+# The button of the server's page, in a browser window of this size and place: white on violet, which the reader of words misses.
+CONTINUE = (1145, 725)
 
 
 @part
@@ -134,7 +155,9 @@ def in_the_window():
         if re.fullmatch(r"\d{3}-?\d{3}|[A-Z0-9]{3,4}-[A-Z0-9]{3,4}", x[0]):
             code = x[0]
     note("code on the screen", code)
-    w.click_text("Continue with", wait=4)
+    until(lambda: where(w.shot("look"), "The app shows this code"), 15)
+    w.shot("sso-page")
+    w.at(*CONTINUE, wait=4)
     w.shot("sso-provider")
     w.click_text("Let in", wait=5)
     w.shot("sso-done")
@@ -154,8 +177,9 @@ def signed_in_of(n):
 def window_refused_and_cancelled():
     w = H["w"]
     H["idp"].mode = "accept"
-    w.click_text("Live check", wait=6)
-    w.click_text("Continue with", wait=4)
+    w.click_text("Live check", wait=4)
+    until(lambda: where(w.shot("look"), "The app shows this code"), 15)
+    w.at(*CONTINUE, wait=4)
     w.click_text("Refuse", wait=5)
     w.shot("sso-refused-page")
     w.front()
@@ -170,6 +194,7 @@ def window_refused_and_cancelled():
 @part
 def provider_gone():
     """The provider's own server is away."""
+    fresh()
     H["idp"].srv.shutdown()
     H["idp"].srv.server_close()
     c, out = sign_in("go")

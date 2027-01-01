@@ -125,6 +125,9 @@ class Win:
         type_text(hid)
         since = len(self.p.text())
         key("return", 1)
+        if not until(lambda: re.search(r"connected to", self.p.text()[since:]), 1.5) and self.find("Password Required", t=8):
+            type_text(PW)
+            key("return", 1)
         if not until(lambda: re.search(r"connected to", self.p.text()[since:]), t):
             shot("not-connected")
             raise RuntimeError(f"no session with {hid}; the window says: {self.words()[:400]}; the log: {self.p.text()[since:][-400:]}")

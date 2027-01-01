@@ -235,7 +235,8 @@ def server(**more):
 
 def quiet_config(name, **kv):
     """First start of a copy: nothing on the local network, no update check, English."""
-    cli(name, "set-password", PW, quiet=True)
+    c, out = cli(name, "set-password", PW, quiet=True)
+    assert c == 0, f"the program doesn't run: {out[-600:]}"
     change_config(name, **{**dict(lan_discovery=False, direct_access=False, check_updates=False, language="en"), **kv})
 
 

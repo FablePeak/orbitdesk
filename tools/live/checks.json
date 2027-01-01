@@ -48,6 +48,10 @@
   {
    "name": "lin-misc",
    "run": "python3 tools/live/lin_misc.py"
+  },
+  {
+   "name": "lin-cover",
+   "run": "python3 tools/live/lin_cover.py"
   }
  ],
  "windows": [
@@ -74,6 +78,10 @@
   {
    "name": "win-two",
    "run": "python tools/live/win_two.py"
+  },
+  {
+   "name": "win-cover",
+   "run": "python tools/live/win_cover.py"
   }
  ],
  "macos": [
@@ -84,6 +92,10 @@
   {
    "name": "mac-all",
    "run": "python3 tools/live/mac_all.py"
+  },
+  {
+   "name": "mac-cover",
+   "run": "python3 tools/live/mac_cover.py"
   }
  ],
  "bench": [
