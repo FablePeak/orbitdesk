@@ -1,2 +1,5 @@
-build-only
-lin-lock
+lin-ends-visitor
+lin-ends-host
+lin-ends-more
+lin-ends-old
+lin-rules

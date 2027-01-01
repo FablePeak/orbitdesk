@@ -255,6 +255,17 @@ def server(**more):
     raise RuntimeError("the server didn't start: " + SRV.text()[-500:])
 
 
+def lock_lines():
+    """The server's log lines about a lock."""
+    import sqlite3
+    db = next(p for p in (WORK / "srv").iterdir() if p.is_file() and p.read_bytes()[:15] == b"SQLite format 3")
+    c = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+    try:
+        return c.execute("SELECT id, action, peer_id, detail FROM audit WHERE action LIKE 'lock%' ORDER BY id").fetchall()
+    finally:
+        c.close()
+
+
 def quiet_config(name, **kv):
     """First start of a copy: nothing on the local network, no update check, English."""
     c, out = cli(name, "set-password", PW, quiet=True)

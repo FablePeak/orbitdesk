@@ -84,6 +84,22 @@
   {
    "name": "lin-echo",
    "run": "python3 tools/live/lin_echo.py"
+  },
+  {
+   "name": "lin-ends-visitor",
+   "run": "python3 tools/live/lin_ends.py +visitor +network"
+  },
+  {
+   "name": "lin-ends-host",
+   "run": "python3 tools/live/lin_ends.py +host"
+  },
+  {
+   "name": "lin-ends-more",
+   "run": "python3 tools/live/lin_ends.py +two +restart +privacy +locker"
+  },
+  {
+   "name": "lin-ends-old",
+   "run": "python3 tools/live/lin_ends.py +old +service"
   }
  ],
  "windows": [
@@ -154,6 +170,26 @@
   {
    "name": "win-clean",
    "run": "python tools/live/win_clean.py"
+  },
+  {
+   "name": "win-ends-one",
+   "run": "python tools/live/win_ends.py +one"
+  },
+  {
+   "name": "win-ends-two",
+   "run": "python tools/live/win_ends.py +two"
+  },
+  {
+   "name": "win-ends-service",
+   "run": "python tools/live/win_ends.py +service"
+  },
+  {
+   "name": "win-ends-quit",
+   "run": "python tools/live/win_ends.py +quit"
+  },
+  {
+   "name": "win-ends-black",
+   "run": "python tools/live/win_ends.py +black"
   }
  ],
  "macos": [
@@ -200,6 +236,66 @@
   {
    "name": "mac-cover",
    "run": "python3 tools/live/mac_cover.py"
+  },
+  {
+   "name": "mac-ends-off",
+   "run": "python3 tools/live/mac_ends.py +off"
+  },
+  {
+   "name": "mac-ends-disconnect",
+   "run": "python3 tools/live/mac_ends.py +disconnect"
+  },
+  {
+   "name": "mac-ends-killed",
+   "run": "python3 tools/live/mac_ends.py +killed"
+  },
+  {
+   "name": "mac-ends-told",
+   "run": "python3 tools/live/mac_ends.py +told"
+  },
+  {
+   "name": "mac-ends-hang",
+   "run": "python3 tools/live/mac_ends.py +hang"
+  },
+  {
+   "name": "mac-ends-there",
+   "run": "python3 tools/live/mac_ends.py +there"
+  },
+  {
+   "name": "mac-ends-quit",
+   "run": "python3 tools/live/mac_ends.py +quit"
+  },
+  {
+   "name": "mac-ends-term",
+   "run": "python3 tools/live/mac_ends.py +term"
+  },
+  {
+   "name": "mac-ends-termhost",
+   "run": "python3 tools/live/mac_ends.py +termhost"
+  },
+  {
+   "name": "mac-ends-ctrlc",
+   "run": "python3 tools/live/mac_ends.py +ctrlc"
+  },
+  {
+   "name": "mac-ends-black",
+   "run": "python3 tools/live/mac_ends.py +black"
+  },
+  {
+   "name": "mac-ends-restart",
+   "run": "python3 tools/live/mac_ends.py +restart"
+  },
+  {
+   "name": "mac-ends-oldvisitor",
+   "run": "python3 tools/live/mac_ends.py +oldvisitor"
+  },
+  {
+   "name": "mac-ends-oldhost",
+   "run": "python3 tools/live/mac_ends.py +oldhost"
+  },
+  {
+   "name": "mac-ends-agent",
+   "run": "python3 tools/live/mac_ends.py +agent"
   }
  ],
  "bench": [

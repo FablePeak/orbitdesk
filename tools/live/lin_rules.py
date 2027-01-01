@@ -307,11 +307,19 @@ def limits_of_the_host():
     free = measure("v-free")
     a.rule(max_fps="5")
     five = measure("v-five")
+    a.rule()
+    # Noise can't be made smaller than it is: for the quality, a picture with soft colours.
+    sh("pkill -f 'head -c 3000'; pkill -x xterm", quiet=True)
+    Proc(["ffplay", "-loglevel", "error", "-noborder", "-f", "lavfi", "-i", "mandelbrot=size=1200x800:rate=12"], "mandelbrot", dict(os.environ, DISPLAY=H["d"]))
+    time.sleep(4)
+    free2 = measure("v-free2")
     a.rule(max_quality="10")
     poor = measure("v-poor")
     a.rule()
     check(free[0] > 9 and 2 < five[0] <= 6, "at most 5 pictures a second: that many come", dict(without=free, five=five))
-    check(poor[1] < free[1] * 0.75, "highest quality 10: each picture weighs less", dict(KB_a_picture_without=free[1], with_it=poor[1]))
+    check(poor[1] < free2[1] * 0.75, "highest quality 10: each picture weighs less", dict(KB_a_picture_without=free2[1], with_it=poor[1]))
+    sh("pkill -x ffplay", quiet=True)
+    Proc(["xterm", "-geometry", "90x20+200+200", "-T", "target", "-e", f"stty -echo -icanon; cat > {WORK}/typed.txt"], "target", dict(os.environ, DISPLAY=H["d"]))
 
 
 @part
@@ -335,8 +343,11 @@ def only_while_the_window_is_open():
     H["p"].stop()
     w = Win("host", H["d"], PATH=H["env"]["PATH"])
     focus()
-    ok, v = typed()
-    check(ok, "the window is open: in", last(v) if not ok else "")
+    # The window that shows who is connected comes to the front, so the pointer and not the keys tells.
+    v = visitor("v", H["id"], "--move", "733,611", "--wait", "3", log="v-open")
+    at = until(lambda: "733" in on(H["d"], "xdotool getmouselocation")[1] and "611" in on(H["d"], "xdotool getmouselocation")[1], 15, 0.3)
+    v.done(20)
+    check(at, "the window is open: in", last(v))
     w.p.stop()
     change_config("host", only_window_open=False)
     H["p"], H["id"] = host("host", **H["env"])
