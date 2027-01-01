@@ -147,7 +147,7 @@
   },
   {
    "name": "lin-rpm",
-   "run": "python3 tools/live/lin_rpm.py"
+   "run": "ONLY=fedora python3 tools/live/lin_rpm.py"
   },
   {
    "name": "lin-old",
@@ -164,6 +164,10 @@
   {
    "name": "lin-lock-012",
    "run": "LIVE_HOST_012=1 python3 tools/live/lin_lock.py"
+  },
+  {
+   "name": "lin-deb",
+   "run": "ONLY='ubuntu|debian' python3 tools/live/lin_rpm.py"
   }
  ],
  "windows": [
@@ -380,6 +384,10 @@
   {
    "name": "mac-scaled",
    "run": "python3 tools/live/mac_scaled.py"
+  },
+  {
+   "name": "mac-cover-012",
+   "run": "LIVE_HOST_012=1 python3 tools/live/mac_cover.py"
   }
  ],
  "bench": [

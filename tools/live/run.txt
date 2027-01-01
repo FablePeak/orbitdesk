@@ -1,5 +1,2 @@
-lin-custom
-lin-old
-lin-cover-012
-lin-seen-follow-012
-lin-scaled-beside
+lin-rpm
+lin-deb
