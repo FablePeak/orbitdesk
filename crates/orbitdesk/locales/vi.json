@@ -66,6 +66,7 @@
   "error.host.loginRequired": "Máy đó chỉ cho người đã đăng nhập máy chủ của nó vào",
   "error.host.managedNoIncoming": "Máy đó không nhận phiên đến (do tổ chức của máy quản lý)",
   "error.host.noCamera": "Máy đó không có camera",
+  "error.host.notLocked": "Màn hình máy đó không khóa được",
   "error.host.noLinuxAccount": "Chưa nhập tài khoản Linux",
   "error.host.nobodyThere": "Không có ai ở máy đó để chấp nhận",
   "error.host.notAccepted": "Người bên kia không chấp nhận",

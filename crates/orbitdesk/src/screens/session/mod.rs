@@ -33,6 +33,7 @@ use self::term::Terminal;
 use self::tunnels::Tunnels;
 pub use self::files::size_words;
 pub use self::view::{file_sessions, sessions, windows};
+use super::job::Jobs;
 use super::store::{Place, Store};
 use crate::ui::{Toasts, motion};
 use crate::config::ViewOpts;
@@ -429,7 +430,7 @@ impl Session {
                 Event::Transfer { xfer, file, bytes, done, error } => {
                     self.browse(|f| f.progress(xfer, file, bytes, done, error))
                 }
-                Event::Forward { fwd, bound, error } => self.forwarded(fwd, bound, error),
+                Event::Forward { fwd, bound, error } => self.forwarded(store, fwd, bound, error),
                 Event::Tunnels(open) => self.tunnels.update(|t| t.connections = open),
                 other => {
                     match &other {
@@ -554,14 +555,21 @@ impl Session {
     }
 
     /// A forward was made or refused; Remote Desktop's starts the client.
-    fn forwarded(&self, fwd: Forward, bound: Option<u16>, error: Option<String>) {
+    fn forwarded(&self, store: Store, fwd: Forward, bound: Option<u16>, error: Option<String>) {
         let mut next = self.tunnels.get_untracked();
         let error = error.unwrap_or_else(|| t!("tunnels.failed").to_string());
         if let Some(port) = next.answered(fwd, bound, error) {
             let address = format!("127.0.0.1:{port}");
-            if !tunnels::start_client(&address) {
-                next.error = Some(t!("tunnels.noRdp", address = address).to_string());
-            }
+            let (table, asked) = (self.tunnels, address.clone());
+            Jobs::of(self.owner).run(
+                &store.core(),
+                async move { tokio::task::spawn_blocking(move || tunnels::start_client(&asked)).await },
+                move |started| {
+                    if !matches!(started, Some(Ok(true))) {
+                        table.update(|t| t.error = Some(t!("tunnels.noRdp", address = address).to_string()));
+                    }
+                },
+            );
         }
         self.tunnels.set(next);
     }

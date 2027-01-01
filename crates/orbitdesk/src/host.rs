@@ -1191,9 +1191,13 @@ async fn serve(
                                 let _ = act_tx.send((a, None));
                             } else {
                                 info!("{who} asks: {}", crate::actions::name(a));
-                                let t = act_tx.clone();
+                                let (t, who) = (act_tx.clone(), who.clone());
+                                // Goes on though the session ends, as it does right after "lock at the end".
                                 tokio::task::spawn_blocking(move || {
                                     let r = crate::actions::run(a);
+                                    if let Err(e) = &r {
+                                        warn!("{who}: {}: {e:#}", crate::actions::name(a));
+                                    }
                                     let _ = t.send((a, r.err().map(|e| format!("{e:#}"))));
                                 });
                             }
