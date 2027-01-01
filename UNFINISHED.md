@@ -15,6 +15,8 @@ full feature list and rounds.
 - Quality presets (Fast, Balanced, Best): built, not tuned on a real network.
 - Ctrl+Alt+Del: sends the keys, or the real secure attention sequence from the
   Windows service; not tested against a real login screen.
+- The Windows service and moving a copy for everyone: setting the service up
+  anew from an installer or from Settings was not run with a real service.
 - HTTPS / `wss://` behind a reverse proxy or Cloudflare tunnel: supported by
   `ORBITDESK_PUBLIC_URL`, not tested end to end.
 
@@ -957,6 +959,22 @@ computer is the graphics driver and the system libraries, not orbitdesk.
   Keeping the sound would take leaving Orbitdesk's own playing out of the
   recording: process loopback on Windows, a tap without this process on macOS,
   the other programs' streams on Linux.
+- The Windows service takes its settings from the account that set it up (see
+  SECURITY.md). To close that: the service keeps its settings under
+  `%ProgramData%`, which SYSTEM and administrators alone can write; turning it
+  on copies the account's ID and password there; Settings changes them through
+  an administrator prompt and the service reads them again; the account's own
+  settings no longer steer the service.
+- Until then the service's host follows links and junctions in the account's
+  settings folder, which adds nothing to what its settings already allow. A
+  look before each write can be raced, and Windows' redirection guard would
+  also stop the host following a person's own junctions in file transfers.
+  Both go with the change above.
+- A service that 0.1.2 or earlier set up from a folder others can change goes
+  on until somebody sets it up again, and an update of that copy leaves it
+  running the old version until Windows restarts.
+- Upgrading with the `.msi` removes the service and registers it again, and
+  with `SERVICE=0` leaves none.
 - `orbitdesk direct-access on|off` changes the saved setting, but a `orbitdesk host`
   that is already running keeps its old setting until it restarts. The
   toggle in Settings → Network takes effect at once.

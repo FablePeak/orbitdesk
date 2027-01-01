@@ -76,6 +76,8 @@ mod privacy;
 mod recording;
 mod resolution;
 #[cfg(windows)]
+mod rights;
+#[cfg(windows)]
 mod sas;
 mod service;
 mod sso;

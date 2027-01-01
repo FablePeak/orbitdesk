@@ -33,6 +33,43 @@ pub struct Status {
     pub running: bool,
     /// Where it is installed (unit or plist file, or the service name).
     pub location: String,
+    /// Windows: others than an administrator can change the program it runs.
+    pub exposed: bool,
+}
+
+/// How the service can be turned on from this copy of the program.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+// Elsewhere than Windows it is always as it is.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Way {
+    /// As it is.
+    #[default]
+    Here,
+    /// A copy installed for one person, where their programs can change it:
+    /// it has to move to where only an administrator can.
+    ForEveryone,
+    /// Such a place, and no installer beside the program to move it.
+    Installer,
+}
+
+/// Which of these this copy is.
+pub fn way() -> Way {
+    #[cfg(windows)]
+    if let Ok(exe) = exe() {
+        if crate::rights::others_can_change(&exe) {
+            return if exe.with_file_name("uninstall.exe").exists() { Way::ForEveryone } else { Way::Installer };
+        }
+    }
+    Way::Here
+}
+
+/// What the service is and how it can be turned on: what Settings shows.
+pub fn look(_core: &crate::core::Core) -> (Status, Way) {
+    #[cfg(test)]
+    if let Some(found) = _core.state.lock().unwrap().service.clone() {
+        return found;
+    }
+    (status(), way())
 }
 
 impl std::fmt::Display for Status {
@@ -40,7 +77,11 @@ impl std::fmt::Display for Status {
         if !self.installed {
             return write!(f, "not installed");
         }
-        write!(f, "installed ({}), {}", self.location, if self.running { "running" } else { "not running" })
+        write!(f, "installed ({}), {}", self.location, if self.running { "running" } else { "not running" })?;
+        if self.exposed {
+            write!(f, ", from a folder that others can change: set it up again")?;
+        }
+        Ok(())
     }
 }
 
@@ -67,10 +108,19 @@ pub fn cli(args: &[String]) -> Result<()> {
             }
             #[cfg(target_os = "linux")]
             let msg = linux::install(system.as_ref())?;
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
+            let msg = {
+                // From the installer, for a copy that moved: the settings it
+                // had.
+                let given = args.iter().position(|a| a == "--config-dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+                win::install(given.as_deref(), true)?
+            };
+            #[cfg(not(any(target_os = "linux", windows)))]
             let msg = install()?;
             println!("{msg}");
         }
+        #[cfg(windows)]
+        Some("repair") => println!("{}", win::repair()?),
         Some("uninstall") => println!("{}", uninstall()?),
         Some("start") => println!("{}", start()?),
         Some("stop") => println!("{}", stop()?),
@@ -93,14 +143,13 @@ fn config_dir_env() -> Option<PathBuf> {
     std::env::var_os("ORBITDESK_CONFIG_DIR").map(PathBuf::from)
 }
 
-/// Install for the current user and start it.
+/// Install for the current user and start it. (Windows: `win::install`.)
+#[cfg(not(windows))]
 pub fn install() -> Result<String> {
     #[cfg(target_os = "linux")]
     return linux::install(None);
     #[cfg(target_os = "macos")]
     return mac::install();
-    #[cfg(windows)]
-    return win::install();
     #[allow(unreachable_code)]
     {
         bail!("installing a service isn't supported on this system")
@@ -161,12 +210,10 @@ pub fn status() -> Status {
 /// and wait for it.
 #[cfg(windows)]
 pub fn run_elevated(what: &str) -> Result<()> {
-    let exe = exe()?;
-    let ps = format!(
-        "$p = Start-Process -FilePath '{}' -ArgumentList 'service','{}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
-        exe.display().to_string().replace('\'', "''"),
-        what
-    );
+    if cfg!(test) {
+        bail!("not in a test");
+    }
+    let ps = elevation(&exe()?, what, &crate::config::dir());
     let st = crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags_hidden()
@@ -174,6 +221,77 @@ pub fn run_elevated(what: &str) -> Result<()> {
         .context("can't start PowerShell")?;
     if !st.success() {
         bail!("the change was cancelled or failed");
+    }
+    Ok(())
+}
+
+/// The PowerShell line that runs `orbitdesk service <what>` as administrator.
+/// That half may run as another account, which has a settings folder of its
+/// own and none of this one's environment (`ORBITDESK_CONFIG_DIR`): so an
+/// install is told whose settings it is for.
+#[cfg(windows)]
+fn elevation(exe: &std::path::Path, what: &str, settings: &std::path::Path) -> String {
+    let mut line = format!("service {what}");
+    if what == "install" {
+        // One argument each, as Start-Process only puts spaces between them.
+        // A backslash before the closing quote would take the quote with it.
+        let folder = in_full(settings).display().to_string();
+        let doubled = "\\".repeat(folder.len() - folder.trim_end_matches('\\').len());
+        line = format!("{line} --config-dir \"{folder}{doubled}\"");
+    }
+    format!(
+        "$p = Start-Process -FilePath {} -ArgumentList {} -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
+        powershell_string(&exe.display().to_string()),
+        powershell_string(&line),
+    )
+}
+
+/// `text` as PowerShell reads it back: between single quotes, where only a
+/// quote means anything, the typographic ones included.
+#[cfg(windows)]
+fn powershell_string(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// A folder as another program is told it: from its drive down, without a
+/// separator at the end.
+#[cfg(windows)]
+fn in_full(folder: &std::path::Path) -> PathBuf {
+    std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()).components().collect()
+}
+
+/// Moves this copy, installed for one person, to where only an administrator
+/// changes it, and turns the service on there with these settings. That is the
+/// installer's work, which asks Windows for an administrator itself. When it
+/// works it ends this program and opens the other one, so what comes back from
+/// here is why nothing changed.
+#[cfg(windows)]
+pub fn move_to_everyone() -> Result<()> {
+    if cfg!(test) {
+        bail!("not in a test");
+    }
+    // Not `exe()`: the installer compares folders as Windows lists them.
+    let app = std::env::current_exe().context("can't find this program's path")?;
+    let result = std::env::temp_dir().join(format!("orbitdesk-move-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&result);
+    let done = std::process::Command::new(app.with_file_name("uninstall.exe"))
+        .arg("/TOEVERYONE")
+        .arg(format!("/CONFIG={}", in_full(&crate::config::dir()).display()))
+        .arg(format!("/RESULT={}", result.display()))
+        .status()
+        .context("can't start the installer")?;
+    if !done.success() {
+        let why = std::fs::read_to_string(&result).unwrap_or_else(|_| "the installer stopped with an error".into());
+        let _ = std::fs::remove_file(&result);
+        bail!(why);
     }
     Ok(())
 }
@@ -503,7 +621,7 @@ mod linux {
         }
         let running = Command::new("systemctl").args(&args).status().is_ok_and(|s| s.success());
         let location = if user { user_unit_path() } else { system_unit_path() }.display().to_string();
-        Status { installed: true, running, location }
+        Status { installed: true, running, location, exposed: false }
     }
 }
 
@@ -582,7 +700,7 @@ mod mac {
         let running = domain()
             .and_then(|d| run("launchctl", &["print", &format!("{d}/{MAC_LABEL}")]))
             .is_ok_and(|o| o.contains("state = running"));
-        Status { installed: true, running, location: path.display().to_string() }
+        Status { installed: true, running, location: path.display().to_string(), exposed: false }
     }
 }
 
@@ -594,11 +712,18 @@ mod mac {
 #[cfg(windows)]
 pub mod win {
     use super::*;
-    use std::{ffi::OsString, os::windows::ffi::OsStrExt, path::Path, sync::mpsc, time::Duration};
+    use std::{
+        ffi::{OsStr, OsString},
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::Path,
+        sync::mpsc,
+        time::Duration,
+    };
     use windows::{
         core::{PCWSTR, PWSTR},
         Win32::{
-            Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT},
+            Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL, WAIT_TIMEOUT},
+            UI::Shell::CommandLineToArgvW,
             Security::{DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TokenPrimary, TokenSessionId, TOKEN_ALL_ACCESS},
             System::{
                 RemoteDesktop::WTSGetActiveConsoleSessionId,
@@ -667,22 +792,69 @@ pub mod win {
         let _ = std::process::Command::new(crate::actions::system_program("reg.exe")).args(args).creation_flags_hidden().status();
     }
 
-    pub fn install() -> Result<String> {
+    /// A service's command line, taken apart as Windows does it: the program,
+    /// and the settings folder after `--config-dir`.
+    pub fn of_command(command: &OsStr) -> (PathBuf, Option<PathBuf>) {
+        let wide: Vec<u16> = command.encode_wide().chain(Some(0)).collect();
+        let mut count = 0;
+        let list = unsafe { CommandLineToArgvW(PCWSTR(wide.as_ptr()), &mut count) };
+        if list.is_null() {
+            return Default::default();
+        }
+        let args: Vec<OsString> =
+            unsafe { std::slice::from_raw_parts(list, count.max(0) as usize) }.iter().map(|a| OsString::from_wide(unsafe { a.as_wide() })).collect();
+        unsafe { LocalFree(Some(HLOCAL(list.cast()))) };
+        let program = args.first().map(PathBuf::from).unwrap_or_default();
+        let settings = args.iter().position(|a| a == "--config-dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+        (program, settings)
+    }
+
+    /// The settings a service is registered with: what `ORBITDESK_CONFIG_DIR`
+    /// says; else those it already has, so that the computer keeps its ID and
+    /// password; else those given; else this account's.
+    pub fn settings_dir(said: Option<OsString>, there: Option<PathBuf>, given: Option<&Path>) -> PathBuf {
+        let folder = said.map(PathBuf::from).or(there).or_else(|| given.map(Path::to_path_buf)).unwrap_or_else(crate::config::dir);
+        // The service starts in the system folder.
+        in_full(&folder)
+    }
+
+    /// The command line of the service that is there.
+    fn command(m: &ServiceManager) -> Option<OsString> {
+        let svc = m.open_service(NAME, ServiceAccess::QUERY_CONFIG).ok()?;
+        svc.query_config().ok().map(|c| c.executable_path.into_os_string())
+    }
+
+    /// Registers the service to run this program, or changes the one that is
+    /// there to; `given` are the settings for a new one. With `start` it is
+    /// started from here, and one that was running is stopped first.
+    pub fn install(given: Option<&Path>, start: bool) -> Result<String> {
+        let exe = exe()?;
+        // It runs as SYSTEM: what others can put in its place would too. What
+        // is there already is left as it is.
+        if crate::rights::others_can_change(&exe) {
+            bail!(
+                "{} is where programs without an administrator's rights can change it, so a service can't run from here. Install it for everyone, in Program Files, and turn the service on there.",
+                exe.display()
+            );
+        }
         let m = manager(true)?;
+        let there = command(&m).and_then(|c| of_command(&c).1);
+        let settings = settings_dir(std::env::var_os("ORBITDESK_CONFIG_DIR"), there, given);
         let info = ServiceInfo {
             name: OsString::from(NAME),
             display_name: OsString::from("Orbitdesk remote desktop"),
             service_type: ServiceType::OWN_PROCESS,
             start_type: ServiceStartType::AutoStart,
             error_control: ServiceErrorControl::Normal,
-            executable_path: exe()?,
+            executable_path: exe,
             // The app's settings folder, so the computer keeps its ID.
-            launch_arguments: vec!["service".into(), "run".into(), "--config-dir".into(), crate::config::dir().into_os_string()],
+            launch_arguments: vec!["service".into(), "run".into(), "--config-dir".into(), settings.into_os_string()],
             dependencies: vec![],
             account_name: None,
             account_password: None,
         };
         let access = ServiceAccess::QUERY_STATUS | ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::CHANGE_CONFIG;
+        let was_running = status().running;
         let service_there = m.open_service(NAME, ServiceAccess::QUERY_STATUS).is_ok();
         let svc = match m.open_service(NAME, access) {
             Ok(s) => {
@@ -698,8 +870,33 @@ pub mod win {
             set_machine_dword(KEPT, Some(sas_to_keep(service_there, machine_dword(SETTING.0, SETTING.1))));
         }
         set_machine_dword(SETTING, Some(3));
+        if !start {
+            return Ok(format!("installed the {NAME} service"));
+        }
+        // One that runs still runs what it did: end it first.
+        if was_running {
+            let _ = svc.stop();
+            for _ in 0..30 {
+                if svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
         let _ = svc.start::<&str>(&[]);
         Ok(format!("installed the {NAME} service and started it"))
+    }
+
+    /// Registers the service anew from this program when the one it runs can be
+    /// changed by others than an administrator, with the settings it has: what
+    /// an installer for everyone does. One that was running is started again,
+    /// from here.
+    pub fn repair() -> Result<String> {
+        let now = status();
+        if !now.exposed {
+            return Ok(format!("the {NAME} service can stay as it is"));
+        }
+        install(None, now.running)
     }
 
     pub fn uninstall() -> Result<String> {
@@ -741,7 +938,8 @@ pub mod win {
         let Ok(m) = manager(false) else { return Status::default() };
         let Ok(svc) = m.open_service(NAME, ServiceAccess::QUERY_STATUS) else { return Status::default() };
         let running = svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Running);
-        Status { installed: true, running, location: format!("Windows service \"{NAME}\"") }
+        let exposed = command(&m).is_some_and(|c| crate::rights::others_can_change(&of_command(&c).0));
+        Status { installed: true, running, location: format!("Windows service \"{NAME}\""), exposed }
     }
 
     define_windows_service!(ffi_service_main, service_main);
@@ -925,6 +1123,54 @@ mod tests {
         assert_eq!(sas_after(Some(sas_to_keep(true, Some(3))), Some(3)), Some(None));
         assert_eq!(sas_after(None, Some(3)), Some(None));
         assert_eq!(sas_after(None, Some(1)), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_service_keeps_the_settings_it_has() {
+        use super::win::{command_line, of_command, settings_dir};
+        use std::{ffi::OsStr, path::Path};
+        let (exe, dir) = (Path::new(r"\\?\C:\Users\A B\AppData\Local\Programs\Orbitdesk\orbitdesk.exe"), Path::new(r"C:\Users\A B\AppData\Roaming\orbitdesk"));
+        let as_printed = command_line(exe, dir);
+        assert_eq!(of_command(OsStr::new(&as_printed)), (exe.to_path_buf(), Some(dir.to_path_buf())));
+        // As the system writes one whose paths have no spaces.
+        let bare = r"C:\Apps\orbitdesk.exe service run --config-dir C:\Settings";
+        assert_eq!(of_command(OsStr::new(bare)), (PathBuf::from(r"C:\Apps\orbitdesk.exe"), Some(PathBuf::from(r"C:\Settings"))));
+
+        let there = Some(PathBuf::from(r"C:\Its own"));
+        let given = Path::new(r"C:\Given");
+        assert_eq!(settings_dir(Some(r"C:\Said".into()), there.clone(), Some(given)), Path::new(r"C:\Said"));
+        assert_eq!(settings_dir(None, there, Some(given)), Path::new(r"C:\Its own"));
+        assert_eq!(settings_dir(None, None, Some(given)), given);
+        assert_eq!(settings_dir(None, None, None), crate::config::dir());
+    }
+
+    /// The line is read by PowerShell itself, with its Start-Process stood in
+    /// for (and no `-Verb RunAs` left, should that ever fail), and what it
+    /// would hand on is taken apart as the program started would.
+    #[cfg(windows)]
+    #[test]
+    fn the_administrators_half_is_told_whose_settings() {
+        use std::{ffi::OsStr, path::Path};
+        let read = |exe: &str, folder: &str| {
+            let line = super::elevation(Path::new(exe), "install", Path::new(folder));
+            let quiet = line.replace(" -Verb RunAs", "");
+            assert_ne!(line, quiet);
+            let stand_in = "function Start-Process($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru) { \
+                [Console]::Out.Write((([int[]][char[]]\"$FilePath|$ArgumentList\") -join ',')); [pscustomobject]@{ ExitCode = 0 } }; ";
+            let said = crate::actions::powershell().args(["-NoProfile", "-NonInteractive", "-Command", &format!("{stand_in}{quiet}")]).output().unwrap();
+            assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
+            let units: Vec<u16> = String::from_utf8_lossy(&said.stdout).trim().split(',').map(|n| n.parse().unwrap()).collect();
+            let said = String::from_utf16(&units).unwrap();
+            let (program, arguments) = said.split_once('|').unwrap();
+            assert_eq!(program, exe);
+            super::win::of_command(OsStr::new(&format!("orbitdesk.exe {arguments}"))).1
+        };
+        let exe = r"C:\Users\O'Neil\Not There\orbitdesk.exe";
+        for folder in [r"C:\Users\A B\AppData\Roaming\orbitdesk", r"C:\Users\O'Neil\AppData\Roaming\orbitdesk", "C:\\Users\\O\u{2019}Neil; $x\\orbitdesk", r"D:\"] {
+            assert_eq!(read(exe, folder), Some(PathBuf::from(folder)), "{folder}");
+        }
+        assert!(!super::elevation(Path::new(exe), "uninstall", Path::new(r"C:\Settings")).contains("--config-dir"));
     }
 
     #[test]

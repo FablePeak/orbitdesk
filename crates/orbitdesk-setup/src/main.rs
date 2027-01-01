@@ -25,6 +25,9 @@
 //! install is done, also after `/S` and also when it failed (what was there runs
 //! again), unless `/NORUN` says not to; `/TRAY` opens it in the tray, which is
 //! what the app asks for when it updates itself from there.
+//!
+//! The app of a copy installed for one person asks its uninstaller to move it
+//! for everyone (`/TOEVERYONE`), where a service may run from.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -112,6 +115,8 @@ pub struct Install {
     /// Set on the copy started as administrator: write any error to this
     /// file for the window that started it.
     pub result: Option<PathBuf>,
+    /// The settings for a service that isn't there yet.
+    pub config: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,12 +127,25 @@ pub enum Action {
         /// As for [`Install::result`].
         result: Option<PathBuf>,
     },
+    /// A copy installed for one person moves to an install for everyone, with
+    /// the service.
+    Move {
+        /// The half that runs as administrator.
+        promote: bool,
+        /// As for [`Install::config`], [`Install::desktop`] and
+        /// [`Install::result`].
+        config: Option<PathBuf>,
+        desktop: bool,
+        result: Option<PathBuf>,
+    },
 }
 
 /// Reads the command line (without the program name).
 pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
     let mut install = Install { open: true, ..Install::default() };
     let mut uninstall = !installer;
+    // `Some(true)` for the administrator's half.
+    let mut moving = None;
     for arg in args {
         let upper = arg.to_ascii_uppercase();
         let value = |prefix: &str| (upper.starts_with(prefix)).then(|| arg[prefix.len()..].trim_matches('"').to_string());
@@ -143,16 +161,23 @@ pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
             "/NORUN" => install.open = false,
             "/TRAY" => install.tray = true,
             "/UNINSTALL" => uninstall = true,
+            "/TOEVERYONE" if !installer => moving = Some(false),
+            "/PROMOTE" if !installer => moving = Some(true),
             _ => {
                 if let Some(d) = value("/D=") {
                     install.dir = Some(PathBuf::from(d));
                 } else if let Some(r) = value("/RESULT=") {
                     install.result = Some(PathBuf::from(r));
+                } else if let Some(c) = value("/CONFIG=") {
+                    install.config = Some(PathBuf::from(c));
                 } else {
                     return Err(format!("Unknown option: {arg}\n\n{USAGE}"));
                 }
             }
         }
+    }
+    if let Some(promote) = moving {
+        return Ok(Action::Move { promote, config: install.config, desktop: install.desktop, result: install.result });
     }
     if uninstall {
         return Ok(Action::Uninstall { silent: install.silent, result: install.result });
@@ -186,6 +211,20 @@ pub fn elevated_args(i: &Install, result: &std::path::Path, installer: bool) -> 
     }
     if let Some(d) = &i.dir {
         a.push(quote(&format!("/D={}", d.display())));
+    }
+    a.push(quote(&format!("/RESULT={}", result.display())));
+    a.join(" ")
+}
+
+/// The command line for the administrator's half of a move.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn promote_args(config: Option<&std::path::Path>, desktop: bool, result: &std::path::Path) -> String {
+    let mut a = vec!["/PROMOTE".to_string()];
+    if desktop {
+        a.push("/DESKTOP".into());
+    }
+    if let Some(c) = config {
+        a.push(quote(&format!("/CONFIG={}", c.display())));
     }
     a.push(quote(&format!("/RESULT={}", result.display())));
     a.join(" ")
@@ -229,6 +268,11 @@ fn main() {
         }
         Ok(Action::Install(i)) => ui::run(i),
         Ok(Action::Uninstall { silent, result }) => ops::uninstall_main(silent, result),
+        Ok(Action::Move { promote: true, config, desktop, result }) => match ops::promote(config, desktop) {
+            Ok(()) => 0,
+            Err(e) => ops::report(result.as_deref(), &e),
+        },
+        Ok(Action::Move { config, result, .. }) => ops::move_to_everyone(config, result.as_deref()),
         Err(e) => {
             ui::message(&e, true);
             2
@@ -270,6 +314,20 @@ mod tests {
         let parsed: Vec<String> = vec!["/S".into(), "/ALLUSERS".into(), "/DESKTOP".into(), "/D=C:\\My Apps\\Orbitdesk".into()];
         let Ok(Action::Install(back)) = parse(&parsed, true) else { panic!() };
         assert_eq!(back.dir, i.dir);
+    }
+
+    #[test]
+    fn only_the_uninstaller_moves_a_copy_for_everyone() {
+        let asked = args(&["/TOEVERYONE", "/CONFIG=C:\\Users\\A B\\orbitdesk", "/RESULT=C:\\Temp\\r.txt"]);
+        let config = Some(PathBuf::from("C:\\Users\\A B\\orbitdesk"));
+        let result = Some(PathBuf::from("C:\\Temp\\r.txt"));
+        assert_eq!(parse(&asked, false), Ok(Action::Move { promote: false, config: config.clone(), desktop: false, result: result.clone() }));
+        assert!(parse(&asked, true).is_err());
+        // And what it hands its administrator's half.
+        let line = promote_args(config.as_deref(), true, result.as_deref().unwrap());
+        assert_eq!(line, "/PROMOTE /DESKTOP \"/CONFIG=C:\\Users\\A B\\orbitdesk\" /RESULT=C:\\Temp\\r.txt");
+        let half = args(&["/PROMOTE", "/DESKTOP", "/CONFIG=C:\\Users\\A B\\orbitdesk", "/RESULT=C:\\Temp\\r.txt"]);
+        assert_eq!(parse(&half, false), Ok(Action::Move { promote: true, config, desktop: true, result }));
     }
 
     #[test]

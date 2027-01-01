@@ -210,6 +210,9 @@ pub struct State {
     /// Tests stand in a sound system that doesn't answer.
     #[cfg(test)]
     pub sound_hangs: bool,
+    /// Tests stand in a service, which they can't register.
+    #[cfg(test)]
+    pub service: Option<(crate::service::Status, crate::service::Way)>,
 }
 
 pub struct SwitchToken {
@@ -303,6 +306,8 @@ impl Core {
                 restarted: false,
                 #[cfg(test)]
                 sound_hangs: false,
+                #[cfg(test)]
+                service: None,
             }),
             to_server: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
