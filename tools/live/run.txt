@@ -1,1 +1,3 @@
-win-msi-from-outside
+win-msi-repair-user
+win-msi-repair-kept
+win-msi-repair-window

@@ -242,6 +242,14 @@
    "run": "python tools/live/win_everyone.py msi +watched_old"
   },
   {
+   "name": "win-msi-repair-kept",
+   "run": "python tools/live/win_everyone.py msi +repaired_with_the_restart_put_off_in_the_package"
+  },
+  {
+   "name": "win-msi-repair-window",
+   "run": "python tools/live/win_everyone.py msi +repaired_with_a_window"
+  },
+  {
    "name": "win-msi-repair-user",
    "run": "python tools/live/win_everyone.py msi +repaired_by_an_ordinary_account"
   },

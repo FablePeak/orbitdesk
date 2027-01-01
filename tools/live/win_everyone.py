@@ -846,6 +846,9 @@ if KIND == "msi":
                 if TRY and TRY[1] != str(k):
                     continue
                 what = f"repaired by an ordinary account, {n}, " + ("a service there" if with_service else "no service there")
+                if with_service:
+                    # Without it Windows restarts the machine at once, /norestart or not: see `watched`.
+                    more += " REBOOT=ReallySuppress"
                 c, out = said(f'start /wait msiexec /fa {code} /qn /norestart {more} /l*v "%USERPROFILE%\\repair.log"', 120)
                 time.sleep(8)
                 log = V.HOME / "repair.log"
@@ -930,6 +933,42 @@ if KIND == "msi":
         s = service()
         check(done and not wants and not stopped, f"{what}: the computer isn't restarted", (done, wants and wants.group(0), stopped))
         check(s and s["state"] == "Running" and s["dir"] == before["dir"], f"{what}: the service runs as before", (before, s))
+        be(WHO, "me")
+
+    @part
+    def repaired_with_the_restart_put_off_in_the_package():
+        """The same repair, with one line more in the .msi: REBOOT=ReallySuppress in its Property table."""
+        what = "a plain repair by an ordinary account while the service runs, the .msi says REBOOT=ReallySuppress itself"
+        shutil.copy(PUB / "new.msi", PUB / "kept.msi")
+        c, out = ps("$i = New-Object -ComObject WindowsInstaller.Installer; $d = $i.OpenDatabase('" + str(PUB / "kept.msi") + "', 1); $v = $d.OpenView('INSERT INTO `Property` (`Property`, `Value`) VALUES (''REBOOT'', ''ReallySuppress'')'); $v.Execute(); $v.Close(); $d.Commit(); $v = $d.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''REBOOT'''); $v.Execute(); $v.Fetch().StringData(1)")
+        check("ReallySuppress" in out, "the line is in the .msi", (c, out[-300:]))
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine", 60)
+        V.clean()
+        SYS.mkdir(parents=True, exist_ok=True)
+        (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
+        check(msi("kept.msi", "SERVICE=1") == 0 and service(), "that .msi is installed, with the service", service())
+        before = service()
+        c, out = said(f'start /wait msiexec /fa {product()} /qn /l*v "%USERPROFILE%\\repair.log"', 120)
+        time.sleep(20)
+        s = service()
+        check(s and s["state"] == "Running" and s["dir"] == before["dir"], f"{what}: the computer goes on, and so does the service", (c, before, s))
+        c = msi("kept.msi", do="/x")
+        check(c in (0, 3010) and not service(), f"{what}: and it can be removed", (c, service()))
+        be(WHO, "me")
+
+    @part
+    def repaired_with_a_window():
+        """The same repair with Windows Installer's own window, which asks before it restarts."""
+        be(PLAIN, "me")
+        as_person("mkdir %USERPROFILE%\\mine", 60)
+        new_msi("SERVICE=1")
+        as_person(f'start "" msiexec /fa {product()} /qb')
+        for n in range(4):
+            time.sleep(8)
+            shot(f"repair-asks-{n}")
+            note(f"repaired by an ordinary account with a window, after {8 * (n + 1)} s", [x[3] for x in windows() if re.search(r"Orbitdesk|Installer", x[3])])
+        sh("taskkill /F /IM msiexec.exe", quiet=True)
         be(WHO, "me")
 
     @part
