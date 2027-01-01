@@ -1,5 +1,5 @@
 """Voice calls and the computer's own sound together: nobody hears themselves, a second visitor hears nothing of a call, the sound is back after it, and the host's recording has both voices."""
-import array, math, struct
+import array, http.cookiejar, math, struct, urllib.parse, urllib.request
 import lin_voice as V
 from lin_voice import H, level, tone, sound_server, press_host, steady
 import live
@@ -12,14 +12,32 @@ VIS, VIS2, HOST = ("vis", "spk.monitor"), ("vis2", "spk.monitor"), ("host", "spk
 packages("ffmpeg")
 
 
+def strategy():
+    """The admin at the console: every device records what comes in."""
+    b = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    base = f"http://{SERVER}"
+    csrf = lambda t: re.search(r'name="csrf" value="([^"]+)"', t).group(1)
+    get = lambda p: b.open(base + p).read().decode()
+
+    def post(p, page, **f):
+        r = b.open(base + p, urllib.parse.urlencode(dict(f, csrf=csrf(get(page)))).encode())
+        return r.geturl(), r.read().decode()
+
+    post("/login", "/login", username="admin", password="live-admin-pass-9")
+    post("/account/password", "/account/password", current="live-admin-pass-9", new="live-admin-pass-10", new2="live-admin-pass-10")
+    i = int(re.search(r"/strategies/(\d+)", post("/strategies", "/strategies", name="records")[0]).group(1))
+    post(f"/strategies/{i}/save", f"/strategies/{i}", name="records", record_incoming="1")
+    return post("/strategies/default", "/strategies", strategy=str(i))[1]
+
+
 @part
 def begin():
     check(install_app(), "installed")
     server()
+    t = strategy()
+    check("Server default saved" in t, "the admin has every device record what comes in", re.sub(r"<[^>]+>", " ", t)[:300])
     check(all([sound_server(s) for s in ("host", "vis", "vis2")]), "three computers with sound of their own")
     H["ps"] = {s: f"unix:{WORK}/pulse-{s}/native" for s in ("host", "vis", "vis2")}
-    # The strategy of an organization that records what comes in, as if the server had sent it.
-    quiet_config("host", managed=dict(record_incoming=True))
     H["A"] = Win("host", xvfb(73), PULSE_SERVER=H["ps"]["host"])
     until(lambda: config("host").get("last_id"), 20)
     H["id"] = config("host")["last_id"]

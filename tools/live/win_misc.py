@@ -158,6 +158,25 @@ def pages():
 
 
 @part
+def folder_of_recordings():
+    """Settings, General: Open folder."""
+    w = Win("folder")
+    w.click(36, w.size()[1] - 101, wait=1.5)
+    if not w.click_text("Open folder", must=False, t=3):
+        u.SetCursorPos(w.origin()[0] + 700, w.origin()[1] + 400)
+        for _ in range(8):
+            u.mouse_event(0x800, 0, 0, C.c_ulong(-360 & 0xFFFFFFFF), 0)
+            time.sleep(0.3)
+        w.click_text("Open folder", must=False, t=3)
+    got = until(lambda: [x for x in windows() if x[2] == "CabinetWClass"], 15, 0.5)
+    shot("misc-folder")
+    check(got and "rec-folder" in got[0][3], "Open folder shows the folder of the recordings", got)
+    for x in got or []:
+        u.PostMessageW(x[0], 0x10, 0, 0)
+    w.p.kill()
+
+
+@part
 def wake():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)

@@ -49,6 +49,19 @@ def names_and_this_computers_screen():
             # The computer itself stands above its name.
             w.at(p[0], p[1] - up, wait=2.2)
         picked[n] = front(w.shot(f"plate-{me}-in-front")) == me
+    # Where does a click on one at the back reach it? Down its middle, from above it to its name.
+    for n in ("Server room", "Accounts", "Warehouse 2"):
+        p = where(w.shot("look"), n)
+        if not p:
+            continue
+        me, got = str(NAMES.index(n) + 1), []
+        for up in range(110, -11, -10):
+            w.at(p[0], p[1] - up, wait=1.5)
+            got.append((up, front(w.shot("look"))))
+            if got[-1][1] == me:
+                break
+        note(f"clicks above the name {n} ({me}), at {p}: how far above, and who is in front then", got)
+        shot_ = w.shot(f"plate-grid-{me}")
     check(len(picked) >= 5 and sum(picked.values()) >= len(picked) - 1, "a click on a computer brings it to the front", picked)
     check(all(names_work.values()), "a click on a computer's name does so too", names_work)
     w.p.stop()

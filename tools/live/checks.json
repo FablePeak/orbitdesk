@@ -118,6 +118,10 @@
   {
    "name": "win-p13",
    "run": "python tools/live/win_p13.py"
+  },
+  {
+   "name": "win-clean",
+   "run": "python tools/live/win_clean.py"
   }
  ],
  "macos": [
