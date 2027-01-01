@@ -67,6 +67,10 @@ for l in sys.stdin:
     elif w[0] == "click":
         for d in (True, False):
             s.NotifyPointerButton(272, d); time.sleep(0.05)
+    elif w[0] == "chord":
+        for d, ks in ((True, w[1:]), (False, w[:0:-1])):
+            for k in ks:
+                s.NotifyKeyboardKeycode(dbus.UInt32(int(k)), d); time.sleep(0.05)
     elif w[0] == "key":
         for d in (True, False):
             s.NotifyKeyboardKeycode(dbus.UInt32(int(w[1])), d); time.sleep(0.04)
@@ -133,7 +137,7 @@ def empty():
 
 @part
 def begin():
-    packages(*BASE, "gnome-shell", "gnome-session-bin", "xdg-desktop-portal", "xdg-desktop-portal-gnome", "pipewire", "wireplumber", "pipewire-bin", "python3-dbus", "python3-gi", "gir1.2-gtk-4.0", "gsettings-desktop-schemas", "adwaita-icon-theme", "libglib2.0-bin", "fonts-cantarell", "dbus-user-session")
+    packages(*BASE, "gnome-shell", "gnome-session-bin", "xdg-desktop-portal", "xdg-desktop-portal-gnome", "pipewire", "wireplumber", "pipewire-bin", "python3-dbus", "python3-gi", "gir1.2-gtk-4.0", "gsettings-desktop-schemas", "adwaita-icon-theme", "libglib2.0-bin", "fonts-cantarell", "dbus-user-session", "xwayland")
     check(install_app(), "installed")
     c = sh(f"cargo build --release --manifest-path {(ROOT / 'tools/live/hands/Cargo.toml').as_posix()}", 500)
     check(c[0] == 0, "the visitor's hands are built", c[1][-300:])
@@ -150,7 +154,7 @@ def begin():
     for p in ("pipewire", "wireplumber"):
         Proc([p], p, e)
     time.sleep(1)
-    H["shell"] = Proc(["gnome-shell", "--headless", "--wayland", "--no-x11", "--unsafe-mode", "--virtual-monitor", f"{SIZE[0]}x{SIZE[1]}"], "gnome-shell", e)
+    H["shell"] = Proc(["gnome-shell", "--headless", "--wayland", "--unsafe-mode", "--virtual-monitor", f"{SIZE[0]}x{SIZE[1]}"], "gnome-shell", e)
     w = until(lambda: next((x.name for x in run_.glob("wayland-*") if not x.name.endswith(".lock")), None), 40, 0.5)
     if not check(w, "GNOME is up on Wayland (the check itself works)", H["shell"].text()[-600:]):
         raise RuntimeError("no GNOME")
@@ -159,6 +163,15 @@ def begin():
     time.sleep(6)
     note("GNOME", sh("gnome-shell --version; /usr/libexec/xdg-desktop-portal --version; dpkg-query -W -f '${Package} ${Version}\\n' xdg-desktop-portal-gnome mutter-common", quiet=True)[1])
     gnome("Main.welcomeDialog && Main.welcomeDialog.close()")
+    # As on any GNOME desktop: the older programs' display beside it.
+    m = re.search(r":\d+", gnome("imports.gi.GLib.getenv('DISPLAY')"))
+    if m:
+        e["DISPLAY"] = m.group(0)
+        sh(["dbus-update-activation-environment", "DISPLAY"], 20, e)
+    auth = next(iter(run_.glob(".mutter-Xwaylandauth*")), None)
+    if auth:
+        e["XAUTHORITY"] = str(auth)
+    note("XWayland beside it", (e.get("DISPLAY"), bool(auth)))
     gnome("Main.overview.hide()")
     f = WORK / "person.py"
     f.write_text(PERSON)
@@ -189,7 +202,7 @@ def target():
 
 def env():
     e = H["e"]
-    return {k: e.get(k) for k in ("XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")} | dict(DISPLAY=None, ORBITDESK_TEST_NO_REBOOT="1")
+    return {k: e.get(k) for k in ("XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "XAUTHORITY")} | dict(ORBITDESK_TEST_NO_REBOOT="1")
 
 
 def visit(name, answer=True):
@@ -318,6 +331,30 @@ def let_go():
         h.p.kill()
         time.sleep(3)
     look("wayland-end")
+
+
+@part
+def what_is_copied():
+    """Copied at the visitor and pasted here by the person, and the other way round."""
+    p, H["id"] = host("host", **env())
+    H["p"] = p
+    h = visit("wayland-clip", False).get("h") or visit("wayland-clip").get("h")
+    if not check(h, "a session for the clipboard", p.text()[-400:]):
+        return
+    note("what the host says of the clipboard", re.findall(r".*lipboard.*", p.text())[-3:])
+    into_the_box(h)
+    empty()
+    words_ = "Tiếng Việt từ xa"
+    h.do("clip " + words_, wait=2)
+    person("chord 29 47")
+    check(until(lambda: words_ in box(), 5), "copied at the visitor, pasted here: the letters are all there", repr(box()))
+    look("wayland-pasted")
+    empty()
+    person("key 30", "key 30", "chord 29 30", "chord 29 46")
+    check(until(lambda: "clipboard aa" in h.f.read_text(), 8), "copied here: it comes to the visitor", h.f.read_text()[-200:])
+    h.do("bye")
+    h.p.kill()
+    p.stop()
 
 
 @part

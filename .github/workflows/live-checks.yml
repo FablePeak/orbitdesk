@@ -264,7 +264,7 @@ jobs:
         include: ${{ fromJson(needs.plan.outputs.release) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || 'macos-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.minutes || 25 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -273,8 +273,8 @@ jobs:
           path: prog
       - uses: actions/download-artifact@v4
         with:
-          name: macos-aarch64
-          run-id: ${{ needs.plan.outputs.releaserun }}
+          name: macos-${{ matrix.arch || 'aarch64' }}
+          run-id: ${{ matrix.of || needs.plan.outputs.releaserun }}
           github-token: ${{ github.token }}
           path: released
       - run: ${{ matrix.run }}

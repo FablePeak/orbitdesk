@@ -1,7 +1,8 @@
-//! hands <ip:port> <password>
+//! hands <ip:port> <password> [terminal]
 //!
-//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt|enter|backspace|left|<letter> down|up | text <words> | scroll n | show n |
+//! Commands, a line each: move x y | down left|right|middle|back|forward | up ... | key cmd|shift|ctrl|alt|enter|backspace|left|<letter> down|up | text <words> | clip <words> | scroll n | show n |
 //! res n w h | follow on|off | block on|off | bye | gone (the connection is cut without a word)
+//! With `terminal` it is a visitor's terminal: type <words> | enter | ctrl-c | bye | gone; what the shell prints comes as lines "shell ...".
 //! It prints a line for whatever is new: picture, cursor, displays, follow, action, ended.
 use anyhow::{bail, Result};
 use orbitdesk_proto::{
@@ -18,7 +19,7 @@ async fn main() -> Result<()> {
     let (sink, stream) = transport::tcp_frames(tcp);
     let kp = crypto::KeyPair::generate();
     let mut e = transport::handshake(sink, stream, &kp, true, None).await?;
-    e.tx.send(&Msg::Hello { kind: SessionKind::Control, name: "hands".into(), from_id: None, user: None, version: "0.0.0".into() }).await?;
+    e.tx.send(&Msg::Hello { kind: if a.iter().any(|a| a == "terminal") { SessionKind::Terminal } else { SessionKind::Control }, name: "hands".into(), from_id: None, user: None, version: "0.0.0".into() }).await?;
     let salt = match e.rx.recv().await? {
         Some(Msg::Challenge { salt, .. }) => salt,
         m => bail!("no challenge: {m:?}"),
@@ -51,6 +52,9 @@ async fn main() -> Result<()> {
                     let _ = acks.send(Msg::Pong(n));
                 }
                 Ok(Some(m @ (Msg::ActionDone { .. } | Msg::Bye(_)))) => println!("said {m:?}"),
+                Ok(Some(Msg::TermData(b))) => println!("shell {}", String::from_utf8_lossy(&b).escape_debug()),
+                Ok(Some(Msg::Clipboard(t))) => println!("clipboard {t}"),
+                Ok(Some(m @ Msg::TermExit { .. })) => println!("said {m:?}"),
                 Ok(Some(_)) => {}
                 r => {
                     println!("ended {r:?}");
@@ -59,6 +63,9 @@ async fn main() -> Result<()> {
             }
         }
     });
+    if a.iter().any(|a| a == "terminal") {
+        tx.send(&Msg::TermSize { cols: 100, rows: 30 }).await?;
+    }
     let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
     loop {
         tokio::select! {
@@ -77,6 +84,10 @@ async fn main() -> Result<()> {
                         key: match w.get(1).copied() { Some("cmd") => Key::Meta, Some("shift") => Key::Shift, Some("ctrl") => Key::Control, Some("enter") => Key::Enter, Some("backspace") => Key::Backspace, Some("left") => Key::Left, Some(c) if c.chars().count() == 1 => Key::Char(c.chars().next().unwrap()), _ => Key::Alt },
                         down: w.get(2) == Some(&"down"),
                     },
+                    Some("clip") => Msg::Clipboard(l["clip ".len()..].to_string()),
+                    Some("type") => Msg::TermData(l["type ".len()..].as_bytes().to_vec()),
+                    Some("enter") => Msg::TermData(b"\r".to_vec()),
+                    Some("ctrl-c") => Msg::TermData(vec![3]),
                     Some("text") => Msg::Text(l["text ".len()..].to_string()),
                     Some("scroll") => Msg::Scroll { dx: 0, dy: n(1) },
                     Some("show") => Msg::SelectDisplay(n(1) as u8),

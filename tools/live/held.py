@@ -82,6 +82,11 @@ def begin():
         packages(*BASE)
         check(install_app(), "installed")
         H["d"] = xvfb(93, "1440x900")
+    if os.environ.get("LIVE_HOST_012"):
+        # The released 0.1.2 shares the computer, as proof of how it was.
+        live.APP = old_program()
+        os.environ["LIVE_APP"] = live.APP
+        note("the host is", live.APP)
     c = sh(f"cargo build --release --manifest-path {(ROOT / 'tools/live/hands/Cargo.toml').as_posix()}", 500)
     check(c[0] == 0 and HANDS.exists(), "the visitor's hands are built", c[1][-300:])
     server()

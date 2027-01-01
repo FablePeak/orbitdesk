@@ -8,6 +8,8 @@ from mac_gate import brought, tried, unmarked, settings_offer, right_click, save
 live.PARTS.clear()
 
 H = {}
+# x86_64: the one for Intel Macs, on such a Mac.
+ARCH = os.environ.get("LIVE_ARCH", "aarch64")
 TCC = "/Library/Application Support/com.apple.TCC/TCC.db"
 ASKERS = ("UserNotificationCenter", "universalAccessAuthWarn", "CoreServicesUIAgent", "SecurityAgent")
 typed = lambda: (time.sleep(0.5), (WORK / "typed.txt").read_text() if (WORK / "typed.txt").exists() else "")[1]
@@ -70,12 +72,13 @@ def session(i, name, text, t=3):
 def begin():
     tools()
     note("this Mac", sh("sw_vers -productVersion", quiet=True)[1].strip())
-    note("the run of release.yml", (ROOT / "tools/live/release-run.txt").read_text().strip())
+    note("the run of release.yml", os.environ.get("LIVE_OF") or (ROOT / "tools/live/release-run.txt").read_text().strip())
+    note("the processor", sh("uname -m; sysctl -n machdep.cpu.brand_string", quiet=True)[1].split("\n")[:2])
     sh("sudo spctl --global-enable 2>&1")
     c = sh("spctl --status 2>&1", quiet=True)[1].strip()
     check("enabled" in c, "macOS assesses what is opened", c)
     for e in ("zip", "dmg"):
-        H[e] = find(f"*-macos-aarch64.{e}", "released")
+        H[e] = find(f"*-macos-{ARCH}.{e}", "released")
         note(f"the .{e}", (pathlib.Path(H[e]).name, hashlib.sha256(pathlib.Path(H[e]).read_bytes()).hexdigest()))
     H["version"] = re.search(r"-(\d+\.\d+\.\d+)-", pathlib.Path(H["zip"]).name).group(1)
 
@@ -114,7 +117,7 @@ def a_custom_client():
     a, name = Admin(), "O'Brien's Remote Desk"
     c = a.api("/custom-clients", dict(name="obrien", app_name=name, server=f"ws://{SERVER}", password=PW))
     z = WORK / "obrien-macos.zip"
-    z.write_bytes(a.api(f"/custom-clients/{c['id']}/download/macos-aarch64", raw=True))
+    z.write_bytes(a.api(f"/custom-clients/{c['id']}/download/macos-{ARCH}", raw=True))
     f = saved(z)
     sh(["open", str(f)])
     app_ = until(lambda: next(f.parent.rglob(f"{name}.app"), None), 40, 1)
@@ -217,8 +220,8 @@ def a_session():
 @part
 def rights_given_to_the_old_one():
     """0.1.2 with its rights given, then this app in its place: a Mac's rights are for one signature."""
-    z = WORK / "orbitdesk-0.1.2-macos-aarch64.zip"
-    urllib.request.urlretrieve("https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-macos-aarch64.zip", z)
+    z = WORK / f"orbitdesk-0.1.2-macos-{ARCH}.zip"
+    urllib.request.urlretrieve(f"https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-macos-{ARCH}.zip", z)
     new = WORK / "new.app"
     sh(["ditto", str(APPDIR), str(new)], 60)
     sh(f"rm -rf {APPDIR}; ditto -x -k {z} /Applications", 60)

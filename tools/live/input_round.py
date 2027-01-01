@@ -131,18 +131,6 @@ def keys_and_text():
     got = still(8)
     check(got in ("helloA\nxby", "helloa\nxby"), "keys: letters, Shift, Enter, Backspace and an arrow arrive in their order", repr(got))
     note("a letter with Shift held", got[5:6])
-    empty()
-    text = VN * 8
-    t0 = time.time()
-    h.do("text " + text)
-    got = still(90)
-    check(got == text, f"a text of {len(text)} letters with Vietnamese in it arrives letter by letter the same", (len(got), round(time.time() - t0), next(((i, got[max(0, i - 8):i + 12], text[max(0, i - 8):i + 12]) for i in range(len(text)) if got[i:i + 1] != text[i]), None)))
-    if not (WIN or MAC):
-        pointer_goes(h, "after the text")
-    empty()
-    key_(h, *"after")
-    check(still(6) == "after", "and keys after it", repr(box()))
-    check(not held(), "nothing is held then", sorted(held()))
 
 
 @part
@@ -226,6 +214,41 @@ def control_taken_and_given_back():
     h.do("text năm")
     check(still(8) == "onefournăm", "given back: keys and text arrive again", repr(box()))
     check(not held(), "nothing is held then", sorted(held()))
+
+
+@part
+def a_long_text():
+    h = H["h"]
+    empty()
+    text = VN * 8
+    t0 = time.time()
+    h.do("text " + text)
+    got = still(90)
+    check(got == text, f"a text of {len(text)} letters with Vietnamese in it arrives letter by letter the same", (len(got), round(time.time() - t0), next(((i, got[max(0, i - 8):i + 12], text[max(0, i - 8):i + 12]) for i in range(len(text)) if got[i:i + 1] != text[i]), None)))
+    if not (WIN or MAC):
+        pointer_goes(h, "after the text")
+    empty()
+    key_(h, *"after")
+    check(still(6) == "after", "and keys after it", repr(box()))
+    check(not held(), "nothing is held then", sorted(held()))
+
+
+@part
+def after_a_long_text():
+    """Linux: how long the mouse stands still for everybody after one, if it does."""
+    if WIN or MAC:
+        return
+    h = H["h"]
+    empty()
+    h.do("text " + VN * 8, wait=0)
+    time.sleep(1)
+    still(30)
+    front()
+    t0 = time.time()
+    h.do("move 640 560", wait=0)
+    ok = until(lambda: "x:640 y:560" in on(HE.H["d"], "xdotool getmouselocation", quiet=True)[1], 60, 0.1)
+    note("a click of the person's right after a long text: the pointer follows the visitor again after", (bool(ok), round(time.time() - t0, 1)))
+    time.sleep(1)
 
 
 @part

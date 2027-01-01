@@ -214,6 +214,10 @@
   {
    "name": "lin-wayland",
    "run": "python3 tools/live/lin_wayland.py"
+  },
+  {
+   "name": "lin-input-012",
+   "run": "LIVE_HOST_012=1 python3 tools/live/input_round.py"
   }
  ],
  "windows": [
@@ -345,6 +349,10 @@
   {
    "name": "win-input",
    "run": "python tools/live/input_round.py"
+  },
+  {
+   "name": "win-held-012",
+   "run": "LIVE_HOST_012=1 python tools/live/held.py"
   }
  ],
  "macos": [
@@ -780,6 +788,14 @@
    "name": "mac-release-15",
    "run": "python3 tools/live/mac_release.py",
    "os": "macos-15"
+  },
+  {
+   "name": "mac-release-intel",
+   "run": "cargo build --release --locked -p orbitdeskd && cp target/release/orbitdeskd prog/ && LIVE_ARCH=x86_64 LIVE_OF=53146332051 python3 tools/live/mac_release.py",
+   "os": "macos-15-intel",
+   "arch": "x86_64",
+   "of": 53146332051,
+   "minutes": 50
   }
  ]
 }
