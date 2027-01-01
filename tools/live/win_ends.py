@@ -256,7 +256,12 @@ def two_windows_restart_and_012():
         x, y = first[0][4][:2]
         click_at(x + 392, y + 193, wait=0.6)
         k = len(H["p"].text())
-        type_text(H["id"])
+        for c in H["id"]:
+            # As keys, which a keyboard gives: 0.1.2's window didn't take what type_text sends.
+            send(key_event(ord(c)), key_event(ord(c), flags=2))
+            time.sleep(0.05)
+        time.sleep(0.5)
+        shot(f"ends-old-visitor-typed-{n}")
         keys("enter", 1)
         up = until(lambda: "session from" in H["p"].text()[k:] or "session with" in H["p"].text()[k:], 30, 0.5)
         time.sleep(9)

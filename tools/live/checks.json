@@ -190,6 +190,10 @@
   {
    "name": "lin-beside-012",
    "run": "LIVE_ALL_012=1 python3 tools/live/lin_beside.py"
+  },
+  {
+   "name": "lin-knock",
+   "run": "python3 tools/live/lin_knock.py"
   }
  ],
  "windows": [
@@ -438,6 +442,22 @@
    "name": "mac-15-all",
    "run": "python3 tools/live/mac_all.py",
    "os": "macos-15"
+  },
+  {
+   "name": "mac-pointer-command",
+   "run": "python3 tools/live/mac_pointer.py +command"
+  },
+  {
+   "name": "mac-pointer-window",
+   "run": "python3 tools/live/mac_pointer.py +window"
+  },
+  {
+   "name": "mac-pointer-old",
+   "run": "python3 tools/live/mac_pointer.py +old"
+  },
+  {
+   "name": "mac-pointer-buttons",
+   "run": "python3 tools/live/mac_pointer.py +buttons"
   }
  ],
  "bench": [
@@ -590,6 +610,14 @@
   {
    "name": "win-system-steps",
    "run": "python tools/live/win_everyone.py msi +the_steps_in_the_documents"
+  },
+  {
+   "name": "win-update-real",
+   "run": "LIVE_REAL=1 python tools/live/win_update_012.py me"
+  },
+  {
+   "name": "win-update-real-all",
+   "run": "LIVE_REAL=1 python tools/live/win_update_012.py everyone"
   }
  ],
  "watched": [

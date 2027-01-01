@@ -1,0 +1,13 @@
+# A visitor led by lines on its standard input, apart from the program: moves, presses, drags, and what it is told about the pointer and the displays.
+[package]
+name = "hands"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+orbitdesk-proto = { path = "../../../crates/orbitdesk-proto" }
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }

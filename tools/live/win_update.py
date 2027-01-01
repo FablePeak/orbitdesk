@@ -6,6 +6,9 @@ from win32 import *
 NEXT, REPO = "0.9.90", "/FablePeak/orbitdesk"
 D = {p.name: p for p in (ROOT / "prog").iterdir()} if (ROOT / "prog").exists() else {}
 NOW = (D["prog-windows"] / "version").read_text().strip()
+if os.environ.get("LIVE_REAL"):
+    # Not a made-up higher number: the version as it will be released.
+    NEXT, D["prog-windows-next"] = NOW, D["prog-windows"]
 S = {"mode": "newer", "asked": []}
 HOSTS = pathlib.Path(r"C:\Windows\System32\drivers\etc\hosts")
 SETTINGS = pathlib.Path(os.environ["APPDATA"]) / "orbitdesk"

@@ -197,7 +197,9 @@ def ends():
         w = visitor_window()
         tick(w, False)
         case("switched off again, then Disconnect", lambda: hang_up(w), 8, 0)
-        w.connect(H["id"])
+        # A new window: in this one the box holds the ID from before.
+        w.p.kill()
+        w = visitor_window(ticked=None)
         case("not ticked, the visitor's program killed", w.p.kill, 15, 0)
         w = visitor_window()
         second = visitor("visitor", H["id"], "--wait", "25", log="second")
