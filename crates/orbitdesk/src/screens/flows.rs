@@ -131,6 +131,15 @@ fn a_service_moves_to_an_install_for_everyone_only_when_asked() {
     app.press("text:Install").unwrap();
     app.wait_for("text:not in a test").unwrap();
 
+    // One that is for everyone already has nowhere to move to: no question.
+    app = start(engine.clone());
+    service(true, true, Way::Again);
+    open(&mut app);
+    app.wait_for("text:Set up again").unwrap();
+    app.press("text:Set up again").unwrap();
+    app.wait_for("text:not in a test").unwrap();
+    assert!(app.screen().layout(QUESTION).unwrap().is_none());
+
     // With no installer beside the program there are words and no button.
     service(true, true, Way::Installer);
     open(&mut app);

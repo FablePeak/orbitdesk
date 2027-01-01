@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadPro
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::RegKey;
 
-use crate::{brand, inflate, Install, APP, FONT_LICENSE, LICENSE, UNINSTALLER, VERSION};
+use crate::{brand, inflate, rights, Install, APP, FONT_LICENSE, LICENSE, UNINSTALLER, VERSION};
 
 fn uninstall_key() -> String {
     format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{}", brand().key())
@@ -286,6 +286,7 @@ fn install_of(i: &Install, app: &[u8], uninstaller: &[u8]) -> Result<(), String>
 /// The files, the shortcuts, the Settings › Apps entry and what goes with them.
 fn write_all(i: &Install, places: &Places, program: &[u8], uninstaller: &[u8]) -> Result<(), String> {
     let dir = &places.dir;
+    let fresh = !dir.exists();
     fs::create_dir_all(dir).map_err(|e| format!("can't make the folder {}: {e}", dir.display()))?;
     let app = dir.join("orbitdesk.exe");
     put(&app, program)?;
@@ -297,6 +298,8 @@ fn write_all(i: &Install, places: &Places, program: &[u8], uninstaller: &[u8]) -
     if let Some(cfg) = &brand().cfg {
         put(&dir.join("orbitdesk.cfg"), cfg.as_bytes())?;
     }
+    // Before the service, and without one, so that it can be turned on later.
+    let own = !i.all_users || make_right(dir, fresh);
     shortcut(&places.start_menu, &app, dir)?;
     if i.desktop {
         shortcut(&places.desktop, &app, dir)?;
@@ -308,18 +311,41 @@ fn write_all(i: &Install, places: &Places, program: &[u8], uninstaller: &[u8]) -
         quiet(&app, &[OsStr::new("printer"), OsStr::new("install")]);
     }
     if i.service {
-        let mut args = vec![OsStr::new("service"), OsStr::new("install")];
-        if let Some(settings) = &i.config {
-            args.extend([OsStr::new("--config-dir"), settings.as_os_str()]);
-        }
-        if !quiet(&app, &args) {
-            return Err(format!(
-                "{0} is installed, but the service didn't install. Open {0} and turn on the service in Settings. (A service can't run from a folder that others than an administrator can change.)",
-                brand().name
-            ));
-        }
+        set_up_service(dir, i.config.as_deref(), own)?;
     }
     Ok(())
+}
+
+/// Gives an install for everyone to Administrators, also where a program with
+/// the whole of an administrator's rights made it. Its folder only when that is
+/// the program's own, and says whether it is: made just now, the one in Program
+/// Files, or holding nothing else.
+fn make_right(dir: &Path, fresh: bool) -> bool {
+    let default = known(&FOLDERID_ProgramFiles).ok().map(|programs| programs.join(&brand().name));
+    let own = fresh || same_dir(default, dir) || rights::only_ours(dir);
+    rights::make_right(dir, own);
+    own
+}
+
+/// Has the app in `dir` set up the service. `own` is what [`make_right`] said
+/// of the folder.
+fn set_up_service(dir: &Path, settings: Option<&Path>, own: bool) -> Result<(), String> {
+    let mut args = vec![OsStr::new("service"), OsStr::new("install")];
+    if let Some(settings) = settings {
+        args.extend([OsStr::new("--config-dir"), settings.as_os_str()]);
+    }
+    if quiet(&dir.join("orbitdesk.exe"), &args) {
+        return Ok(());
+    }
+    let name = &brand().name;
+    Err(if own {
+        format!("{name} is installed, but the service didn't install. Open {name} and turn on the service in Settings. (A service can't run from a folder that others than an administrator can change.)")
+    } else {
+        format!(
+            "{name} is installed, but the service didn't install. A service can't run from a folder that others than an administrator can change, and {} holds other things too, so its rights were left as they are. Install {name} in a folder of its own, such as the one the installer offers in Program Files.",
+            dir.display()
+        )
+    })
 }
 
 /// The folder of this program.
@@ -340,6 +366,11 @@ pub fn promote(config: Option<PathBuf>, desktop: bool) -> Result<(), String> {
         return Err("Installing for everyone needs administrator rights.".into());
     }
     let dir = own_dir()?;
+    // For everyone already: nothing to copy, only to set up.
+    if same_dir(installed_dir(true), &dir) {
+        let own = make_right(&dir, false);
+        return set_up_service(&dir, config.as_deref(), own);
+    }
     let read = |p: PathBuf| fs::read(&p).map_err(|e| format!("can't read {}: {e}", p.display()));
     let app = read(dir.join("orbitdesk.exe"))?;
     let me = read(std::env::current_exe().map_err(|e| e.to_string())?)?;
@@ -360,13 +391,15 @@ pub fn promote(config: Option<PathBuf>, desktop: bool) -> Result<(), String> {
 
 /// Moves the copy installed for this person to an install for everyone, with
 /// the service, and opens that one. Windows asks for an administrator. Until
-/// that half has worked, everything stays as it was.
+/// that half has worked, everything stays as it was. A copy that is for everyone
+/// already stays where it is, and only its service is set up.
 pub fn move_to_everyone(config: Option<PathBuf>, result: Option<&Path>) -> i32 {
     let dir = match own_dir() {
         Ok(dir) => dir,
         Err(e) => return report(result, &e),
     };
-    if !same_dir(installed_dir(false), &dir) {
+    let there = same_dir(installed_dir(true), &dir);
+    if !there && !same_dir(installed_dir(false), &dir) {
         return report(result, &format!("{} isn't installed just for you in this folder, so nothing changed.", brand().name));
     }
     let desktop = Places::new(false, Some(&dir)).is_ok_and(|places| places.desktop.exists());
@@ -377,6 +410,9 @@ pub fn move_to_everyone(config: Option<PathBuf>, result: Option<&Path>) -> i32 {
     };
     if let Err(e) = done {
         return report(result, &e);
+    }
+    if there {
+        return 0;
     }
     // Only now, with the other one and its service in place. This also closes
     // the program that asked.

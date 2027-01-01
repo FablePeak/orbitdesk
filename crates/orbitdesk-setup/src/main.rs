@@ -27,7 +27,11 @@
 //! what the app asks for when it updates itself from there.
 //!
 //! The app of a copy installed for one person asks its uninstaller to move it
-//! for everyone (`/TOEVERYONE`), where a service may run from.
+//! for everyone (`/TOEVERYONE`), where a service may run from. A copy that is
+//! for everyone already is asked the same to set its service up again.
+//!
+//! What an install for everyone puts on the computer is the administrators',
+//! also when the program that ran it would have owned it itself (`rights`).
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -35,6 +39,8 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 mod ops;
+#[cfg(windows)]
+mod rights;
 #[cfg(windows)]
 mod ui;
 
