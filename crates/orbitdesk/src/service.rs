@@ -213,12 +213,7 @@ pub fn run_elevated(what: &str) -> Result<()> {
     if cfg!(test) {
         bail!("not in a test");
     }
-    let exe = exe()?;
-    let ps = format!(
-        "$p = Start-Process -FilePath '{}' -ArgumentList 'service','{}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
-        exe.display().to_string().replace('\'', "''"),
-        what
-    );
+    let ps = elevation(&exe()?, what, &crate::config::dir());
     let st = crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags_hidden()
@@ -228,6 +223,49 @@ pub fn run_elevated(what: &str) -> Result<()> {
         bail!("the change was cancelled or failed");
     }
     Ok(())
+}
+
+/// The PowerShell line that runs `orbitdesk service <what>` as administrator.
+/// That half may run as another account, which has a settings folder of its
+/// own and none of this one's environment (`ORBITDESK_CONFIG_DIR`): so an
+/// install is told whose settings it is for.
+#[cfg(windows)]
+fn elevation(exe: &std::path::Path, what: &str, settings: &std::path::Path) -> String {
+    let mut line = format!("service {what}");
+    if what == "install" {
+        // One argument each, as Start-Process only puts spaces between them.
+        // A backslash before the closing quote would take the quote with it.
+        let folder = in_full(settings).display().to_string();
+        let doubled = "\\".repeat(folder.len() - folder.trim_end_matches('\\').len());
+        line = format!("{line} --config-dir \"{folder}{doubled}\"");
+    }
+    format!(
+        "$p = Start-Process -FilePath {} -ArgumentList {} -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
+        powershell_string(&exe.display().to_string()),
+        powershell_string(&line),
+    )
+}
+
+/// `text` as PowerShell reads it back: between single quotes, where only a
+/// quote means anything, the typographic ones included.
+#[cfg(windows)]
+fn powershell_string(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// A folder as another program is told it: from its drive down, without a
+/// separator at the end.
+#[cfg(windows)]
+fn in_full(folder: &std::path::Path) -> PathBuf {
+    std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()).components().collect()
 }
 
 /// Moves this copy, installed for one person, to where only an administrator
@@ -246,7 +284,7 @@ pub fn move_to_everyone() -> Result<()> {
     let _ = std::fs::remove_file(&result);
     let done = std::process::Command::new(app.with_file_name("uninstall.exe"))
         .arg("/TOEVERYONE")
-        .arg(format!("/CONFIG={}", crate::config::dir().display()))
+        .arg(format!("/CONFIG={}", in_full(&crate::config::dir()).display()))
         .arg(format!("/RESULT={}", result.display()))
         .status()
         .context("can't start the installer")?;
@@ -775,7 +813,9 @@ pub mod win {
     /// says; else those it already has, so that the computer keeps its ID and
     /// password; else those given; else this account's.
     pub fn settings_dir(said: Option<OsString>, there: Option<PathBuf>, given: Option<&Path>) -> PathBuf {
-        said.map(PathBuf::from).or(there).or_else(|| given.map(Path::to_path_buf)).unwrap_or_else(crate::config::dir)
+        let folder = said.map(PathBuf::from).or(there).or_else(|| given.map(Path::to_path_buf)).unwrap_or_else(crate::config::dir);
+        // The service starts in the system folder.
+        in_full(&folder)
     }
 
     /// The command line of the service that is there.
@@ -1103,6 +1143,34 @@ mod tests {
         assert_eq!(settings_dir(None, there, Some(given)), Path::new(r"C:\Its own"));
         assert_eq!(settings_dir(None, None, Some(given)), given);
         assert_eq!(settings_dir(None, None, None), crate::config::dir());
+    }
+
+    /// The line is read by PowerShell itself, with its Start-Process stood in
+    /// for (and no `-Verb RunAs` left, should that ever fail), and what it
+    /// would hand on is taken apart as the program started would.
+    #[cfg(windows)]
+    #[test]
+    fn the_administrators_half_is_told_whose_settings() {
+        use std::{ffi::OsStr, path::Path};
+        let read = |exe: &str, folder: &str| {
+            let line = super::elevation(Path::new(exe), "install", Path::new(folder));
+            let quiet = line.replace(" -Verb RunAs", "");
+            assert_ne!(line, quiet);
+            let stand_in = "function Start-Process($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru) { \
+                [Console]::Out.Write((([int[]][char[]]\"$FilePath|$ArgumentList\") -join ',')); [pscustomobject]@{ ExitCode = 0 } }; ";
+            let said = crate::actions::powershell().args(["-NoProfile", "-NonInteractive", "-Command", &format!("{stand_in}{quiet}")]).output().unwrap();
+            assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
+            let units: Vec<u16> = String::from_utf8_lossy(&said.stdout).trim().split(',').map(|n| n.parse().unwrap()).collect();
+            let said = String::from_utf16(&units).unwrap();
+            let (program, arguments) = said.split_once('|').unwrap();
+            assert_eq!(program, exe);
+            super::win::of_command(OsStr::new(&format!("orbitdesk.exe {arguments}"))).1
+        };
+        let exe = r"C:\Users\O'Neil\Not There\orbitdesk.exe";
+        for folder in [r"C:\Users\A B\AppData\Roaming\orbitdesk", r"C:\Users\O'Neil\AppData\Roaming\orbitdesk", "C:\\Users\\O\u{2019}Neil; $x\\orbitdesk", r"D:\"] {
+            assert_eq!(read(exe, folder), Some(PathBuf::from(folder)), "{folder}");
+        }
+        assert!(!super::elevation(Path::new(exe), "uninstall", Path::new(r"C:\Settings")).contains("--config-dir"));
     }
 
     #[test]
