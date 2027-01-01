@@ -10,6 +10,8 @@ mod incoming;
 mod job;
 mod peers;
 mod recordings;
+mod redraw;
+pub use redraw::Watch;
 mod scene;
 mod session;
 mod settings;
@@ -150,12 +152,16 @@ pub fn App(props: AppProps) -> impl IntoElement {
     if store.core().ui.load(std::sync::atomic::Ordering::Relaxed) {
         updates::check(store, false);
     }
+    redraw::watch(store);
     // The main window, and beside it the sessions that have their own: those
     // stay when the main one is closed.
     dynamic(move || {
+        // New windows, when the old ones can't be drawn any more.
+        let made = store.redraws.get();
         let main = app_window()
-            .id("main")
+            .id(redraw::id("main", made))
             .title(brand::name())
+            .default_size(size(px(SIZE.0 as f32), px(SIZE.1 as f32)))
             .attributes(move || attributes(tray::keeps_running(store)))
             .content(move || {
                 tray::attach(store, current_window());

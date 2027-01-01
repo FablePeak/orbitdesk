@@ -700,6 +700,7 @@
   "update.onStartup": "Beim Start nach Updates suchen",
   "update.thisVersion": "Dies ist Version %{version}.",
   "update.title": "Updates",
+  "window.cantDraw": "Der Grafikadapter hat sich geändert, und %{app} kann sein Fenster nicht mehr zeichnen. Die App wird neu gestartet; die offenen Sitzungen werden beendet.",
   "window.connection": "%{app}: Verbindung",
   "window.fileTransfer": "Dateiübertragung",
   "window.portForward": "Portweiterleitung",

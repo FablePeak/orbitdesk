@@ -700,6 +700,7 @@
   "update.onStartup": "Rechercher des mises à jour au démarrage",
   "update.thisVersion": "Ceci est la version %{version}.",
   "update.title": "Mises à jour",
+  "window.cantDraw": "La carte graphique a changé et %{app} ne peut plus dessiner sa fenêtre. L'application va redémarrer et les sessions ouvertes vont se fermer.",
   "window.connection": "%{app} : Connexion",
   "window.fileTransfer": "Transfert de fichiers",
   "window.portForward": "Redirection de ports",

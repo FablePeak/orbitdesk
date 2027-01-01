@@ -700,6 +700,7 @@
   "update.onStartup": "Sprawdzaj aktualizacje przy uruchomieniu",
   "update.thisVersion": "To jest wersja %{version}.",
   "update.title": "Aktualizacje",
+  "window.cantDraw": "Karta graficzna się zmieniła i %{app} nie może już rysować swojego okna. Aplikacja uruchomi się ponownie, a otwarte sesje zostaną zakończone.",
   "window.connection": "%{app}: Połączenie",
   "window.fileTransfer": "Przesyłanie plików",
   "window.portForward": "Przekierowanie portów",

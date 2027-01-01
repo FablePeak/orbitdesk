@@ -700,6 +700,7 @@
   "update.onStartup": "Buscar actualizaciones al iniciar",
   "update.thisVersion": "Esta es la versión %{version}.",
   "update.title": "Actualizaciones",
+  "window.cantDraw": "El adaptador de pantalla ha cambiado y %{app} ya no puede dibujar su ventana. Se reiniciará y las sesiones abiertas terminarán.",
   "window.connection": "%{app}: Conexión",
   "window.fileTransfer": "Transferencia de archivos",
   "window.portForward": "Reenvío de puertos",

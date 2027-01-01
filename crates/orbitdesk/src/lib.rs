@@ -101,8 +101,12 @@ use orbitdesk_proto::msg::{MouseButton, Msg, RemoteAction, SessionKind};
 
 /// The `orbitdesk` program: the app, or one of its commands.
 pub fn run() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,pulseaudio::client::reactor=off".into()))
+    use tracing_subscriber::prelude::*;
+    let shown = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,wgpu=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn,pulseaudio::client::reactor=off".into());
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(shown))
+        // Heard whatever the log shows: a window that can't be drawn.
+        .with(screens::Watch.with_filter(tracing_subscriber::filter::LevelFilter::ERROR))
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Not for people: what a session changed starts it, to undo that should

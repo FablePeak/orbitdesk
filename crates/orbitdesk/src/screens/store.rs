@@ -92,6 +92,8 @@ pub struct Store {
     pub accepting: Signal<Option<Person>>,
     /// Counts the sessions this computer opened because the other side asked.
     pub switched: Signal<u64>,
+    /// How many times the windows were made anew, as they couldn't be drawn.
+    pub redraws: Signal<u32>,
     /// A newer release, once a check finds one, and whether it is installing.
     pub update: Signal<Option<crate::update::Release>>,
     pub updating: Signal<bool>,
@@ -126,6 +128,7 @@ impl Store {
             toasts,
             accepting: signal(None),
             switched: signal(0),
+            redraws: signal(0),
             update: signal(None),
             updating: signal(false),
             owner: Owner::current(),

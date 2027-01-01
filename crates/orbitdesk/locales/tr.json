@@ -700,6 +700,7 @@
   "update.onStartup": "Açılışta güncellemeleri denetle",
   "update.thisVersion": "Bu sürüm %{version}.",
   "update.title": "Güncellemeler",
+  "window.cantDraw": "Görüntü bağdaştırıcısı değişti ve %{app} artık penceresini çizemiyor. Uygulama yeniden başlayacak ve açık oturumlar sona erecek.",
   "window.connection": "%{app}: Bağlantı",
   "window.fileTransfer": "Dosya Aktarımı",
   "window.portForward": "Port Yönlendirme",

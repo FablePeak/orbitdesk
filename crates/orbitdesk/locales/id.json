@@ -700,6 +700,7 @@
   "update.onStartup": "Periksa pembaruan saat aplikasi dibuka",
   "update.thisVersion": "Ini versi %{version}.",
   "update.title": "Pembaruan",
+  "window.cantDraw": "Adaptor layar berubah dan %{app} tidak dapat lagi menggambar jendelanya. Aplikasi akan dimulai ulang, dan sesi yang terbuka akan berakhir.",
   "window.connection": "%{app}: Koneksi",
   "window.fileTransfer": "Transfer File",
   "window.portForward": "Penerusan Port",

@@ -700,6 +700,7 @@
   "update.onStartup": "Kiểm tra cập nhật khi khởi động",
   "update.thisVersion": "Đây là phiên bản %{version}.",
   "update.title": "Cập nhật",
+  "window.cantDraw": "Bộ điều hợp màn hình đã thay đổi và %{app} không vẽ được cửa sổ nữa. Ứng dụng sẽ khởi động lại, các phiên đang mở sẽ kết thúc.",
   "window.connection": "%{app}: Kết nối",
   "window.fileTransfer": "Truyền tệp",
   "window.portForward": "Chuyển tiếp cổng",

@@ -700,6 +700,7 @@
   "update.onStartup": "启动时检查更新",
   "update.thisVersion": "当前版本为 %{version}。",
   "update.title": "更新",
+  "window.cantDraw": "显示适配器已更改，%{app} 无法再绘制窗口。应用将重新启动，正在进行的会话会结束。",
   "window.connection": "%{app}：连接",
   "window.fileTransfer": "文件传输",
   "window.portForward": "端口转发",

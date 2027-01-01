@@ -700,6 +700,7 @@
   "update.onStartup": "Cerca aggiornamenti all'avvio",
   "update.thisVersion": "Questa è la versione %{version}.",
   "update.title": "Aggiornamenti",
+  "window.cantDraw": "La scheda video è cambiata e %{app} non riesce più a disegnare la sua finestra. L'app verrà riavviata e le sessioni aperte termineranno.",
   "window.connection": "%{app}: Connessione",
   "window.fileTransfer": "Trasferimento file",
   "window.portForward": "Inoltro porte",

@@ -700,6 +700,7 @@
   "update.onStartup": "Проверять обновления при запуске",
   "update.thisVersion": "Это версия %{version}.",
   "update.title": "Обновления",
+  "window.cantDraw": "Видеоадаптер изменился, и %{app} больше не может отрисовать своё окно. Приложение перезапустится, а открытые сеансы завершатся.",
   "window.connection": "%{app}: Подключение",
   "window.fileTransfer": "Передача файлов",
   "window.portForward": "Проброс портов",

@@ -1501,6 +1501,30 @@ fn a_permission_taken_back_works_though_the_visitor_hangs() {
     drop(wake);
 }
 
+/// A window that can't be drawn any more (the display adapter went and came
+/// back) gives way to a new one showing the same; when that one can't be drawn
+/// either, the program starts again.
+#[test]
+fn a_window_that_cannot_be_drawn_is_replaced() {
+    let core = core(NOWHERE, |_| {});
+    let mut app = start(core.clone());
+    go(&mut app, "Settings");
+    app.press("text:Security").unwrap();
+    app.wait_for("text:Full access").unwrap();
+    let stuck = |app: &mut Headless| {
+        core.state.lock().unwrap().window_stuck = true;
+        app.wait(Duration::from_millis(1500)).unwrap();
+        app.settle();
+    };
+    stuck(&mut app);
+    assert_eq!(app.window_ids().unwrap(), ["main-again1"]);
+    // Still in Settings.
+    app.wait_for("text:Security").unwrap();
+    assert!(!core.state.lock().unwrap().restarted);
+    stuck(&mut app);
+    assert!(core.state.lock().unwrap().restarted, "a second time soon after didn't start again");
+}
+
 /// The app's own terminal, from the Home page to the shell's prompt and back.
 #[test]
 fn the_app_s_terminal_reaches_the_shell() {

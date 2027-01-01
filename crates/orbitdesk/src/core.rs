@@ -201,6 +201,12 @@ pub struct State {
     /// Tests stand in the displays, which they can't plug or unplug.
     #[cfg(test)]
     pub screens: Option<Vec<orbitdesk_proto::msg::DisplayInfo>>,
+    /// A test's word that a window can't be drawn any more, and what came of
+    /// it a second time.
+    #[cfg(test)]
+    pub window_stuck: bool,
+    #[cfg(test)]
+    pub restarted: bool,
 }
 
 pub struct SwitchToken {
@@ -286,6 +292,10 @@ impl Core {
                 copy_too_big: false,
                 #[cfg(test)]
                 screens: None,
+                #[cfg(test)]
+                window_stuck: false,
+                #[cfg(test)]
+                restarted: false,
             }),
             to_server: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),

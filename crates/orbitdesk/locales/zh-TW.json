@@ -700,6 +700,7 @@
   "update.onStartup": "啟動時檢查更新",
   "update.thisVersion": "目前版本為 %{version}。",
   "update.title": "更新",
+  "window.cantDraw": "顯示卡已變更，%{app} 無法再繪製視窗。應用程式將重新啟動，進行中的工作階段會結束。",
   "window.connection": "%{app}：連線",
   "window.fileTransfer": "檔案傳輸",
   "window.portForward": "連接埠轉送",

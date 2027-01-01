@@ -227,7 +227,7 @@ fn own_window(store: Store, session: Session) -> impl IntoElement {
     // A note may be wanted first.
     attributes.close_on_press = Some(false);
     window()
-        .id(format!("session-{}", session.id))
+        .id(crate::screens::redraw::id(&format!("session-{}", session.id), store.redraws.get_untracked()))
         .title(move || format!("{} - {}", session.label(store), brand::name()))
         .default_size(size(px(OWN_SIZE.0), px(OWN_SIZE.1)))
         .attributes(attributes)

@@ -700,6 +700,7 @@
   "update.onStartup": "Check for updates on startup",
   "update.thisVersion": "This is version %{version}.",
   "update.title": "Updates",
+  "window.cantDraw": "The display adapter changed and %{app} can't draw its window any more. It will start again, and the sessions that are open will end.",
   "window.connection": "%{app}: Connection",
   "window.fileTransfer": "File Transfer",
   "window.portForward": "Port Forward",

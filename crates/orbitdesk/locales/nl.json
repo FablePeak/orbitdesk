@@ -700,6 +700,7 @@
   "update.onStartup": "Bij het starten controleren op updates",
   "update.thisVersion": "Dit is versie %{version}.",
   "update.title": "Updates",
+  "window.cantDraw": "De beeldschermadapter is gewijzigd en %{app} kan zijn venster niet meer tekenen. De app wordt opnieuw gestart en de open sessies worden beëindigd.",
   "window.connection": "%{app}: Verbinding",
   "window.fileTransfer": "Bestandsoverdracht",
   "window.portForward": "Poortdoorschakeling",

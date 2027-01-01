@@ -700,6 +700,7 @@
   "update.onStartup": "Verificar atualizações ao iniciar",
   "update.thisVersion": "Esta é a versão %{version}.",
   "update.title": "Atualizações",
+  "window.cantDraw": "O adaptador de vídeo mudou e o %{app} não consegue mais desenhar a janela. Ele será reiniciado, e as sessões abertas serão encerradas.",
   "window.connection": "%{app}: Conexão",
   "window.fileTransfer": "Transferência de arquivos",
   "window.portForward": "Encaminhamento de portas",
