@@ -1,4 +1,2 @@
-win-owner
+win-everyone
 win-service
-win-p13
-mac-return

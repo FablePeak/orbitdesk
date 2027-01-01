@@ -57,7 +57,11 @@ class Asked:
                 self.seen.append(pid)
                 time.sleep(3)
                 self.said.append(str(as_system("look", f"uac-{self.name}-{len(self.seen)}"))[:400])
-                shot(f"uac-{self.name}-{len(self.seen)}-desktop")
+                # While the question is on Windows' own screen, this one can't be looked at.
+                try:
+                    shot(f"uac-{self.name}-{len(self.seen)}-desktop")
+                except OSError as e:
+                    say("no picture of the desktop meanwhile:", e)
                 for _ in range(3):
                     self.said.append(as_system(self.answer, f"uac-{self.name}-{self.answer}"))
                     if until(lambda: pid not in sh('tasklist /FI "IMAGENAME eq consent.exe"', quiet=True)[1], 6, 0.5):
@@ -144,7 +148,7 @@ def nothing_left(what):
 "entries: " + (Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall | ? { (Get-ItemProperty $_.PSPath).DisplayName -like '*rbitdesk*' } | % Name)
 "menu: " + (Get-ChildItem -Recurse 'C:\ProgramData\Microsoft\Windows\Start Menu','C:\Users\*\AppData\Roaming\Microsoft\Windows\Start Menu' -Filter '*rbitdesk*' -ErrorAction SilentlyContinue | % FullName)
 "SASGeneration: " + (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System -Name SoftwareSASGeneration -ErrorAction SilentlyContinue).SoftwareSASGeneration
-""", quiet=True)[1]
+""", 240, quiet=True)[1]
     ok = "service: False" in left and all(re.search(rf"{x}:\s*$", left, re.M) for x in ("printer", "port", "ProgramData", "programs", "entries", "menu", "SASGeneration"))
     check(ok and not now(), f"{what}, uninstalled: no service, no program, no printer, no entry left", (left.strip(), now()) if not ok else "")
     # The next part begins clean even then.
@@ -243,9 +247,14 @@ def install_button(w, no):
 
 def says_within(w, phrase, t, name):
     """A message that stays for some seconds: pictures first, then reading."""
-    fs, end = [], time.time() + t
-    while time.time() < end and len(fs) < 12:
-        fs.append(shot(f"{name}-{len(fs)}"))
+    fs, end, hidden = [], time.time() + t, 0
+    while time.time() < end and len(fs) < 12 and hidden < 40:
+        try:
+            fs.append(shot(f"{name}-{len(fs)}"))
+        except OSError:
+            # Windows' own screen is still in front.
+            end += 1
+            hidden += 1
         time.sleep(1)
     hit = next((f for f in fs if says_dark(f, phrase, box=w.box())), None)
     for f in fs:

@@ -9,6 +9,7 @@ NEW = next((ROOT / "prog").rglob("*-setup.exe"))
 MSI = next(iter(sorted((ROOT / "prog").rglob("*.msi"))), None)
 OLD = WORK / "setup-012.exe"
 DIR = WORK / "owner"
+PUB = pathlib.Path("C:/Users/Public")
 
 
 def owners(*ps_):
@@ -74,6 +75,68 @@ def over_012():
         c = setup(OLD, "/SERVICE")
         check(service() and service()[1], f"{what}: 0.1.2's service runs before", (c, service(), owners(PF, ALL)))
         state(what, setup(NEW, *again))
+
+
+@part
+def set_up_again_mends_it():
+    """What the button in Settings starts."""
+    gone()
+    setup(OLD, "/SERVICE")
+    setup(NEW)
+    # As an earlier version or a person left it.
+    for p in (PF, ALL):
+        ps(f"$a = Get-Acl -LiteralPath '{p}'; $me = [Security.Principal.WindowsIdentity]::GetCurrent().User; $a.SetOwner($me); $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow'))); Set-Acl -LiteralPath '{p}' $a", quiet=True)
+    note("before Set up again", (sh([ALL, "service", "status"], 30)[1].strip(), owners(PF, ALL)))
+    r = WORK / "again.txt"
+    c = sh([PF / "uninstall.exe", "/TOEVERYONE", f"/CONFIG={pathlib.Path(os.environ['APPDATA']) / 'orbitdesk'}", f"/RESULT={r}"], 120)[0]
+    time.sleep(6)
+    state("0.1.2 for everyone with its service, this version, then Set up again", (c, r.read_text(encoding="utf-8", errors="replace") if r.exists() else ""))
+
+
+def rights(p):
+    return ps(f"$a = Get-Acl -LiteralPath '{p}'; $a.Owner; $a.Sddl", quiet=True)[1].strip()
+
+
+@part
+def what_isnt_its_own():
+    """A file of somebody else's in the program's folder, and a /D= folder with other things in it: owner and entries stay."""
+    gone()
+    setup(OLD)
+    f = PF / "somebody's.txt"
+    f.write_text("not Orbitdesk's")
+    ps(f"$a = Get-Acl -LiteralPath '{str(f).replace(chr(39), chr(39) * 2)}'; $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule('Everyone', 'Modify', 'Allow'))); Set-Acl -LiteralPath '{str(f).replace(chr(39), chr(39) * 2)}' $a", quiet=True)
+    q = str(f).replace("'", "''")
+    a = rights(q)
+    c = setup(NEW)
+    check(f.exists() and rights(q) == a, "a foreign file in the folder keeps its owner and entries", (c, a, rights(q) if f.exists() else None))
+    gone()
+    d = pathlib.Path("C:/live-owner")
+    (d / "sub").mkdir(parents=True, exist_ok=True)
+    (d / "other.txt").write_text("x")
+    a = [rights(x) for x in (d, d / "sub", d / "other.txt")]
+    c = setup(NEW, f"/D={d}")
+    b = [rights(x) for x in (d, d / "sub", d / "other.txt")]
+    check((d / "orbitdesk.exe").exists() and a == b, "a /D= folder with other things in it: folder and things keep their owner and entries", (c, a, b))
+    if (d / "uninstall.exe").exists():
+        sh([d / "uninstall.exe", "/S"], 60)
+        time.sleep(6)
+    check((d / "other.txt").exists() and (d / "sub").exists(), "and they are still there after uninstalling", [x.name for x in d.glob("*")])
+
+
+@part
+def built_in_administrator():
+    """The account Windows Server comes with: its programs have all its rights, without a question. As a task, which needs no password."""
+    gone()
+    r, who = PUB / "admin-result.txt", PUB / "admin-who.txt"
+    b = PUB / "admin.cmd"
+    b.write_text(f'@echo off\r\npowershell -NoProfile -Command "$i = [Security.Principal.WindowsIdentity]::GetCurrent(); $i.User.Value; $i.Owner.Value" > {who}\r\nset ORBITDESK_SERVER=ws://{SERVER}\r\n{PUB}\\setup-owner.exe /S /ALLUSERS /SERVICE /NORUN /RESULT={r}\r\necho ended %errorlevel% >> {who}\r\n')
+    shutil.copy(NEW, PUB / "setup-owner.exe")
+    c, out = ps(f"Enable-LocalUser Administrator -ErrorAction SilentlyContinue; $a = New-ScheduledTaskAction -Execute cmd.exe -Argument '/c {b}'; $p = New-ScheduledTaskPrincipal -UserId Administrator -LogonType S4U -RunLevel Highest; Register-ScheduledTask live-admin -Action $a -Principal $p -Force | Out-Null; Start-ScheduledTask live-admin; (Get-LocalUser | ? SID -like '*-500').Name")
+    until(lambda: who.exists() and "ended" in who.read_text(errors="replace"), 90, 1)
+    time.sleep(5)
+    t = who.read_text(errors="replace").split() if who.exists() else []
+    if check(t and t[0].endswith("-500"), "the built-in Administrator ran it (the check itself works)", (t, out)):
+        state("this version, set up by the built-in Administrator", (t, r.read_text(errors="replace") if r.exists() else ""))
 
 
 @part

@@ -49,6 +49,7 @@ def begin():
     shutil.copy(app(), d / "orbitdesk.exe")
     # What this program makes is its account's own, not Administrators' (see win_owner.py).
     sh(["icacls", str(d), "/setowner", "*S-1-5-32-544", "/T"])
+    sh(["icacls", str(d), "/reset", "/T"])
     live.APP = str(d / "orbitdesk.exe")
     own("set-password", PW, quiet=True)
     c = json.loads((cfgdir() / "config.json").read_text(encoding="utf-8"))

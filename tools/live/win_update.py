@@ -145,8 +145,17 @@ def settings(**kv):
 
 
 def setup(exe, *args):
-    r = subprocess.run([str(exe), "/S", *args], env=env())
+    # Without /RESULT an installer that fails waits behind a box, also a silent one.
+    f = WORK / "setup-result.txt"
+    f.unlink(missing_ok=True)
+    try:
+        r = subprocess.run([str(exe), "/S", *args, f"/RESULT={f}"], env=env(), timeout=240)
+    except subprocess.TimeoutExpired:
+        say("the installer doesn't end:", [w[3] for w in windows() if w[3]])
+        return None
     time.sleep(1)
+    if f.exists():
+        say("the installer says:", f.read_text(encoding="utf-8", errors="replace"))
     return r.returncode
 
 
