@@ -14,7 +14,8 @@
 //!
 //! The service and the app share the same settings, so the computer keeps
 //! its ID. When the app opens, the service's host steps aside (see
-//! `hostlock`) and takes over again once the app is closed.
+//! `hostlock`) and takes over again once the app is closed. A Windows service
+//! set up with no person behind it keeps its own (see `home`).
 
 use anyhow::{bail, Context, Result};
 #[cfg(not(windows))]
@@ -22,6 +23,21 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(not(windows))]
 use std::process::Command;
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+mod home;
+
+/// How `service install` and `repair` end when the service is set up but this
+/// computer's settings stayed where other accounts can read them. The installer
+/// knows it too.
+#[cfg(windows)]
+const LEFT_READABLE: i32 = 3;
+
+/// What `service uninstall` ends with when the service is stopped and marked,
+/// and Windows has not forgotten it yet. The installer knows it too.
+#[cfg(windows)]
+const STILL_THERE: i32 = 4;
 
 pub const USAGE: &str = "usage: orbitdesk service install [--system [--user <name>]] [--print] | uninstall | start | stop | status";
 
@@ -32,6 +48,50 @@ pub struct Status {
     pub running: bool,
     /// Where it is installed (unit or plist file, or the service name).
     pub location: String,
+    /// Windows: others than an administrator can change the program it runs.
+    pub exposed: bool,
+}
+
+/// How the service can be turned on from this copy of the program.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+// Elsewhere than Windows it is always as it is.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Way {
+    /// As it is.
+    #[default]
+    Here,
+    /// A copy installed for one person, where their programs can change it:
+    /// it has to move to where only an administrator can.
+    ForEveryone,
+    /// A copy installed for everyone already, which others can still change:
+    /// its installer sets that right where it is.
+    Again,
+    /// Such a place, and no installer beside the program to move it.
+    Installer,
+}
+
+/// Which of these this copy is.
+pub fn way() -> Way {
+    #[cfg(windows)]
+    if let Ok(exe) = exe() {
+        if crate::rights::others_can_change(&exe) {
+            return match exe.with_file_name("uninstall.exe").exists() {
+                false => Way::Installer,
+                true if crate::update::installed_for_everyone() => Way::Again,
+                true => Way::ForEveryone,
+            };
+        }
+    }
+    Way::Here
+}
+
+/// What the service is and how it can be turned on: what Settings shows.
+pub fn look(_core: &crate::core::Core) -> (Status, Way) {
+    #[cfg(test)]
+    if let Some(found) = _core.state.lock().unwrap().service.clone() {
+        return found;
+    }
+    (status(), way())
 }
 
 impl std::fmt::Display for Status {
@@ -39,8 +99,20 @@ impl std::fmt::Display for Status {
         if !self.installed {
             return write!(f, "not installed");
         }
-        write!(f, "installed ({}), {}", self.location, if self.running { "running" } else { "not running" })
+        write!(f, "installed ({}), {}", self.location, if self.running { "running" } else { "not running" })?;
+        if self.exposed {
+            write!(f, ", from a folder that others can change: set it up again")?;
+        }
+        Ok(())
     }
+}
+
+/// Whether the Windows service that started this process asks it to quit.
+pub fn quit_asked() -> bool {
+    #[cfg(windows)]
+    return win::quit_asked();
+    #[cfg(not(windows))]
+    false
 }
 
 /// `orbitdesk service ...`
@@ -66,19 +138,53 @@ pub fn cli(args: &[String]) -> Result<()> {
             }
             #[cfg(target_os = "linux")]
             let msg = linux::install(system.as_ref())?;
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
+            {
+                // From the installer, for a copy that moved: the settings it
+                // had.
+                let given = args.iter().position(|a| a == "--config-dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+                report(win::install(given.as_deref(), true)?);
+            }
+            #[cfg(not(any(target_os = "linux", windows)))]
             let msg = install()?;
+            #[cfg(not(windows))]
             println!("{msg}");
         }
-        Some("uninstall") => println!("{}", uninstall()?),
+        #[cfg(windows)]
+        Some("repair") => report(win::repair()?),
+        Some("uninstall") => match uninstall() {
+            Ok(said) => println!("{said}"),
+            #[cfg(windows)]
+            Err(e) if e.is::<win::StillThere>() => {
+                eprintln!("{e}");
+                std::process::exit(STILL_THERE);
+            }
+            Err(e) => return Err(e),
+        },
         Some("start") => println!("{}", start()?),
         Some("stop") => println!("{}", stop()?),
-        Some("status") => println!("{}", status()),
+        Some("status") => {
+            println!("{}", status());
+            #[cfg(windows)]
+            if let Some(folder) = win::readable_settings() {
+                println!("its settings are in {}, where other accounts can read them: set it up again", folder.display());
+            }
+        }
         #[cfg(windows)]
         Some("run") => win::run()?,
         _ => bail!(USAGE),
     }
     Ok(())
+}
+
+/// Says what was done, and ends with [`LEFT_READABLE`] when there is more to it.
+#[cfg(windows)]
+fn report(done: win::Installed) {
+    println!("{}", done.said);
+    if let Some(left) = done.left {
+        tracing::warn!("{left}");
+        std::process::exit(LEFT_READABLE);
+    }
 }
 
 fn exe() -> Result<PathBuf> {
@@ -92,14 +198,13 @@ fn config_dir_env() -> Option<PathBuf> {
     std::env::var_os("ORBITDESK_CONFIG_DIR").map(PathBuf::from)
 }
 
-/// Install for the current user and start it.
+/// Install for the current user and start it. (Windows: `win::install`.)
+#[cfg(not(windows))]
 pub fn install() -> Result<String> {
     #[cfg(target_os = "linux")]
     return linux::install(None);
     #[cfg(target_os = "macos")]
     return mac::install();
-    #[cfg(windows)]
-    return win::install();
     #[allow(unreachable_code)]
     {
         bail!("installing a service isn't supported on this system")
@@ -160,19 +265,97 @@ pub fn status() -> Status {
 /// and wait for it.
 #[cfg(windows)]
 pub fn run_elevated(what: &str) -> Result<()> {
-    let exe = exe()?;
-    let ps = format!(
-        "$p = Start-Process -FilePath '{}' -ArgumentList 'service','{}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
-        exe.display().to_string().replace('\'', "''"),
-        what
-    );
-    let st = std::process::Command::new("powershell")
+    if cfg!(test) {
+        bail!("not in a test");
+    }
+    let ps = elevation(&exe()?, what, &crate::config::dir());
+    let st = crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags_hidden()
         .status()
         .context("can't start PowerShell")?;
-    if !st.success() {
-        bail!("the change was cancelled or failed");
+    elevated_outcome(st.code())
+}
+
+/// What the elevated half's ending says.
+#[cfg(windows)]
+fn elevated_outcome(code: Option<i32>) -> Result<()> {
+    match code {
+        Some(0) => Ok(()),
+        Some(STILL_THERE) => Err(win::StillThere.into()),
+        Some(LEFT_READABLE) => bail!("the service is on, but this computer's settings are still where other accounts can read them"),
+        _ => bail!("the change was cancelled or failed"),
+    }
+}
+
+/// The PowerShell line that runs `orbitdesk service <what>` as administrator.
+/// That half may run as another account, which has a settings folder of its
+/// own and none of this one's environment (`ORBITDESK_CONFIG_DIR`): so an
+/// install is told whose settings it is for.
+#[cfg(windows)]
+fn elevation(exe: &std::path::Path, what: &str, settings: &std::path::Path) -> String {
+    let mut line = format!("service {what}");
+    if what == "install" {
+        // One argument each, as Start-Process only puts spaces between them.
+        // A backslash before the closing quote would take the quote with it.
+        let folder = in_full(settings).display().to_string();
+        let doubled = "\\".repeat(folder.len() - folder.trim_end_matches('\\').len());
+        line = format!("{line} --config-dir \"{folder}{doubled}\"");
+    }
+    format!(
+        "$p = Start-Process -FilePath {} -ArgumentList {} -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
+        powershell_string(&exe.display().to_string()),
+        powershell_string(&line),
+    )
+}
+
+/// `text` as PowerShell reads it back: between single quotes, where only a
+/// quote means anything, the typographic ones included.
+#[cfg(windows)]
+fn powershell_string(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// A folder as another program is told it: from its drive down, without a
+/// separator at the end.
+#[cfg(windows)]
+fn in_full(folder: &std::path::Path) -> PathBuf {
+    std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()).components().collect()
+}
+
+/// Moves this copy, installed for one person, to where only an administrator
+/// changes it, and turns the service on there with these settings. That is the
+/// installer's work, which asks Windows for an administrator itself. When it
+/// works it ends this program and opens the other one, so what comes back from
+/// here is why nothing changed. A copy that is for everyone already stays open:
+/// its installer only sets the service up.
+#[cfg(windows)]
+pub fn move_to_everyone() -> Result<()> {
+    if cfg!(test) {
+        bail!("not in a test");
+    }
+    // Not `exe()`: the installer compares folders as Windows lists them.
+    let app = std::env::current_exe().context("can't find this program's path")?;
+    let result = std::env::temp_dir().join(format!("orbitdesk-move-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&result);
+    let done = std::process::Command::new(app.with_file_name("uninstall.exe"))
+        .arg("/TOEVERYONE")
+        .arg(format!("/CONFIG={}", in_full(&crate::config::dir()).display()))
+        .arg(format!("/RESULT={}", result.display()))
+        .status()
+        .context("can't start the installer")?;
+    if !done.success() {
+        let why = std::fs::read_to_string(&result).unwrap_or_else(|_| "the installer stopped with an error".into());
+        let _ = std::fs::remove_file(&result);
+        bail!(why);
     }
     Ok(())
 }
@@ -292,6 +475,101 @@ pub fn launchd_plist(exe: &std::path::Path, config_dir: Option<&std::path::Path>
     )
 }
 
+/// What has become of the file a running program was started from.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, PartialEq)]
+pub enum Own {
+    Same,
+    /// Gone from there for half a minute: the app was removed.
+    Removed,
+    /// Another file has been there for ten seconds: the app was upgraded.
+    Replaced,
+}
+
+/// macOS has no uninstaller: dragging the app to the Trash leaves its
+/// LaunchAgent starting a program that is gone, and leaves the one that runs
+/// running, as replacing the app leaves the old one. The service's host
+/// watches for both. `T` tells one file from another.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct OwnFile<T> {
+    started: T,
+    missing_since: Option<Instant>,
+    new: Option<(T, Instant)>,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl<T: PartialEq> OwnFile<T> {
+    pub fn new(started: T) -> OwnFile<T> {
+        OwnFile { started, missing_since: None, new: None }
+    }
+
+    /// `there` is what is at the program's path now.
+    pub fn look(&mut self, there: Option<T>, now: Instant) -> Own {
+        let Some(file) = there else {
+            self.new = None;
+            let since = *self.missing_since.get_or_insert(now);
+            return if now.duration_since(since) >= Duration::from_secs(30) { Own::Removed } else { Own::Same };
+        };
+        self.missing_since = None;
+        if file == self.started {
+            self.new = None;
+            return Own::Same;
+        }
+        match &self.new {
+            // Still being copied, it keeps changing.
+            Some((seen, since)) if *seen == file => {
+                if now.duration_since(*since) >= Duration::from_secs(10) {
+                    Own::Replaced
+                } else {
+                    Own::Same
+                }
+            }
+            _ => {
+                self.new = Some((file, now));
+                Own::Same
+            }
+        }
+    }
+}
+
+/// The running program's own file, watched (macOS).
+#[cfg(target_os = "macos")]
+pub struct Itself {
+    path: PathBuf,
+    file: OwnFile<(u64, u64, i64)>,
+}
+
+#[cfg(target_os = "macos")]
+impl Itself {
+    fn at(path: &Path) -> Option<(u64, u64, i64)> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|m| (m.ino(), m.len(), m.mtime()))
+    }
+
+    pub fn new() -> Option<Itself> {
+        let path = exe().ok()?;
+        let file = OwnFile::new(Itself::at(&path)?);
+        Some(Itself { path, file })
+    }
+
+    pub fn look(&mut self) -> Own {
+        // A disk that isn't there now says nothing about the app on it.
+        let mut parts = self.path.strip_prefix("/Volumes").ok().map(|p| p.components());
+        if let Some(disk) = parts.as_mut().and_then(Iterator::next) {
+            if !Path::new("/Volumes").join(disk).exists() {
+                return Own::Same;
+            }
+        }
+        self.file.look(Itself::at(&self.path), Instant::now())
+    }
+
+    /// Takes away the LaunchAgent that starts this copy, if one does, and
+    /// unloads it, which ends this process.
+    pub fn forget(&self) {
+        mac::forget(&self.path);
+    }
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const LINUX_UNIT: &str = "orbitdesk.service";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -407,7 +685,7 @@ mod linux {
         }
         let running = Command::new("systemctl").args(&args).status().is_ok_and(|s| s.success());
         let location = if user { user_unit_path() } else { system_unit_path() }.display().to_string();
-        Status { installed: true, running, location }
+        Status { installed: true, running, location, exposed: false }
     }
 }
 
@@ -435,6 +713,20 @@ mod mac {
         let _ = run("launchctl", &["bootout", &format!("{d}/{MAC_LABEL}")]);
         run("launchctl", &["bootstrap", &d, &path.display().to_string()])?;
         Ok(format!("installed {} and started it; it starts whenever you log in", path.display()))
+    }
+
+    /// The app at `exe` was removed: so is the LaunchAgent, if it is the one
+    /// that starts it. The file first: unloading ends this process.
+    pub fn forget(exe: &Path) {
+        let path = plist_path();
+        let started = format!("<string>{}</string>", xml_escape(&exe.display().to_string()));
+        if !std::fs::read_to_string(&path).is_ok_and(|plist| plist.contains(&started)) {
+            return;
+        }
+        let _ = std::fs::remove_file(&path);
+        if let Ok(domain) = domain() {
+            let _ = run("launchctl", &["bootout", &format!("{domain}/{MAC_LABEL}")]);
+        }
     }
 
     pub fn uninstall() -> Result<String> {
@@ -472,29 +764,36 @@ mod mac {
         let running = domain()
             .and_then(|d| run("launchctl", &["print", &format!("{d}/{MAC_LABEL}")]))
             .is_ok_and(|o| o.contains("state = running"));
-        Status { installed: true, running, location: path.display().to_string() }
+        Status { installed: true, running, location: path.display().to_string(), exposed: false }
     }
 }
 
 /// The Windows service. A service runs in session 0, which can't see the
 /// desktop, so it starts `orbitdesk host --service` in the session at the
-/// console, as LocalSystem with that session's ID (so the host can also
-/// press Ctrl+Alt+Del with SendSAS), on the `winsta0\default` desktop, and
-/// starts it again whenever it exits or the console session changes.
+/// console, as LocalSystem with that session's ID, on the `winsta0\default`
+/// desktop, and starts it again whenever it exits or the console session
+/// changes. It presses Ctrl+Alt+Del when that host asks (see `sas`).
 #[cfg(windows)]
 pub mod win {
     use super::*;
-    use std::{ffi::OsString, os::windows::ffi::OsStrExt, path::Path, sync::mpsc, time::Duration};
+    use std::{
+        ffi::{OsStr, OsString},
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::Path,
+        sync::mpsc,
+        time::Duration,
+    };
     use windows::{
-        core::{PCWSTR, PWSTR},
+        core::{HSTRING, PCWSTR, PWSTR},
         Win32::{
-            Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT},
+            Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT},
+            UI::Shell::CommandLineToArgvW,
             Security::{DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TokenPrimary, TokenSessionId, TOKEN_ALL_ACCESS},
             System::{
                 RemoteDesktop::WTSGetActiveConsoleSessionId,
                 Threading::{
-                    CreateProcessAsUserW, GetCurrentProcess, OpenProcessToken, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW,
-                    CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
+                    CreateEventW, CreateProcessAsUserW, GetCurrentProcess, OpenEventW, OpenProcessToken, SetEvent, TerminateProcess, WaitForSingleObject,
+                    CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW, SYNCHRONIZATION_SYNCHRONIZE,
                 },
             },
         },
@@ -521,37 +820,227 @@ pub mod win {
         ServiceManager::local_computer(None::<&str>, access).context("can't open the service manager (run as administrator)")
     }
 
-    pub fn install() -> Result<String> {
-        let m = manager(true)?;
-        let info = ServiceInfo {
-            name: OsString::from(NAME),
-            display_name: OsString::from("Orbitdesk remote desktop"),
-            service_type: ServiceType::OWN_PROCESS,
-            start_type: ServiceStartType::AutoStart,
-            error_control: ServiceErrorControl::Normal,
-            executable_path: exe()?,
-            // The app's settings folder, so the computer keeps its ID.
-            launch_arguments: vec!["service".into(), "run".into(), "--config-dir".into(), crate::config::dir().into_os_string()],
-            dependencies: vec![],
-            account_name: None,
-            account_password: None,
+    /// Where the install keeps what the Ctrl+Alt+Del setting was.
+    const KEPT: (&str, &str) = (r"SOFTWARE\Orbitdesk", "SasBefore");
+    /// What is kept where there was no setting.
+    const UNSET: u32 = u32::MAX;
+
+    /// What to keep of the setting as an install finds it. Versions that kept
+    /// nothing set 3: found with their service there, it counts as unset.
+    pub fn sas_to_keep(service_there: bool, now: Option<u32>) -> u32 {
+        match now {
+            Some(3) if service_there => UNSET,
+            Some(value) => value,
+            None => UNSET,
+        }
+    }
+
+    /// What the setting becomes as the service goes: `None` leaves it alone,
+    /// `Some(None)` takes it away.
+    pub fn sas_after(kept: Option<u32>, now: Option<u32>) -> Option<Option<u32>> {
+        match kept {
+            Some(UNSET) => Some(None),
+            Some(value) => Some(Some(value)),
+            None => (now == Some(3)).then_some(None),
+        }
+    }
+
+    /// Writes a number under HKEY_LOCAL_MACHINE, or takes the value away.
+    fn set_machine_dword((key, name): (&str, &str), value: Option<u32>) {
+        let key = format!(r"HKLM\{key}");
+        let value = value.map(|v| v.to_string());
+        let args: &[&str] = match &value {
+            Some(v) => &["add", &key, "/v", name, "/t", "REG_DWORD", "/d", v, "/f"],
+            None => &["delete", &key, "/v", name, "/f"],
         };
-        let access = ServiceAccess::QUERY_STATUS | ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::CHANGE_CONFIG;
-        let svc = match m.open_service(NAME, access) {
-            Ok(s) => {
-                s.change_config(&info).context("can't update the service")?;
-                s
+        let _ = std::process::Command::new(crate::actions::system_program("reg.exe")).args(args).creation_flags_hidden().status();
+    }
+
+    /// A service's command line, taken apart as Windows does it: the program,
+    /// and the settings folder after `--config-dir`.
+    pub fn of_command(command: &OsStr) -> (PathBuf, Option<PathBuf>) {
+        let wide: Vec<u16> = command.encode_wide().chain(Some(0)).collect();
+        let mut count = 0;
+        let list = unsafe { CommandLineToArgvW(PCWSTR(wide.as_ptr()), &mut count) };
+        if list.is_null() {
+            return Default::default();
+        }
+        let args: Vec<OsString> =
+            unsafe { std::slice::from_raw_parts(list, count.max(0) as usize) }.iter().map(|a| OsString::from_wide(unsafe { a.as_wide() })).collect();
+        unsafe { LocalFree(Some(HLOCAL(list.cast()))) };
+        let program = args.first().map(PathBuf::from).unwrap_or_default();
+        let settings = args.iter().position(|a| a == "--config-dir").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+        (program, settings)
+    }
+
+    /// The settings somebody named for the service: what `ORBITDESK_CONFIG_DIR`
+    /// says; else those it already has, so that the computer keeps its ID and
+    /// password; else those given. Which folder that comes to, also where
+    /// nobody named one, is `home::choose`'s to say.
+    pub fn named_settings(said: Option<OsString>, there: Option<PathBuf>, given: Option<&Path>) -> Option<PathBuf> {
+        said.map(PathBuf::from).or(there).or_else(|| given.map(Path::to_path_buf))
+    }
+
+    /// The service's settings folder when other accounts can read it.
+    pub fn readable_settings() -> Option<PathBuf> {
+        let folder = of_command(&command(&manager(false).ok()?)?).1?;
+        home::Profiles::read().ok()?.readable(&folder).then_some(folder)
+    }
+
+    /// What an install or a repair did.
+    pub struct Installed {
+        pub said: String,
+        /// What is left to do where this computer's settings couldn't be moved.
+        pub left: Option<String>,
+    }
+
+    /// How long the service is given to stop (its host has 10 seconds to quit),
+    /// and Windows to forget a removed one.
+    const STOPPING: Duration = Duration::from_secs(30);
+    const GOING: Duration = Duration::from_secs(20);
+    const LOOK: Duration = Duration::from_millis(200);
+
+    const DOES_NOT_EXIST: i32 = 1060;
+    const MARKED_FOR_DELETE: i32 = 1072;
+
+    /// Stopped and marked, and still there: somebody holds it open.
+    #[derive(Debug)]
+    pub struct StillThere;
+
+    impl std::fmt::Display for StillThere {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "Windows has not removed the {NAME} service yet: close the Services window if it is open, or restart the computer")
+        }
+    }
+
+    impl std::error::Error for StillThere {}
+
+    /// Looks until `done` says yes, for `limit` at most.
+    fn wait_for(limit: Duration, step: Duration, mut done: impl FnMut() -> bool) -> bool {
+        let since = std::time::Instant::now();
+        loop {
+            if done() {
+                return true;
             }
-            Err(_) => m.create_service(&info, access).context("can't create the service (run as administrator)")?,
-        };
+            if since.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(step);
+        }
+    }
+
+    fn says(e: &windows_service::Error, code: i32) -> bool {
+        matches!(e, windows_service::Error::Winapi(e) if e.raw_os_error() == Some(code))
+    }
+
+    /// Whether Windows knows no service `name`. A removed one it keeps until it
+    /// has stopped and nothing holds it open.
+    fn gone(m: &ServiceManager, name: &str) -> bool {
+        m.open_service(name, ServiceAccess::QUERY_STATUS).is_err_and(|e| says(&e, DOES_NOT_EXIST))
+    }
+
+    /// Whether the service `name` is removed and only waits to go.
+    fn going(name: &str) -> bool {
+        crate::sas::win::machine_dword(&format!(r"SYSTEM\CurrentControlSet\Services\{name}"), "DeleteFlag") == Some(1)
+    }
+
+    fn stopped(svc: &windows_service::service::Service) -> bool {
+        wait_for(STOPPING, LOOK, || svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped))
+    }
+
+    fn stop_and_wait(svc: &windows_service::service::Service) {
+        let _ = svc.stop();
+        stopped(svc);
+    }
+
+    /// The command line of the service that is there.
+    fn command(m: &ServiceManager) -> Option<OsString> {
+        let svc = m.open_service(NAME, ServiceAccess::QUERY_CONFIG).ok()?;
+        svc.query_config().ok().map(|c| c.executable_path.into_os_string())
+    }
+
+    /// Registers the service to run this program, or changes the one that is
+    /// there to; `given` are the settings for a new one. With `start` it is
+    /// started from here, and one that was running is stopped first. Settings
+    /// that others can read are moved (see `home`).
+    pub fn install(given: Option<&Path>, start: bool) -> Result<Installed> {
+        let exe = exe()?;
+        // It runs as SYSTEM: what others can put in its place would too. What
+        // is there already is left as it is.
+        if crate::rights::others_can_change(&exe) {
+            bail!(
+                "{} is where programs without an administrator's rights can change it, so a service can't run from here. Install it for everyone, in Program Files, and turn the service on there.",
+                exe.display()
+            );
+        }
+        let m = manager(true)?;
+        // One removed a moment ago is there until it has gone, and can be
+        // neither changed nor made anew until then.
+        if going(NAME) && !wait_for(STOPPING + GOING, LOOK, || gone(&m, NAME)) {
+            return Err(StillThere.into());
+        }
+        let there = command(&m).and_then(|c| of_command(&c).1);
+        let named = named_settings(std::env::var_os("ORBITDESK_CONFIG_DIR"), there, given);
+        let chosen = home::choose(named, &crate::config::dir(), home::as_system(), &home::Profiles::read()?);
+        let access = ServiceAccess::QUERY_STATUS | ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::CHANGE_CONFIG;
+        let was_running = status().running;
+        let service_there = m.open_service(NAME, ServiceAccess::QUERY_STATUS).is_ok();
+        let mut svc = m.open_service(NAME, access).ok();
+        // One that runs still runs what it did: end it first, also so that its
+        // settings hold still while they are moved.
+        let stopped = was_running && (start || chosen.from.is_some());
+        if let (true, Some(svc)) = (stopped, &svc) {
+            stop_and_wait(svc);
+        }
+        let left = home::settle(chosen, |settings| {
+            let info = ServiceInfo {
+                name: OsString::from(NAME),
+                display_name: OsString::from("Orbitdesk remote desktop"),
+                service_type: ServiceType::OWN_PROCESS,
+                start_type: ServiceStartType::AutoStart,
+                error_control: ServiceErrorControl::Normal,
+                executable_path: exe.clone(),
+                // The app's settings folder, so the computer keeps its ID.
+                launch_arguments: vec!["service".into(), "run".into(), "--config-dir".into(), settings.into()],
+                dependencies: vec![],
+                account_name: None,
+                account_password: None,
+            };
+            match &svc {
+                Some(s) => s.change_config(&info).context("can't update the service")?,
+                None => svc = Some(m.create_service(&info, access).context("can't create the service (run as administrator)")?),
+            }
+            Ok(())
+        });
+        // Also when it failed: what ran before runs again.
+        if let (true, Err(_), Some(svc)) = (stopped, &left, &svc) {
+            let _ = svc.start::<&str>(&[]);
+        }
+        let (left, svc) = (left?, svc.context("can't create the service")?);
         let _ = svc.set_description("Shares this computer for unattended access with Orbitdesk.");
-        // Let services (and the host the service starts) press Ctrl+Alt+Del.
-        let _ = std::process::Command::new("reg")
-            .args(["add", r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "/v", "SoftwareSASGeneration", "/t", "REG_DWORD", "/d", "3", "/f"])
-            .creation_flags_hidden()
-            .status();
+        // Let services press Ctrl+Alt+Del, keeping what the setting was.
+        use crate::sas::win::{machine_dword, SETTING};
+        if machine_dword(KEPT.0, KEPT.1).is_none() {
+            set_machine_dword(KEPT, Some(sas_to_keep(service_there, machine_dword(SETTING.0, SETTING.1))));
+        }
+        set_machine_dword(SETTING, Some(3));
+        if !start && !stopped {
+            return Ok(Installed { said: format!("installed the {NAME} service"), left });
+        }
         let _ = svc.start::<&str>(&[]);
-        Ok(format!("installed the {NAME} service and started it"))
+        Ok(Installed { said: format!("installed the {NAME} service and started it"), left })
+    }
+
+    /// Registers the service anew from this program when the one it runs can be
+    /// changed by others than an administrator, or its settings read by them:
+    /// what an installer for everyone does. One that was running is started
+    /// again, from here.
+    pub fn repair() -> Result<Installed> {
+        let now = status();
+        if !now.exposed && readable_settings().is_none() {
+            return Ok(Installed { said: format!("the {NAME} service can stay as it is"), left: None });
+        }
+        install(None, now.running)
     }
 
     pub fn uninstall() -> Result<String> {
@@ -559,8 +1048,30 @@ pub mod win {
         let Ok(svc) = m.open_service(NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE) else {
             return Ok("the service wasn't installed".into());
         };
-        let _ = svc.stop();
-        svc.delete().context("can't remove the service (run as administrator)")?;
+        // Its host is given the time to do what its sessions owe the computer.
+        stop_and_wait(&svc);
+        match svc.delete() {
+            Err(e) if says(&e, MARKED_FOR_DELETE) => {}
+            done => done.context("can't remove the service (run as administrator)")?,
+        }
+        // Held open by this, it would never go.
+        drop(svc);
+        // What came with it goes with it: the setting, and the printer its
+        // host added.
+        use crate::sas::win::{machine_dword, SETTING};
+        let kept = machine_dword(KEPT.0, KEPT.1);
+        if let Some(value) = sas_after(kept, machine_dword(SETTING.0, SETTING.1)) {
+            set_machine_dword(SETTING, value);
+        }
+        if kept.is_some() {
+            set_machine_dword(KEPT, None);
+        }
+        if let Err(e) = crate::printer::uninstall() {
+            tracing::warn!("removing the remote printer: {e:#}");
+        }
+        if !wait_for(GOING, LOOK, || gone(&m, NAME)) {
+            return Err(StillThere.into());
+        }
         Ok(format!("removed the {NAME} service"))
     }
 
@@ -573,14 +1084,22 @@ pub mod win {
     pub fn stop() -> Result<String> {
         let svc = manager(false)?.open_service(NAME, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS).context("the service isn't installed")?;
         svc.stop().context("can't stop the service")?;
+        if !stopped(&svc) {
+            bail!("the {NAME} service didn't stop");
+        }
         Ok(format!("{}", status()))
     }
 
     pub fn status() -> Status {
+        // One that only waits to go is not installed any more.
+        if going(NAME) {
+            return Status::default();
+        }
         let Ok(m) = manager(false) else { return Status::default() };
         let Ok(svc) = m.open_service(NAME, ServiceAccess::QUERY_STATUS) else { return Status::default() };
         let running = svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Running);
-        Status { installed: true, running, location: format!("Windows service \"{NAME}\"") }
+        let exposed = command(&m).is_some_and(|c| crate::rights::others_can_change(&of_command(&c).0));
+        Status { installed: true, running, location: format!("Windows service \"{NAME}\""), exposed }
     }
 
     define_windows_service!(ffi_service_main, service_main);
@@ -624,40 +1143,149 @@ pub mod win {
         };
         h.set_service_status(status(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN))?;
         let dir = config_dir();
-        let mut child: Option<(HANDLE, u32)> = None;
+        // The host, its session, what serves it Ctrl+Alt+Del, and how it is
+        // asked to quit.
+        let mut child: Option<(HANDLE, u32, Option<crate::sas::win::Served>, Option<Quit>)> = None;
         let mut last_spawn: Option<std::time::Instant> = None;
         loop {
             if stop_rx.recv_timeout(Duration::from_secs(2)).is_ok() {
                 break;
             }
             let session = unsafe { WTSGetActiveConsoleSessionId() };
-            let alive = child.is_some_and(|(p, s)| s == session && unsafe { WaitForSingleObject(p, 0) } == WAIT_TIMEOUT);
+            let alive = child.as_ref().is_some_and(|&(p, s, ..)| s == session && unsafe { WaitForSingleObject(p, 0) } == WAIT_TIMEOUT);
             if alive {
                 continue;
             }
-            if let Some((p, _)) = child.take() {
-                end(p);
+            if let Some((p, _, _, quit)) = child.take() {
+                end(p, quit);
             }
             if session == u32::MAX || last_spawn.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
                 continue;
             }
             last_spawn = Some(std::time::Instant::now());
-            match spawn_in_session(session, &dir) {
-                Ok(p) => child = Some((p, session)),
+            let pipe = crate::sas::win::Pipe::new(crate::sas::win::SYSTEM_ONLY).inspect_err(|e| tracing::warn!("service: {e:#}")).ok();
+            let quit = Quit::new().inspect_err(|e| tracing::warn!("service: {e:#}")).ok();
+            match spawn_in_session(session, &dir, pipe.as_ref().map(|p| p.name.as_str()), quit.as_ref().map(|q| q.name.as_str())) {
+                Ok((p, id)) => child = Some((p, session, pipe.map(|pipe| pipe.serve(id, crate::sas::win::press)), quit)),
                 Err(e) => tracing::warn!("service: can't start the host in session {session}: {e:#}"),
             }
         }
-        if let Some((p, _)) = child.take() {
-            end(p);
+        if let Some((p, _, _, quit)) = child.take() {
+            let stopping = status(ServiceState::StopPending, ServiceControlAccept::empty());
+            let _ = h.set_service_status(ServiceStatus { wait_hint: Duration::from_secs(15), ..stopping });
+            end(p, quit);
         }
         h.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()))?;
         Ok(())
     }
 
-    fn end(p: HANDLE) {
+    /// Ends the host it started. Asked first, so that what its sessions owe the
+    /// computer is done ("Lock the computer when the session ends"), and made to
+    /// if it doesn't.
+    fn end(p: HANDLE, quit: Option<Quit>) {
+        let asked = quit.as_ref().is_some_and(Quit::ask);
         unsafe {
-            let _ = TerminateProcess(p, 0);
+            if !asked || WaitForSingleObject(p, 10_000) == WAIT_TIMEOUT {
+                let _ = TerminateProcess(p, 0);
+            }
             let _ = CloseHandle(p);
+        }
+    }
+
+    /// Where the host is told by what name to hear that it is to quit.
+    const QUIT_VAR: &str = "ORBITDESK_QUIT_EVENT";
+
+    /// How the service asks the host it started in another session to quit: an
+    /// event that only it and administrators can set, by a name told to that
+    /// host alone. Not a file, as the host's settings folder is the account's.
+    struct Quit {
+        event: HANDLE,
+        name: String,
+    }
+
+    impl Quit {
+        fn new() -> Result<Quit> {
+            let name = format!(r"Global\orbitdesk-quit-{:032x}", rand::random::<u128>());
+            let event = unsafe { CreateEventW(None, true, false, &HSTRING::from(name.as_str())) }?;
+            Ok(Quit { event, name })
+        }
+
+        /// False when it couldn't be said.
+        fn ask(&self) -> bool {
+            unsafe { SetEvent(self.event) }.is_ok()
+        }
+    }
+
+    impl Drop for Quit {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseHandle(self.event);
+            }
+        }
+    }
+
+    /// Whether the service that started this process asks it to quit.
+    pub fn quit_asked() -> bool {
+        std::env::var(QUIT_VAR).is_ok_and(|name| is_set(&name))
+    }
+
+    fn is_set(name: &str) -> bool {
+        unsafe {
+            let Ok(event) = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) else { return false };
+            let set = WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
+            let _ = CloseHandle(event);
+            set
+        }
+    }
+
+    #[cfg(test)]
+    mod quit_tests {
+        use super::*;
+
+        #[test]
+        fn waiting_ends_when_it_is_so_or_at_the_limit() {
+            let mut looked = 0;
+            assert!(wait_for(Duration::from_secs(5), Duration::from_millis(1), || {
+                looked += 1;
+                looked == 3
+            }));
+            assert_eq!(looked, 3);
+            let since = std::time::Instant::now();
+            assert!(!wait_for(Duration::from_millis(50), Duration::from_millis(5), || false));
+            assert!(since.elapsed() >= Duration::from_millis(50));
+        }
+
+        /// Only asks about services, as anybody may.
+        #[test]
+        fn a_service_that_is_not_there_is_gone() {
+            let m = manager(false).unwrap();
+            let none = format!("orbitdesk-none-{}", std::process::id());
+            assert!(gone(&m, &none) && !going(&none));
+            assert!(!gone(&m, "EventLog") && !going("EventLog"));
+            let e = |code| windows_service::Error::Winapi(std::io::Error::from_raw_os_error(code));
+            assert!(says(&e(MARKED_FOR_DELETE), MARKED_FOR_DELETE) && !says(&e(5), MARKED_FOR_DELETE));
+        }
+
+        #[test]
+        fn the_ending_of_the_elevated_half_says_what_happened() {
+            let said = |code| super::super::elevated_outcome(code).err().map(|e| e.to_string()).unwrap_or_default();
+            assert_eq!(said(Some(0)), "");
+            assert!(said(Some(super::super::STILL_THERE)).contains("has not removed"));
+            assert!(said(Some(super::super::LEFT_READABLE)).contains("other accounts can read"));
+            for code in [Some(1), None] {
+                assert!(said(code).contains("cancelled or failed"));
+            }
+        }
+
+        #[test]
+        fn the_host_hears_when_it_is_asked_to_quit() {
+            let quit = Quit::new().unwrap();
+            assert!(!is_set(&quit.name), "nobody asked yet");
+            assert!(quit.ask());
+            assert!(is_set(&quit.name));
+            let name = quit.name.clone();
+            drop(quit);
+            assert!(!is_set(&name), "gone with the service's handle");
         }
     }
 
@@ -665,15 +1293,17 @@ pub mod win {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    fn spawn_in_session(session: u32, dir: &Path) -> Result<HANDLE> {
+    /// Starts the host in `session`: its process and that one's ID. `sas` is
+    /// the pipe it may ask for Ctrl+Alt+Del on.
+    fn spawn_in_session(session: u32, dir: &Path, sas: Option<&str>, quit: Option<&str>) -> Result<(HANDLE, u32)> {
         let exe = exe()?;
         let exe_w = wide(exe.as_os_str());
         let mut cmd = wide(OsString::from(format!("\"{}\" host --service", exe.display())).as_os_str());
         let mut desktop = wide(OsString::from("winsta0\\default").as_os_str());
-        // This process's environment, plus the settings folder.
+        // This process's environment, plus the settings folder and the pipe.
         let mut env: Vec<u16> = Vec::new();
         for (k, v) in std::env::vars_os() {
-            if k.eq_ignore_ascii_case("ORBITDESK_CONFIG_DIR") {
+            if k.eq_ignore_ascii_case("ORBITDESK_CONFIG_DIR") || k.eq_ignore_ascii_case(crate::sas::VAR) || k.eq_ignore_ascii_case(QUIT_VAR) {
                 continue;
             }
             let mut kv = k.clone();
@@ -685,7 +1315,16 @@ pub mod win {
         let mut kv = OsString::from("ORBITDESK_CONFIG_DIR=");
         kv.push(dir.as_os_str());
         env.extend(kv.encode_wide());
-        env.extend([0, 0]);
+        env.push(0);
+        if let Some(pipe) = sas {
+            env.extend(OsString::from(format!("{}={pipe}", crate::sas::VAR)).encode_wide());
+            env.push(0);
+        }
+        if let Some(name) = quit {
+            env.extend(OsString::from(format!("{QUIT_VAR}={name}")).encode_wide());
+            env.push(0);
+        }
+        env.push(0);
         unsafe {
             let mut tok = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut tok)?;
@@ -693,7 +1332,7 @@ pub mod win {
             let r = DuplicateTokenEx(tok, TOKEN_ALL_ACCESS, None, SecurityImpersonation, TokenPrimary, &mut dup);
             let _ = CloseHandle(tok);
             r?;
-            let r = (|| -> Result<HANDLE> {
+            let r = (|| -> Result<(HANDLE, u32)> {
                 SetTokenInformation(dup, TokenSessionId, &session as *const u32 as *const _, 4)?;
                 let si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(desktop.as_mut_ptr()), ..Default::default() };
                 let mut pi = PROCESS_INFORMATION::default();
@@ -711,7 +1350,7 @@ pub mod win {
                     &mut pi,
                 )?;
                 let _ = CloseHandle(pi.hThread);
-                Ok(pi.hProcess)
+                Ok((pi.hProcess, pi.dwProcessId))
             })();
             let _ = CloseHandle(dup);
             r
@@ -722,6 +1361,92 @@ pub mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_that_the_app_was_removed_or_replaced() {
+        let t = Instant::now();
+        let at = |s: u64| t + Duration::from_secs(s);
+        let mut own = OwnFile::new(1);
+        assert_eq!(own.look(Some(1), at(0)), Own::Same);
+        // Gone and back again: a copy in progress, say.
+        assert_eq!(own.look(None, at(1)), Own::Same);
+        assert_eq!(own.look(None, at(20)), Own::Same);
+        assert_eq!(own.look(Some(1), at(21)), Own::Same);
+        assert_eq!(own.look(None, at(40)), Own::Same);
+        assert_eq!(own.look(None, at(70)), Own::Removed);
+        // Another file that still changes, then stays.
+        assert_eq!(own.look(Some(2), at(80)), Own::Same);
+        assert_eq!(own.look(Some(3), at(85)), Own::Same);
+        assert_eq!(own.look(Some(3), at(94)), Own::Same);
+        assert_eq!(own.look(Some(3), at(95)), Own::Replaced);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_ctrl_alt_del_setting_goes_back_as_it_was() {
+        use super::win::{sas_after, sas_to_keep};
+        // Set up on a computer without the setting, then removed.
+        assert_eq!(sas_after(Some(sas_to_keep(false, None)), Some(3)), Some(None));
+        // Somebody's own setting comes back.
+        assert_eq!(sas_after(Some(sas_to_keep(false, Some(1))), Some(3)), Some(Some(1)));
+        assert_eq!(sas_after(Some(sas_to_keep(false, Some(3))), Some(3)), Some(Some(3)));
+        // Left by a version that kept nothing.
+        assert_eq!(sas_after(Some(sas_to_keep(true, Some(3))), Some(3)), Some(None));
+        assert_eq!(sas_after(None, Some(3)), Some(None));
+        assert_eq!(sas_after(None, Some(1)), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_service_keeps_the_settings_it_has() {
+        use super::win::{command_line, named_settings, of_command};
+        use std::{ffi::OsStr, path::Path};
+        let (exe, dir) = (Path::new(r"\\?\C:\Users\A B\AppData\Local\Programs\Orbitdesk\orbitdesk.exe"), Path::new(r"C:\Users\A B\AppData\Roaming\orbitdesk"));
+        let as_printed = command_line(exe, dir);
+        assert_eq!(of_command(OsStr::new(&as_printed)), (exe.to_path_buf(), Some(dir.to_path_buf())));
+        // What the MSI runs after an upgrade: the old command line as its
+        // registry search reads it, after `service install`.
+        let old = format!(r"orbitdesk.exe service install #%{as_printed}");
+        assert_eq!(of_command(OsStr::new(&old)).1, Some(dir.to_path_buf()));
+        // As the system writes one whose paths have no spaces.
+        let bare = r"C:\Apps\orbitdesk.exe service run --config-dir C:\Settings";
+        assert_eq!(of_command(OsStr::new(bare)), (PathBuf::from(r"C:\Apps\orbitdesk.exe"), Some(PathBuf::from(r"C:\Settings"))));
+
+        let there = Some(PathBuf::from(r"C:\Its own"));
+        let given = Path::new(r"C:\Given");
+        assert_eq!(named_settings(Some(r"C:\Said".into()), there.clone(), Some(given)), Some(r"C:\Said".into()));
+        assert_eq!(named_settings(None, there, Some(given)), Some(r"C:\Its own".into()));
+        assert_eq!(named_settings(None, None, Some(given)), Some(given.into()));
+        assert_eq!(named_settings(None, None, None), None);
+    }
+
+    /// The line is read by PowerShell itself, with its Start-Process stood in
+    /// for (and no `-Verb RunAs` left, should that ever fail), and what it
+    /// would hand on is taken apart as the program started would.
+    #[cfg(windows)]
+    #[test]
+    fn the_administrators_half_is_told_whose_settings() {
+        use std::{ffi::OsStr, path::Path};
+        let read = |exe: &str, folder: &str| {
+            let line = super::elevation(Path::new(exe), "install", Path::new(folder));
+            let quiet = line.replace(" -Verb RunAs", "");
+            assert_ne!(line, quiet);
+            let stand_in = "function Start-Process($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru) { \
+                [Console]::Out.Write((([int[]][char[]]\"$FilePath|$ArgumentList\") -join ',')); [pscustomobject]@{ ExitCode = 0 } }; ";
+            let said = crate::actions::powershell().args(["-NoProfile", "-NonInteractive", "-Command", &format!("{stand_in}{quiet}")]).output().unwrap();
+            assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
+            let units: Vec<u16> = String::from_utf8_lossy(&said.stdout).trim().split(',').map(|n| n.parse().unwrap()).collect();
+            let said = String::from_utf16(&units).unwrap();
+            let (program, arguments) = said.split_once('|').unwrap();
+            assert_eq!(program, exe);
+            super::win::of_command(OsStr::new(&format!("orbitdesk.exe {arguments}"))).1
+        };
+        let exe = r"C:\Users\O'Neil\Not There\orbitdesk.exe";
+        for folder in [r"C:\Users\A B\AppData\Roaming\orbitdesk", r"C:\Users\O'Neil\AppData\Roaming\orbitdesk", "C:\\Users\\O\u{2019}Neil; $x\\orbitdesk", r"D:\"] {
+            assert_eq!(read(exe, folder), Some(PathBuf::from(folder)), "{folder}");
+        }
+        assert!(!super::elevation(Path::new(exe), "uninstall", Path::new(r"C:\Settings")).contains("--config-dir"));
+    }
 
     #[test]
     fn unit_and_plist() {

@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 pub const NOISE_PATTERN: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 
 /// A device's long-term X25519 key pair (Noise static key).
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyPair {
     pub public: Vec<u8>,
     pub private: Vec<u8>,

@@ -1,6 +1,9 @@
 //! View camera sessions (RustDesk's View camera): the host's cameras sent
 //! like screens, one "display" per camera.
 
+// Tests stand in for the cameras: never those of the computer they run on.
+#![cfg_attr(test, allow(dead_code))]
+
 use crate::capture::{Coder, Control};
 use nokhwa::{
     Camera,
@@ -13,8 +16,20 @@ use orbitdesk_proto::msg::{DisplayInfo, Msg};
 use tokio::sync::mpsc;
 use tracing::warn;
 
+/// How long a camera session waits for a first picture before its visitor is
+/// told there is none: a camera may take some seconds to start.
+pub const FIRST_PICTURE: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
+/// What the visitor is told then; their app has it in its own language.
+pub const NO_PICTURE: &str = "the camera there gives no picture";
+
 /// The cameras on this computer, as displays.
 pub fn list() -> Vec<DisplayInfo> {
+    // Asked before any camera session starts, so this is what stands before
+    // every call into the camera library.
+    if !reachable() {
+        warn!("this Windows has no Media Foundation: no cameras");
+        return vec![];
+    }
     init();
     match nokhwa::query(ApiBackend::Auto) {
         Ok(cams) => cams
@@ -27,6 +42,28 @@ pub fn list() -> Vec<DisplayInfo> {
             vec![]
         }
     }
+}
+
+/// Windows reaches its cameras through Media Foundation, which Server and the
+/// N editions don't bring. It is delay-loaded (build.rs), and a call into what
+/// isn't there would end the program: so it is looked for first.
+#[cfg(windows)]
+fn reachable() -> bool {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    use windows::core::{PCWSTR, w};
+    static HAVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // Windows' own, which the calls then find already loaded.
+    *HAVE.get_or_init(|| {
+        [w!("mf.dll"), w!("mfplat.dll"), w!("mfreadwrite.dll")]
+            .iter()
+            // SAFETY: loads a library of Windows by its name, from System32.
+            .all(|name| unsafe { LoadLibraryExW(PCWSTR(name.0), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_ok())
+    })
+}
+
+#[cfg(not(windows))]
+fn reachable() -> bool {
+    true
 }
 
 /// macOS asks the person here for camera access the first time.

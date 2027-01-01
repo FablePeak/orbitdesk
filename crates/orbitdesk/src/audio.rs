@@ -181,6 +181,88 @@ fn loopback_device() -> Result<(cpal::Device, cpal::StreamConfig, cpal::SampleFo
     }
 }
 
+/// Sound in packets of about 20 ms. PulseAudio, left to itself, hands it over
+/// in lumps seconds apart, of which only the last part is heard; Windows and
+/// macOS do so every 10 ms or so.
+fn short_buffer(mut cfg: cpal::StreamConfig) -> cpal::StreamConfig {
+    if cfg!(target_os = "linux") {
+        cfg.buffer_size = cpal::BufferSize::Fixed(cfg.sample_rate / 50);
+    }
+    cfg
+}
+
+/// Opens a stream `with` `cfg`, or with the system's own buffer where a fixed
+/// size is refused.
+fn open<S, E: std::fmt::Display>(cfg: cpal::StreamConfig, mut with: impl FnMut(cpal::StreamConfig) -> std::result::Result<S, E>) -> std::result::Result<S, E> {
+    match with(cfg) {
+        Err(e) if cfg.buffer_size != cpal::BufferSize::Default => {
+            warn!("a sound buffer of {:?} was refused ({e}), taking the system's", cfg.buffer_size);
+            with(cpal::StreamConfig { buffer_size: cpal::BufferSize::Default, ..cfg })
+        }
+        opened => opened,
+    }
+}
+
+/// A test's stand-in for a sound system that doesn't answer.
+#[cfg(test)]
+pub fn unanswered<T: Send + 'static>() -> tokio::task::JoinHandle<Result<T>> {
+    tokio::task::spawn_blocking(|| {
+        std::thread::sleep(Duration::from_secs(5));
+        Err(anyhow!("the sound system didn't answer"))
+    })
+}
+
+/// The voices this program is playing, in whichever session. What the speakers
+/// play is what a session is sent as the computer's sound, so while a voice is
+/// among it no session is sent any: a caller would hear themselves, and another
+/// visitor would hear them.
+#[derive(Default)]
+pub struct Voices(Mutex<Heard>);
+
+#[derive(Default)]
+struct Heard {
+    players: usize,
+    /// When what the last one had queued has been played.
+    until: Option<Instant>,
+}
+
+/// What a player had queued is still heard for about this long after it ends.
+const TAIL: Duration = Duration::from_millis(300);
+
+impl Voices {
+    /// Counts one more voice, until what is returned goes.
+    pub fn play(self: &Arc<Self>) -> Playing {
+        self.0.lock().unwrap().players += 1;
+        Playing(self.clone())
+    }
+
+    /// Whether a voice is on the speakers.
+    pub fn heard(&self) -> bool {
+        let heard = self.0.lock().unwrap();
+        heard.players > 0 || heard.until.is_some_and(|end| Instant::now() < end)
+    }
+}
+
+/// One voice being played.
+pub struct Playing(Arc<Voices>);
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        let mut heard = (self.0).0.lock().unwrap();
+        heard.players -= 1;
+        if heard.players == 0 {
+            heard.until = Some(Instant::now() + TAIL);
+        }
+    }
+}
+
+/// A packet of what the speakers played.
+pub struct Sound {
+    pub data: Vec<u8>,
+    /// A voice was among it when it was recorded: it isn't sent, then or later.
+    pub voice: bool,
+}
+
 /// Records the speakers until dropped. Packets go to `out`.
 pub struct Capture {
     stop: Arc<AtomicBool>,
@@ -195,23 +277,28 @@ impl Drop for Capture {
 impl Capture {
     /// Start recording. Fails (with a reason for the other side) when there
     /// is no sound to record on this computer.
-    pub fn start(out: mpsc::Sender<Vec<u8>>) -> Result<Capture> {
-        Self::start_from(out, false)
+    pub fn start(out: mpsc::Sender<Sound>, voices: Arc<Voices>) -> Result<Capture> {
+        Self::start_from(false, move |data| {
+            let voice = voices.heard();
+            !matches!(out.try_send(Sound { data, voice }), Err(mpsc::error::TrySendError::Closed(_)))
+        })
     }
 
     /// Record the microphone instead (voice calls).
+    #[cfg_attr(test, allow(dead_code))]
     pub fn start_mic(out: mpsc::Sender<Vec<u8>>) -> Result<Capture> {
-        Self::start_from(out, true)
+        Self::start_from(true, move |data| !matches!(out.try_send(data), Err(mpsc::error::TrySendError::Closed(_))))
     }
 
-    fn start_from(out: mpsc::Sender<Vec<u8>>, mic: bool) -> Result<Capture> {
+    /// `send` takes each packet and says whether anyone still wants more.
+    fn start_from(mic: bool, send: impl FnMut(Vec<u8>) -> bool + Send + 'static) -> Result<Capture> {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std_mpsc::channel::<Result<()>>();
         let st = stop.clone();
         std::thread::Builder::new()
             .name("orbitdesk-audio-in".into())
             .spawn(move || {
-                if let Err(e) = capture_thread(st, out, &ready_tx, mic) {
+                if let Err(e) = capture_thread(st, send, &ready_tx, mic) {
                     let _ = ready_tx.send(Err(e));
                 }
             })
@@ -230,10 +317,10 @@ impl Capture {
 fn build_input(dev: &cpal::Device, cfg: &cpal::StreamConfig, fmt: cpal::SampleFormat, tx: std_mpsc::SyncSender<Vec<f32>>) -> Result<cpal::Stream> {
     let err = |e: cpal::Error| warn!("sound capture: {e}");
     macro_rules! build {
-        ($t:ty, $conv:expr) => {{
+        ($cfg:expr, $t:ty, $conv:expr) => {{
             let tx = tx.clone();
             dev.build_input_stream::<$t, _, _>(
-                cfg.clone(),
+                $cfg,
                 move |data: &[$t], _: &cpal::InputCallbackInfo| {
                     let v: Vec<f32> = data.iter().map(|s| $conv(*s)).collect();
                     // Full means the encoder fell behind: drop rather than block the sound card.
@@ -244,14 +331,16 @@ fn build_input(dev: &cpal::Device, cfg: &cpal::StreamConfig, fmt: cpal::SampleFo
             )
         }};
     }
-    let s = match fmt {
-        cpal::SampleFormat::F32 => build!(f32, |s: f32| s),
-        cpal::SampleFormat::I16 => build!(i16, |s: i16| s as f32 / 32768.0),
-        cpal::SampleFormat::I32 => build!(i32, |s: i32| s as f32 / 2147483648.0),
-        cpal::SampleFormat::U16 => build!(u16, |s: u16| (s as f32 - 32768.0) / 32768.0),
-        f => return Err(anyhow!("the sound device uses a sample format Orbitdesk can't read ({f})")),
-    };
-    s.map_err(|e| anyhow!("can't record the sound output: {e}"))
+    if !matches!(fmt, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::I32 | cpal::SampleFormat::U16) {
+        return Err(anyhow!("the sound device uses a sample format Orbitdesk can't read ({fmt})"));
+    }
+    open(*cfg, |cfg| match fmt {
+        cpal::SampleFormat::I16 => build!(cfg, i16, |s: i16| s as f32 / 32768.0),
+        cpal::SampleFormat::I32 => build!(cfg, i32, |s: i32| s as f32 / 2147483648.0),
+        cpal::SampleFormat::U16 => build!(cfg, u16, |s: u16| (s as f32 - 32768.0) / 32768.0),
+        _ => build!(cfg, f32, |s: f32| s),
+    })
+    .map_err(|e| anyhow!("can't record the sound output: {e}"))
 }
 
 /// The default microphone.
@@ -262,8 +351,9 @@ fn mic_device() -> Result<(cpal::Device, cpal::StreamConfig, cpal::SampleFormat)
     Ok((dev, sc.config(), sc.sample_format()))
 }
 
-fn capture_thread(stop: Arc<AtomicBool>, out: mpsc::Sender<Vec<u8>>, ready: &std_mpsc::Sender<Result<()>>, mic: bool) -> Result<()> {
+fn capture_thread(stop: Arc<AtomicBool>, mut send: impl FnMut(Vec<u8>) -> bool, ready: &std_mpsc::Sender<Result<()>>, mic: bool) -> Result<()> {
     let (dev, cfg, fmt) = if mic { mic_device()? } else { loopback_device()? };
+    let cfg = short_buffer(cfg);
     let name = dev.description().map(|d| d.name().to_string()).unwrap_or_default();
     let (tx, rx) = std_mpsc::sync_channel::<Vec<f32>>(64);
     let stream = build_input(&dev, &cfg, fmt, tx)?;
@@ -292,10 +382,9 @@ fn capture_thread(stop: Arc<AtomicBool>, out: mpsc::Sender<Vec<u8>>, ready: &std
             level += rms(frame) as f64;
             level_n += 1;
             let len = enc.encode_float(frame, &mut buf).map_err(|e| anyhow!("opus: {e}"))?;
-            match out.try_send(buf[..len].to_vec()) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(_)) => {}
-                Err(mpsc::error::TrySendError::Closed(_)) => return Ok(()),
+            // A packet too many is dropped; with nobody left to take them, stop.
+            if !send(buf[..len].to_vec()) {
+                return Ok(());
             }
         }
         pcm.drain(..at);
@@ -314,23 +403,37 @@ fn capture_thread(stop: Arc<AtomicBool>, out: mpsc::Sender<Vec<u8>>, ready: &std
 /// voice plays here. Dropping it hangs up locally.
 pub struct Voice {
     _mic: Option<Capture>,
-    play: Playback,
+    /// None only in a test.
+    play: Option<Playback>,
+    /// Counted while it lives; goes after the player.
+    _playing: Playing,
 }
 
 impl Voice {
     /// Blocking (opens the sound devices). Without a microphone the call
     /// still plays the other side; `Ok((voice, Some(why)))` says why.
-    pub fn start(out: mpsc::Sender<Vec<u8>>) -> Result<(Voice, Option<String>)> {
+    #[cfg(not(test))]
+    pub fn start(out: mpsc::Sender<Vec<u8>>, voices: &Arc<Voices>) -> Result<(Voice, Option<String>)> {
+        // Counted before any of it can be heard.
+        let playing = voices.play();
         let play = Playback::start()?;
         let (mic, why) = match Capture::start_mic(out) {
             Ok(c) => (Some(c), None),
             Err(e) => (None, Some(format!("{e:#}"))),
         };
-        Ok((Voice { _mic: mic, play }, why))
+        Ok((Voice { _mic: mic, play: Some(play), _playing: playing }, why))
+    }
+
+    /// A test opens no microphone and makes no sound.
+    #[cfg(test)]
+    pub fn start(_: mpsc::Sender<Vec<u8>>, voices: &Arc<Voices>) -> Result<(Voice, Option<String>)> {
+        Ok((Voice { _mic: None, play: None, _playing: voices.play() }, None))
     }
 
     pub fn push(&self, packet: Vec<u8>) {
-        self.play.push(packet);
+        if let Some(play) = &self.play {
+            play.push(packet);
+        }
     }
 }
 
@@ -410,6 +513,7 @@ fn playback_thread(rx: std_mpsc::Receiver<Vec<u8>>, ready: &std_mpsc::Sender<Res
     let host = cpal::default_host();
     let dev = host.default_output_device().ok_or_else(|| anyhow!("this computer has no sound output"))?;
     let (cfg, fmt) = output_config(&dev)?;
+    let cfg = short_buffer(cfg);
     let ch = cfg.channels as usize;
     let rate = cfg.sample_rate;
     // 60 ms before starting, at most 300 ms behind.
@@ -418,10 +522,10 @@ fn playback_thread(rx: std_mpsc::Receiver<Vec<u8>>, ready: &std_mpsc::Sender<Res
     let q = Arc::new(Mutex::new(Queue { buf: VecDeque::with_capacity(high * 2), filling: true }));
     let err = |e: cpal::Error| warn!("sound playback: {e}");
     macro_rules! build {
-        ($t:ty, $conv:expr) => {{
+        ($cfg:expr, $t:ty, $conv:expr) => {{
             let q = q.clone();
             dev.build_output_stream::<$t, _, _>(
-                cfg.clone(),
+                $cfg,
                 move |data: &mut [$t], _: &cpal::OutputCallbackInfo| {
                     let mut q = q.lock().unwrap();
                     if q.filling && q.buf.len() >= low {
@@ -445,13 +549,15 @@ fn playback_thread(rx: std_mpsc::Receiver<Vec<u8>>, ready: &std_mpsc::Sender<Res
             )
         }};
     }
-    let stream = match fmt {
-        cpal::SampleFormat::F32 => build!(f32, |v: f32| v),
-        cpal::SampleFormat::I16 => build!(i16, |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16),
-        cpal::SampleFormat::I32 => build!(i32, |v: f32| (v.clamp(-1.0, 1.0) as f64 * 2147483647.0) as i32),
-        cpal::SampleFormat::U16 => build!(u16, |v: f32| ((v.clamp(-1.0, 1.0) * 32767.0) + 32768.0) as u16),
-        f => return Err(anyhow!("the sound output uses a sample format Orbitdesk can't write ({f})")),
+    if !matches!(fmt, cpal::SampleFormat::F32 | cpal::SampleFormat::I16 | cpal::SampleFormat::I32 | cpal::SampleFormat::U16) {
+        return Err(anyhow!("the sound output uses a sample format Orbitdesk can't write ({fmt})"));
     }
+    let stream = open(cfg, |cfg| match fmt {
+        cpal::SampleFormat::I16 => build!(cfg, i16, |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16),
+        cpal::SampleFormat::I32 => build!(cfg, i32, |v: f32| (v.clamp(-1.0, 1.0) as f64 * 2147483647.0) as i32),
+        cpal::SampleFormat::U16 => build!(cfg, u16, |v: f32| ((v.clamp(-1.0, 1.0) * 32767.0) + 32768.0) as u16),
+        _ => build!(cfg, f32, |v: f32| v),
+    })
     .map_err(|e| anyhow!("can't play sound: {e}"))?;
     stream.play().map_err(|e| anyhow!("can't play sound: {e}"))?;
     let mut dec = opus::Decoder::new(AUDIO_RATE, opus::Channels::Stereo).map_err(|e| anyhow!("opus: {e}"))?;
@@ -539,6 +645,44 @@ impl WavWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Voices of two sessions: the computer's sound waits for the last of them,
+    /// and for what that one had queued.
+    #[test]
+    fn a_voice_is_heard_until_the_last_has_played_out() {
+        let voices = Arc::new(Voices::default());
+        assert!(!voices.heard());
+        let (one, other) = (voices.play(), voices.play());
+        drop(one);
+        std::thread::sleep(TAIL + Duration::from_millis(50));
+        assert!(voices.heard(), "the other is still talking");
+        let ended = Instant::now();
+        drop(other);
+        assert!(voices.heard(), "what was queued is still playing");
+        while voices.heard() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ended.elapsed() >= TAIL && ended.elapsed() < TAIL * 10);
+    }
+
+    #[test]
+    fn a_refused_buffer_size_gives_way_to_the_systems() {
+        let fixed = cpal::StreamConfig { channels: 2, sample_rate: 48_000, buffer_size: cpal::BufferSize::Fixed(960) };
+        let mut asked = Vec::new();
+        let got = open(fixed, |c| {
+            asked.push(c.buffer_size);
+            if c.buffer_size == cpal::BufferSize::Default { Ok(()) } else { Err("no") }
+        });
+        assert!(got.is_ok());
+        assert_eq!(asked, [cpal::BufferSize::Fixed(960), cpal::BufferSize::Default]);
+        // The system's own refused: there is nothing else to try.
+        let mut times = 0;
+        let got = open(cpal::StreamConfig { buffer_size: cpal::BufferSize::Default, ..fixed }, |_| {
+            times += 1;
+            Err::<(), _>("no")
+        });
+        assert!(got.is_err() && times == 1);
+    }
 
     #[test]
     fn opus_round_trip_keeps_a_tone() {

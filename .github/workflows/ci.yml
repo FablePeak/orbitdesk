@@ -18,9 +18,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # What GPUI, screen capture, input and the clipboard need to build on Linux.
+  # What nsh (GTK 4), screen capture, input and the clipboard need to build on
+  # Linux.
   LINUX_PACKAGES: >-
-    build-essential pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shm0-dev libxcb-xkb-dev libxrandr-dev libxi-dev libxtst-dev libxdo-dev libegl-dev libgbm-dev libdbus-1-dev libpipewire-0.3-dev libfontconfig-dev libfreetype-dev libssl-dev libvulkan1 libasound2-dev cmake
+    build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shm0-dev libxcb-xkb-dev libxrandr-dev libxi-dev libxtst-dev libxdo-dev libegl-dev libgbm-dev libdbus-1-dev libpipewire-0.3-dev libfontconfig-dev libfreetype-dev libssl-dev libvulkan1 libasound2-dev cmake
 
 jobs:
   test:
@@ -40,6 +41,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked
+      - name: Only Windows' own libraries
+        if: runner.os == 'Windows'
+        run: cargo xtask imports target/debug/orbitdesk.exe target/debug/orbitdesk-setup.exe target/debug/orbitdeskd.exe
       - run: cargo test --workspace --locked
 
   web:

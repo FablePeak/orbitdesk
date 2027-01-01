@@ -619,11 +619,12 @@ pub fn open_folder(dir: &Path) -> Result<()> {
     let prog = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {
-        "explorer"
+        // It lives beside the system folder.
+        r"..\explorer.exe"
     } else {
         "xdg-open"
     };
-    let mut child = std::process::Command::new(prog)
+    let mut child = std::process::Command::new(crate::actions::system_program(prog))
         .arg(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

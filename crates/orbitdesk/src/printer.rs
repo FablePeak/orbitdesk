@@ -12,6 +12,7 @@
 
 use anyhow::{anyhow, bail, Result};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// The name of the printer on the computer being controlled.
 pub const NAME: &str = "Orbitdesk Printer";
@@ -41,7 +42,7 @@ pub fn install() -> Result<()> {
          if (-not (Get-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue)) {{ Add-PrinterPort -Name '{port}' }}; \
          if (-not (Get-Printer -Name '{NAME}' -ErrorAction SilentlyContinue)) {{ Add-Printer -Name '{NAME}' -DriverName 'Microsoft Print To PDF' -PortName '{port}' }}"
     );
-    let out = std::process::Command::new("powershell")
+    let out = crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
@@ -61,11 +62,19 @@ pub fn uninstall() -> Result<()> {
         "Remove-Printer -Name '{NAME}' -ErrorAction SilentlyContinue; \
          Remove-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue"
     );
-    std::process::Command::new("powershell")
+    crate::actions::powershell()
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000)
         .output()
         .map_err(|e| anyhow!("powershell: {e}"))?;
+    // And the folder the jobs were written to, with the program's own above it
+    // when that holds nothing else.
+    if let Some(dir) = spool_file().parent() {
+        let _ = std::fs::remove_dir_all(dir);
+        if let Some(top) = dir.parent() {
+            let _ = std::fs::remove_dir(top);
+        }
+    }
     Ok(())
 }
 
@@ -84,7 +93,7 @@ pub fn uninstall() -> Result<()> {
 /// renames the file away first. Blocking.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn take_job(last: &mut Option<(u64, std::time::SystemTime)>) -> Option<Result<Vec<u8>>> {
-    take_from(&spool_file(), last)
+    take_from(&DESK.file, last)
 }
 
 fn take_from(file: &Path, last: &mut Option<(u64, std::time::SystemTime)>) -> Option<Result<Vec<u8>>> {
@@ -107,9 +116,76 @@ fn take_from(file: &Path, last: &mut Option<(u64, std::time::SystemTime)>) -> Op
     Some(r)
 }
 
+/// A job is for the sessions that were there when it was printed: what is
+/// printed with none there is nobody's, and goes.
+struct Desk {
+    file: PathBuf,
+    /// How many sessions would get what is printed now.
+    there: Mutex<usize>,
+}
+
+/// One session that gets what is printed, for as long as it is held.
+pub struct Attendance(Arc<Desk>);
+
+impl Desk {
+    fn new(file: PathBuf) -> Arc<Self> {
+        Arc::new(Desk { file, there: Mutex::new(0) })
+    }
+
+    fn attend(self: &Arc<Self>) -> Attendance {
+        let mut there = self.there.lock().unwrap();
+        // Printed before anybody who is here now.
+        if *there == 0 {
+            clear(&self.file);
+        }
+        *there += 1;
+        Attendance(self.clone())
+    }
+}
+
+impl Drop for Attendance {
+    fn drop(&mut self) {
+        let mut there = self.0.there.lock().unwrap();
+        *there -= 1;
+        if *there == 0 {
+            clear(&self.0.file);
+        }
+    }
+}
+
+/// Deletes the job waiting at `file`, and any that was taken and not sent.
+fn clear(file: &Path) {
+    let _ = std::fs::remove_file(file);
+    let (Some(dir), Some(stem)) = (file.parent(), file.file_stem().and_then(|s| s.to_str())) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|n| n.starts_with(stem) && n.ends_with(".pdf")) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+static DESK: LazyLock<Arc<Desk>> = LazyLock::new(|| {
+    // A test's sessions must not touch what really waits on this computer.
+    let file = if cfg!(test) { std::env::temp_dir().join(format!("orbitdesk-test-print-{}", std::process::id())).join("job.pdf") } else { spool_file() };
+    Desk::new(file)
+});
+
+/// This session gets what is printed here from now on.
+pub fn attend() -> Attendance {
+    DESK.attend()
+}
+
+/// When the program starts: nothing printed before it is anybody's.
+pub fn clear_left() {
+    clear(&DESK.file);
+}
+
 /// Print a job from the other computer on this computer's default printer.
-/// Keeps a copy in the downloads folder too. Blocking.
-pub fn print(name: &str, data: &[u8]) -> Result<PathBuf> {
+/// Keeps a copy in the downloads folder too: returns where, and why it wasn't
+/// printed when it wasn't. Blocking.
+pub fn print(name: &str, data: &[u8]) -> Result<(PathBuf, Option<String>)> {
     if data.len() > MAX_JOB {
         bail!("the print job is too big");
     }
@@ -118,26 +194,24 @@ pub fn print(name: &str, data: &[u8]) -> Result<PathBuf> {
     let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '_' }).take(80).collect();
     let file = dir.join(format!("{}-{}.pdf", safe.trim_end_matches(".pdf"), chrono_stamp()));
     std::fs::write(&file, data)?;
+    // A PDF program that can't print (Edge) refuses here.
     #[cfg(windows)]
-    {
+    let ran = {
         use std::os::windows::process::CommandExt;
         let p = file.display().to_string().replace('\'', "''");
-        let out = std::process::Command::new("powershell")
+        crate::actions::powershell()
             .args(["-NoProfile", "-NonInteractive", "-Command", &format!("Start-Process -FilePath '{p}' -Verb Print")])
             .creation_flags(0x0800_0000)
-            .output()?;
-        if !out.status.success() {
-            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-        }
-    }
+            .output()
+    };
     #[cfg(not(windows))]
-    {
-        let out = std::process::Command::new("lp").arg(&file).output().map_err(|e| anyhow!("lp: {e}"))?;
-        if !out.status.success() {
-            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-        }
-    }
-    Ok(file)
+    let ran = std::process::Command::new("lp").arg(&file).output();
+    let why = match ran {
+        Ok(out) if out.status.success() => None,
+        Ok(out) => Some(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+        Err(e) => Some(e.to_string()),
+    };
+    Ok((file, why))
 }
 
 /// Seconds since 1970, for unique file names.
@@ -161,6 +235,30 @@ mod tests {
         let job = take_from(&f, &mut last).unwrap().unwrap();
         assert_eq!(job, b"%PDF-1.7 hello");
         assert!(!f.exists(), "taken away");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_job_is_only_for_who_was_there_when_it_was_printed() {
+        let dir = std::env::temp_dir().join(format!("orbitdesk-print-desk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (f, taken) = (dir.join("job.pdf"), dir.join("job.4711.pdf"));
+        let print = |at: &Path| std::fs::write(at, b"%PDF").unwrap();
+        let desk = Desk::new(f.clone());
+        print(&f);
+        print(&taken);
+        print(&dir.join("other.txt"));
+        let first = desk.attend();
+        assert!(!f.exists() && !taken.exists(), "printed before anybody came");
+        assert!(dir.join("other.txt").exists());
+        // Printed while the first is there: a second that comes keeps it.
+        print(&f);
+        let second = desk.attend();
+        assert!(f.exists(), "taken from the one who was there");
+        drop(first);
+        assert!(f.exists());
+        drop(second);
+        assert!(!f.exists(), "left for whoever comes next");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -30,6 +30,7 @@ on:
       - .github/workflows/release.yml
       - packaging/**
       - crates/orbitdesk/build.rs
+      - .cargo/config.toml
 
 permissions:
   contents: read
@@ -37,7 +38,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   LINUX_PACKAGES: >-
-    build-essential pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev
+    build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev
     libwayland-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shm0-dev
     libxcb-xkb-dev libxrandr-dev libxi-dev libxtst-dev libxdo-dev libegl-dev
     libgbm-dev libdbus-1-dev libpipewire-0.3-dev libfontconfig-dev
@@ -94,6 +95,7 @@ jobs:
           app=orbitdesk-$VERSION-linux-x86_64
           mkdir -p $app
           cp target/release/orbitdesk packaging/linux/orbitdesk.desktop LICENSE README.md $app/
+          cp crates/orbitdesk/assets/fonts/bevietnampro/OFL.txt $app/BeVietnamPro-OFL.txt
           tar czf dist/$app.tar.gz $app
           srv=orbitdeskd-$VERSION-linux-x86_64
           mkdir -p $srv
@@ -147,14 +149,33 @@ jobs:
           mkdir -p $app/MacOS $app/Resources
           cp target/${{ matrix.target }}/release/orbitdesk $app/MacOS/orbitdesk
           sed "s/APP_VERSION/$VERSION/g" packaging/macos/Info.plist > $app/Info.plist
+          cp crates/orbitdesk/assets/fonts/bevietnampro/OFL.txt $app/Resources/BeVietnamPro-OFL.txt
           cd dist
-          ditto -c -k --keepParent Orbitdesk.app orbitdesk-$VERSION-macos-${{ matrix.arch }}.zip
+          # Signed ad hoc (no account, no secret) once everything is in. Put
+          # together by cp, the bundle has only the linker's signature on its
+          # program, and macOS calls a download of it damaged, with no way past
+          # that; sealed whole, it says it can't check who made it. Nothing in
+          # the bundle may change from here on.
+          codesign --force --deep --sign - Orbitdesk.app
+          codesign --verify --deep --strict Orbitdesk.app
+          zip=orbitdesk-$VERSION-macos-${{ matrix.arch }}.zip
+          dmg=orbitdesk-$VERSION-macos-${{ matrix.arch }}.dmg
+          ditto -c -k --keepParent Orbitdesk.app $zip
           # The disk image: Orbitdesk.app beside a link to Applications, to drag across.
           mkdir dmg
           mv Orbitdesk.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "Orbitdesk $VERSION" -srcfolder dmg -ov -format UDZO orbitdesk-$VERSION-macos-${{ matrix.arch }}.dmg
+          hdiutil create -volname "Orbitdesk $VERSION" -srcfolder dmg -ov -format UDZO $dmg
           rm -rf dmg
+          # The seal again, on the app as people get it: out of each of the two.
+          out=$(mktemp -d)
+          ditto -x -k $zip "$out/zip"
+          codesign --verify --deep --strict "$out/zip/Orbitdesk.app"
+          mkdir "$out/dmg"
+          hdiutil attach $dmg -nobrowse -readonly -mountpoint "$out/dmg"
+          codesign --verify --deep --strict "$out/dmg/Orbitdesk.app"
+          hdiutil detach "$out/dmg" || hdiutil detach -force "$out/dmg"
+          rm -rf "$out"
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 7
@@ -211,7 +232,15 @@ jobs:
           $zip = "orbitdesk-$env:VERSION-windows-x86_64"
           New-Item -ItemType Directory -Force $zip | Out-Null
           Copy-Item target\release\orbitdesk.exe, LICENSE, README.md $zip
+          Copy-Item crates\orbitdesk\assets\fonts\bevietnampro\OFL.txt $zip\BeVietnamPro-OFL.txt
           Compress-Archive -Path $zip -DestinationPath "dist\$zip.zip"
+      # The runner has Visual Studio's libraries, which people's computers may
+      # not: nothing shipped may need them.
+      - name: Only Windows' own libraries
+        shell: pwsh
+        run: |
+          cargo xtask imports target\release\orbitdesk.exe target\orbitdesk-setup\uninstall.exe "dist\orbitdesk-$env:VERSION-windows-x86_64-setup.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 7
@@ -259,6 +288,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For `cargo xtask latest-json`; first, since it empties the folder.
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
           # Only the app files; other jobs (like the server image's build
@@ -266,6 +298,13 @@ jobs:
           pattern: "{linux,windows,macos-*}"
           path: dist
           merge-multiple: true
+      # What the app's updater reads. The key is needed only once nsh.json
+      # names a public key.
+      - name: latest.json
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ORBITDESK_UPDATE_KEY: ${{ secrets.ORBITDESK_UPDATE_KEY }}
+        run: cargo xtask latest-json "$VERSION" dist
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish

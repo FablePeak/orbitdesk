@@ -14,15 +14,25 @@
 //! From the command line (all optional, any order, any case):
 //!
 //! ```text
-//! orbitdesk-<version>-windows-x86_64-setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/D=folder]
+//! orbitdesk-<version>-windows-x86_64-setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/TRAY] [/D=folder]
 //! uninstall.exe [/S]
 //! ```
 //!
 //! `/S` installs or removes without any window (exit code 0 when it worked),
 //! `/ALLUSERS` installs for everyone (run it as administrator), `/SERVICE`
 //! also installs the service (implies `/ALLUSERS`), `/DESKTOP` adds the
-//! desktop shortcut, `/NORUN` doesn't open Orbitdesk when the window closes and
-//! `/D=` picks another folder.
+//! desktop shortcut and `/D=` picks another folder: without it, an upgrade goes
+//! where Orbitdesk is installed already. Orbitdesk opens when the
+//! install is done, also after `/S` and also when it failed (what was there runs
+//! again), unless `/NORUN` says not to; `/TRAY` opens it in the tray, which is
+//! what the app asks for when it updates itself from there.
+//!
+//! The app of a copy installed for one person asks its uninstaller to move it
+//! for everyone (`/TOEVERYONE`), where a service may run from. A copy that is
+//! for everyone already is asked the same to set its service up again.
+//!
+//! What an install for everyone puts on the computer is the administrators',
+//! also when the program that ran it would have owned it itself (`rights`).
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -30,6 +40,8 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 mod ops;
+#[cfg(windows)]
+mod rights;
 #[cfg(windows)]
 mod ui;
 
@@ -44,6 +56,8 @@ pub const IS_INSTALLER: bool = cfg!(payload);
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg_attr(not(windows), allow(dead_code))]
 const LICENSE: &str = include_str!("../../../LICENSE");
+/// Of the font inside the app, installed beside it.
+const FONT_LICENSE: &str = include_str!("../../orbitdesk/assets/fonts/bevietnampro/OFL.txt");
 
 /// The app's name, and its settings file for a custom client: from a
 /// `orbitdesk.cfg` next to this program (the installer's, or the installed
@@ -101,11 +115,15 @@ pub struct Install {
     pub service: bool,
     pub dir: Option<PathBuf>,
     pub silent: bool,
-    /// Open Orbitdesk when the window closes.
+    /// Open Orbitdesk when the install is done.
     pub open: bool,
+    /// ... in the tray, without its window.
+    pub tray: bool,
     /// Set on the copy started as administrator: write any error to this
     /// file for the window that started it.
     pub result: Option<PathBuf>,
+    /// The settings for a service that isn't there yet.
+    pub config: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,12 +134,25 @@ pub enum Action {
         /// As for [`Install::result`].
         result: Option<PathBuf>,
     },
+    /// A copy installed for one person moves to an install for everyone, with
+    /// the service.
+    Move {
+        /// The half that runs as administrator.
+        promote: bool,
+        /// As for [`Install::config`], [`Install::desktop`] and
+        /// [`Install::result`].
+        config: Option<PathBuf>,
+        desktop: bool,
+        result: Option<PathBuf>,
+    },
 }
 
 /// Reads the command line (without the program name).
 pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
     let mut install = Install { open: true, ..Install::default() };
     let mut uninstall = !installer;
+    // `Some(true)` for the administrator's half.
+    let mut moving = None;
     for arg in args {
         let upper = arg.to_ascii_uppercase();
         let value = |prefix: &str| (upper.starts_with(prefix)).then(|| arg[prefix.len()..].trim_matches('"').to_string());
@@ -135,17 +166,25 @@ pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
                 install.all_users = true;
             }
             "/NORUN" => install.open = false,
+            "/TRAY" => install.tray = true,
             "/UNINSTALL" => uninstall = true,
+            "/TOEVERYONE" if !installer => moving = Some(false),
+            "/PROMOTE" if !installer => moving = Some(true),
             _ => {
                 if let Some(d) = value("/D=") {
                     install.dir = Some(PathBuf::from(d));
                 } else if let Some(r) = value("/RESULT=") {
                     install.result = Some(PathBuf::from(r));
+                } else if let Some(c) = value("/CONFIG=") {
+                    install.config = Some(PathBuf::from(c));
                 } else {
                     return Err(format!("Unknown option: {arg}\n\n{USAGE}"));
                 }
             }
         }
+    }
+    if let Some(promote) = moving {
+        return Ok(Action::Move { promote, config: install.config, desktop: install.desktop, result: install.result });
     }
     if uninstall {
         return Ok(Action::Uninstall { silent: install.silent, result: install.result });
@@ -156,7 +195,14 @@ pub fn parse(args: &[String], installer: bool) -> Result<Action, String> {
     Ok(Action::Install(install))
 }
 
-pub const USAGE: &str = "setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/D=folder]\nuninstall.exe [/S]";
+pub const USAGE: &str = "setup.exe [/S] [/ALLUSERS] [/DESKTOP] [/SERVICE] [/NORUN] [/TRAY] [/D=folder]\nuninstall.exe [/S]";
+
+/// Whether a silent install opens Orbitdesk itself. The copy started as
+/// administrator leaves that to the window that started it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn opens_after(i: &Install) -> bool {
+    i.open && i.result.is_none()
+}
 
 /// The command line for the copy started as administrator.
 pub fn elevated_args(i: &Install, result: &std::path::Path, installer: bool) -> String {
@@ -172,6 +218,20 @@ pub fn elevated_args(i: &Install, result: &std::path::Path, installer: bool) -> 
     }
     if let Some(d) = &i.dir {
         a.push(quote(&format!("/D={}", d.display())));
+    }
+    a.push(quote(&format!("/RESULT={}", result.display())));
+    a.join(" ")
+}
+
+/// The command line for the administrator's half of a move.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn promote_args(config: Option<&std::path::Path>, desktop: bool, result: &std::path::Path) -> String {
+    let mut a = vec!["/PROMOTE".to_string()];
+    if desktop {
+        a.push("/DESKTOP".into());
+    }
+    if let Some(c) = config {
+        a.push(quote(&format!("/CONFIG={}", c.display())));
     }
     a.push(quote(&format!("/RESULT={}", result.display())));
     a.join(" ")
@@ -193,14 +253,33 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(windows)]
 fn main() {
+    // Libraries come from the system folder alone: this may run as
+    // administrator from a folder of downloads, where anything can lie.
+    unsafe {
+        use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match parse(&args, IS_INSTALLER) {
-        Ok(Action::Install(i)) if i.silent => match ops::install(&i) {
-            Ok(()) => 0,
-            Err(e) => ops::report(i.result.as_deref(), &e),
-        },
+        Ok(Action::Install(i)) if i.silent => {
+            let done = ops::install(&i);
+            // Also after a failure: the app quit for its update, and the one
+            // that was there should be running again rather than none.
+            if opens_after(&i) {
+                ops::open(&i);
+            }
+            match done {
+                Ok(()) => 0,
+                Err(e) => ops::report(i.result.as_deref(), &e),
+            }
+        }
         Ok(Action::Install(i)) => ui::run(i),
         Ok(Action::Uninstall { silent, result }) => ops::uninstall_main(silent, result),
+        Ok(Action::Move { promote: true, config, desktop, result }) => match ops::promote(config, desktop) {
+            Ok(()) => 0,
+            Err(e) => ops::report(result.as_deref(), &e),
+        },
+        Ok(Action::Move { config, result, .. }) => ops::move_to_everyone(config, result.as_deref()),
         Err(e) => {
             ui::message(&e, true);
             2
@@ -242,6 +321,37 @@ mod tests {
         let parsed: Vec<String> = vec!["/S".into(), "/ALLUSERS".into(), "/DESKTOP".into(), "/D=C:\\My Apps\\Orbitdesk".into()];
         let Ok(Action::Install(back)) = parse(&parsed, true) else { panic!() };
         assert_eq!(back.dir, i.dir);
+    }
+
+    #[test]
+    fn only_the_uninstaller_moves_a_copy_for_everyone() {
+        let asked = args(&["/TOEVERYONE", "/CONFIG=C:\\Users\\A B\\orbitdesk", "/RESULT=C:\\Temp\\r.txt"]);
+        let config = Some(PathBuf::from("C:\\Users\\A B\\orbitdesk"));
+        let result = Some(PathBuf::from("C:\\Temp\\r.txt"));
+        assert_eq!(parse(&asked, false), Ok(Action::Move { promote: false, config: config.clone(), desktop: false, result: result.clone() }));
+        assert!(parse(&asked, true).is_err());
+        // And what it hands its administrator's half.
+        let line = promote_args(config.as_deref(), true, result.as_deref().unwrap());
+        assert_eq!(line, "/PROMOTE /DESKTOP \"/CONFIG=C:\\Users\\A B\\orbitdesk\" /RESULT=C:\\Temp\\r.txt");
+        let half = args(&["/PROMOTE", "/DESKTOP", "/CONFIG=C:\\Users\\A B\\orbitdesk", "/RESULT=C:\\Temp\\r.txt"]);
+        assert_eq!(parse(&half, false), Ok(Action::Move { promote: true, config, desktop: true, result }));
+    }
+
+    #[test]
+    fn opens_once_after_a_silent_install() {
+        // What 0.1.2 and later start a new installer with.
+        for line in [&["/S"][..], &["/S", "/ALLUSERS"]] {
+            let Ok(Action::Install(i)) = parse(&args(line), true) else { panic!() };
+            assert!(i.silent && opens_after(&i) && !i.tray);
+        }
+        let Ok(Action::Install(i)) = parse(&args(&["/S", "/TRAY"]), true) else { panic!() };
+        assert!(opens_after(&i) && i.tray);
+        let Ok(Action::Install(i)) = parse(&args(&["/S", "/NORUN"]), true) else { panic!() };
+        assert!(!opens_after(&i));
+        // The administrator copy an install window starts.
+        let line = elevated_args(&Install { open: true, ..Install::default() }, std::path::Path::new("C:\\r.txt"), true);
+        let Ok(Action::Install(i)) = parse(&line.split(' ').map(String::from).collect::<Vec<_>>(), true) else { panic!() };
+        assert!(!opens_after(&i));
     }
 
     #[test]

@@ -771,6 +771,19 @@ fn desktop_entry(app: &str) -> String {
     )
 }
 
+/// The name of a custom client's app on a Mac.
+fn mac_app(cc: &CustomClient) -> String {
+    format!("{}.app", cc.app_name.replace('/', "-"))
+}
+
+/// The line for Terminal that opens a changed app: it takes the download's
+/// quarantine mark off it. The path is one word of the shell whatever the app
+/// is called: in single quotes nothing is expanded, and a quote in the name
+/// ends them, stands escaped and starts them again.
+fn mac_unquarantine(app: &str) -> String {
+    format!("xattr -dr com.apple.quarantine '/Applications/{}'", app.replace('\'', r"'\''"))
+}
+
 fn readme(cc: &CustomClient, t: Target, with_app: bool, fp: &str) -> String {
     let mut s = format!(
         "{app}: a pre-configured Orbitdesk for {server}\n\nThe file orbitdesk.cfg holds the settings, signed by the server (key fingerprint {fp}).\nThe app reads it from beside its program file and only takes settings signed by this server.\n\n",
@@ -778,14 +791,21 @@ fn readme(cc: &CustomClient, t: Target, with_app: bool, fp: &str) -> String {
         server = cc.server
     );
     let steps = match (t, with_app) {
-        (Target::Windows, true) => "Windows: run the setup program in this folder, with orbitdesk.cfg next to it. It installs the app under this name\nand with these settings, adds it to the Start menu and to Settings > Apps, and can install the service for\nunattended access. /S installs without any window (add /ALLUSERS or /SERVICE as administrator).\nTo run it without installing, use orbitdesk.exe from this folder instead (when it's included).\n",
-        (Target::Windows, false) => "Windows: this server has no release files (see ORBITDESK_CLIENT_DIR), so the installer isn't included.\nDownload orbitdesk-<version>-windows-x86_64-setup.exe from the releases page, put it next to orbitdesk.cfg and run it:\nit installs the app under this name and with these settings.\n",
-        (Target::MacArm | Target::MacIntel, true) => "macOS: move the app to Applications and open it (right-click › Open the first time: builds aren't notarized).\nThe settings file is inside the app (Contents/Resources/orbitdesk.cfg). Adding it changes the app, so a signed\nOrbitdesk.app has to be signed again (codesign --force --deep --sign <identity>) before Gatekeeper accepts it.\n",
-        (Target::MacArm | Target::MacIntel, false) => "macOS: this server has no release files (see ORBITDESK_CLIENT_DIR), so the app isn't included.\nDownload orbitdesk-<version>-macos-<arch>.zip from the releases page and copy orbitdesk.cfg into\nOrbitdesk.app/Contents/Resources/. Adding it changes the app: re-sign a signed app afterwards\n(codesign --force --deep --sign <identity> Orbitdesk.app).\n",
-        (Target::Linux, true) => "Linux: run ./orbitdesk from this folder. To add it to the app menu, copy orbitdesk to ~/.local/bin (with orbitdesk.cfg next to it)\nand the .desktop file to ~/.local/share/applications.\n",
-        (Target::Linux, false) => "Linux: this server has no release files (see ORBITDESK_CLIENT_DIR), so the program isn't included.\nDownload orbitdesk-<version>-linux-x86_64.tar.gz from the releases page and put the orbitdesk binary next to orbitdesk.cfg.\n",
+        (Target::Windows, true) => "Windows: run the setup program in this folder, with orbitdesk.cfg next to it. It installs the app under this name\nand with these settings, adds it to the Start menu and to Settings > Apps, and can install the service for\nunattended access. /S installs without any window (add /ALLUSERS or /SERVICE as administrator).\nTo run it without installing, use orbitdesk.exe from this folder instead (when it's included).\n".into(),
+        (Target::Windows, false) => "Windows: this server has no release files (see ORBITDESK_CLIENT_DIR), so the installer isn't included.\nDownload orbitdesk-<version>-windows-x86_64-setup.exe from the releases page, put it next to orbitdesk.cfg and run it:\nit installs the app under this name and with these settings.\n".into(),
+        (Target::MacArm | Target::MacIntel, true) => format!(
+            "macOS: move {app} to Applications, run this line once in Terminal, then open the app:\n\n    {line}\n\nThe app was changed after it was built and isn't signed anew: without this macOS calls a downloaded copy damaged.\nThe settings file is inside it (Contents/Resources/orbitdesk.cfg).\n",
+            app = mac_app(cc),
+            line = mac_unquarantine(&mac_app(cc)),
+        ),
+        (Target::MacArm | Target::MacIntel, false) => format!(
+            "macOS: this server has no release files (see ORBITDESK_CLIENT_DIR), so the app isn't included.\nDownload orbitdesk-<version>-macos-<arch>.zip from the releases page, copy orbitdesk.cfg into\nOrbitdesk.app/Contents/Resources/, move the app to Applications, run this line once in Terminal, then open it:\n\n    {line}\n\nCopying the file in changes the app, which isn't signed anew: without this macOS calls a downloaded copy damaged.\n",
+            line = mac_unquarantine("Orbitdesk.app"),
+        ),
+        (Target::Linux, true) => "Linux: run ./orbitdesk from this folder. To add it to the app menu, copy orbitdesk to ~/.local/bin (with orbitdesk.cfg next to it)\nand the .desktop file to ~/.local/share/applications.\n".into(),
+        (Target::Linux, false) => "Linux: this server has no release files (see ORBITDESK_CLIENT_DIR), so the program isn't included.\nDownload orbitdesk-<version>-linux-x86_64.tar.gz from the releases page and put the orbitdesk binary next to orbitdesk.cfg.\n".into(),
     };
-    s.push_str(steps);
+    s.push_str(&steps);
     s
 }
 
@@ -851,7 +871,7 @@ pub fn package(st: &Shared, cc: &CustomClient, t: Target) -> Result<(String, Vec
             Ok((format!("{s}-windows{}.zip", if full { "" } else { "-config" }), bytes, full))
         }
         Target::MacArm | Target::MacIntel => {
-            let app_dir = format!("{}.app", cc.app_name.replace('/', "-"));
+            let app_dir = mac_app(cc);
             let mut z: ZW = zip::ZipWriter::new(Cursor::new(Vec::new()));
             let with_app = release.is_some();
             if let Some(p) = &release {
@@ -936,6 +956,39 @@ mod tests {
         assert!(check_png(b"GIF89a.................").is_err());
         assert_eq!(slug("Acme Remote!"), "acme-remote");
         assert_eq!(slug("***"), "orbitdesk");
+    }
+
+    /// The line a Mac's README gives holds one harmless word for the shell,
+    /// whatever the app is called.
+    #[test]
+    fn the_mac_line_takes_any_name() {
+        let st = crate::test_state();
+        let mut last = None;
+        for (app, word) in [
+            ("Acme Remote", r"'/Applications/Acme Remote.app'"),
+            ("O'Brien's desk", r"'/Applications/O'\''Brien'\''s desk.app'"),
+            ("$HOME `id` $(id); id & #!", r"'/Applications/$HOME `id` $(id); id & #!.app'"),
+            ("'; id; '", r"'/Applications/'\''; id; '\''.app'"),
+        ] {
+            let input = ClientInput { name: app.into(), app_name: app.into(), server: "wss://a.example.com".into(), ..Default::default() };
+            let id = st.db.save_custom_client(None, &input.clean(&st).unwrap(), None).unwrap();
+            let cc = st.db.custom_client(id).unwrap().unwrap();
+            for t in [Target::MacArm, Target::MacIntel] {
+                let text = readme(&cc, t, true, "fp");
+                assert!(text.contains(&format!("\n    xattr -dr com.apple.quarantine {word}\n")), "{text}");
+            }
+            // A real shell reads the word back as the app's path, and runs
+            // nothing that is in it.
+            #[cfg(unix)]
+            {
+                let out = std::process::Command::new("sh").args(["-c", &format!("printf %s {word}")]).output().unwrap();
+                assert_eq!(String::from_utf8_lossy(&out.stdout), format!("/Applications/{app}.app"));
+            }
+            last = Some(cc);
+        }
+        // With no release files the app is the releases page's own.
+        let text = readme(&last.unwrap(), Target::MacArm, false, "fp");
+        assert!(text.contains("\n    xattr -dr com.apple.quarantine '/Applications/Orbitdesk.app'\n"), "{text}");
     }
 
     #[test]

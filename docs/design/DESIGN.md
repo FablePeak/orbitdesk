@@ -5,15 +5,20 @@ The look and behavior of the Orbitdesk desktop app. The clickable prototype is
 prototype differ, this page wins. Where this page is silent, nsh's own Design
 Guides (`.claude/skills/nsh-design-guides`) decide.
 
-The app in this repository still has its first interface (GPUI, Material 3).
-This design is for the version built on [nsh](https://nsh.dev).
+The app is built on [nsh](https://nsh.dev). Its first interface (GPUI,
+Material 3), which this design replaced, is in the history.
 
 ## The idea
 
 Your computer stands in the middle of a turning plate. The computers you can
-reach stand on rings around it: online ones on the two inner rings, offline
-ones on the edge. Picking one turns the plate until it faces you, and its card
-opens. The product name says the same thing.
+reach stand on rings around it: up to five share the inner ring, evenly round
+it; of more, online ones take the two inner rings and offline ones the edge.
+Picking one turns the plate until it faces you, and its card opens. No name is
+put under the bar or the card. The product name says the same thing.
+
+The plate holds at most 15 computers besides yours. When there are more, a
+button at its lower left says how many and opens the list, where all of them
+are.
 
 Three rules keep the 3D useful:
 
@@ -25,6 +30,13 @@ Three rules keep the 3D useful:
    Settings › General › 3D scene has Full, Still and Off, and the app starts
    in the list when shaders aren't available.
 
+A computer without a graphics card has no plate: on Windows the plate's shader
+would take the Basic Render Driver from the other computer's screen, and with
+no adapter at all nsh draws neither. Home is the list, the setting is shown
+locked with the reason (the saved choice stays), and with no adapter the screen
+of a session or a recording is drawn by the processor, into an image, at most
+15 times a second.
+
 ## What draws the 3D
 
 Only what nsh documents:
@@ -33,7 +45,9 @@ Only what nsh documents:
   takes WGSL, entry `fn shade(uv: vec2f) -> vec4f`). It finds the plate, rings,
   monitors and shadows by ray intersection. No meshes, no textures.
 - **The labels** are normal text over the shader. They are placed with the
-  same camera, computed on the CPU (`project()` in the prototype).
+  same camera, computed on the CPU (`project()` in the prototype). On a
+  crowded plate a name keeps off this computer's screen first, then off the
+  others', and may stand higher or to a side of its own.
 - **Panels, popups and the session deck** use perspective with rotateX or
   rotateY on one element, plus scale, translate and z-index. No `translateZ`
   and no `preserve-3d`: nsh doesn't document them.
@@ -58,6 +72,7 @@ Defined once in the theme. Screens never use raw values.
 | `primary` / `primary_foreground` | `#ff7a59` / `#2a0d04` | same |
 | `primary_edge` (the button's lower edge) | `#c44a2b` | same |
 | `success` | `#0e7a5c` | `#5fdcb0` |
+| `stage_success` (on the stage, dark in both) | `#5fdcb0` | `#5fdcb0` |
 | `danger` | `#b3261e` | `#ffb4a9` |
 
 - Type: Be Vietnam Pro (OFL), 400 to 700, bundled with the app. It was drawn
@@ -86,6 +101,10 @@ frames, and starts from where the value is, so a second click never jumps.
 
 Each is one styled component in the app's `ui` layer, over its nsh base element.
 
+Everything that can be pressed shows the pointing hand, and a disabled one the
+arrow. nsh's Design Guides keep the arrow on controls; here the hand wins. A
+picked tag shows a tick in its color where its dot was.
+
 - **Button**: `primary` (coral with a 3 px lower edge that sinks when
   pressed), `soft`, `quiet`, `danger`. Sizes: normal, icon.
 - **Segmented control, tabs, rail, settings sections**: one background
@@ -95,10 +114,12 @@ Each is one styled component in the app's `ui` layer, over its nsh base element.
   700), and flips above when there's no room. The current choice has a tick and
   heavier type; menus have icons. Arrow keys, Home, End, typing a first letter,
   Enter, Escape and a click outside all work, and focus goes back to the
-  trigger. System dropdowns are not used.
+  trigger (from a session's toolbar, on to the remote screen). System
+  dropdowns are not used.
 - **Field**: 48 high, label above, one error line below.
 - **Code field**: six boxes. Typing moves on, Backspace moves back, pasting
-  fills all six, and the sixth digit submits.
+  fills all six, and the sixth digit submits. The cursor stays in the
+  boxes: after a request, an error or a press on empty space it is back there.
 - **Card, toast, badge, progress, switch, dialog.**
 
 ## Screens
@@ -110,12 +131,25 @@ Each is one styled component in the app's `ui` layer, over its nsh base element.
 | Remote session | the remote screen and its toolbar, always flat; chat, quality, displays, recording | `ui/remote.rs` |
 | Files | two panes leaning slightly toward each other until one is used; the transfer list below | `ui/files.rs` |
 | Incoming | who asks, the permissions, Accept or Dismiss | `ui/cm.rs` |
-| Settings | General, Security, Network, Display, Account, About; everything the current sections have | `ui/home.rs` |
-| Sign in | email and code on two sides of one card; password and single sign-on below | login dialog in `ui/home.rs` |
+| Settings | General, Security, Network, Display, Account, Updates, About; everything the current sections have | `ui/home.rs` |
+| Sign in | email and code on two sides of one card, over the plate behind a veil; password and single sign-on below | login dialog in `ui/home.rs` |
 | Terminal, Tunnels, Recordings | flat content in the same panels | `ui/terminal.rs`, `ui/tunnels.rs`, `ui/recordings.rs` |
+
+In a session the keyboard belongs to the other computer. A press on the
+toolbar leaves it there, and it is back after a menu, a dialog or anything
+done on the toolbar; the chat box keeps it while it is what was typed in, until
+Escape there. Tab walks the toolbar, which keeps the keyboard until something is
+used or Escape.
 
 Default window 1120 × 720, smallest 880 × 560. Below 1000 wide or 660 high the
 card's actions show icons only. Below 820 wide the rail moves to the bottom.
+
+What an organization hides (`hide-*`, `disable-*`) leaves the rail, the tabs,
+the sections and the menus, at once; if it was being looked at, the window goes
+Home, or to the first tab or section there is. A custom client for incoming
+sessions only has its ID and password, in the middle, with no Sessions or Files;
+one for outgoing sessions only has no ID and password, and no Incoming. Where
+the settings are closed, the account stays on the rail and says so when pressed.
 
 ### Sign in by email
 

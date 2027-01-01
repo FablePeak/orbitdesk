@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/FablePeak/orbitdesk/main/docs/screenshots/tour.gif" width="800"
-       alt="Orbitdesk: connect by ID, control the screen, send files, the web console's devices and audit log, and the web client">
+  <img src="https://raw.githubusercontent.com/FablePeak/orbitdesk/main/docs/screenshots/home.png" width="800"
+       alt="Orbitdesk's home screen: this computer's ID and password beside your computers on a 3D plate">
 </p>
 
 > Orbitdesk is a fork of [tether](https://github.com/p1e2r/tether) by Andrew
@@ -37,7 +37,7 @@ docker compose logs orbitdeskd | grep password   # the web console's first admin
 
 Then open <http://localhost:21800> for the web console, and install the app on
 each computer from the [Releases page](https://github.com/FablePeak/orbitdesk/releases)
-(or [build it](#build-the-app) until the first release is out). In the app,
+(or [build it](#build-the-app)). In the app,
 set the server under Settings › Network, then connect to another computer by
 its ID and password.
 
@@ -49,8 +49,9 @@ its ID and password.
   part of the one MIT-licensed server, with no user or device limits.
 - **End-to-end encrypted.** Noise_XX with X25519 and ChaCha20-Poly1305; the
   server and relays only pass ciphertext.
-- **Native app.** The desktop app is Rust with a [GPUI](https://www.gpui.rs)
-  window: RustDesk's layout with a Material 3 look.
+- **Native app.** The desktop app is Rust with an [nsh](https://nsh.dev)
+  window: your computers on a turning 3D plate, or as a plain list, in 16
+  languages.
 - **Written from scratch.** No RustDesk code, so nothing from its AGPL license
   carries over.
 
@@ -63,10 +64,11 @@ its ID and password.
 | Groups, access control, shared address books | Yes | No | Yes |
 | OIDC, GitHub sign-in, LDAP | Yes | No | Yes |
 | Custom client generator, web client | Yes | No | Yes |
-| Maturity | Early, not released yet | Mature | Mature |
+| Maturity | Early | Mature | Mature |
 
-Orbitdesk is young. The Linux build is tested end to end; the macOS and Windows
-builds pass CI but haven't been tried on real machines yet. See
+Orbitdesk is young. The app of 0.2.0 was tried by hand on Windows 10, and its functions
+were run on virtual machines with Windows, Ubuntu and macOS. It hasn't been used on
+a real Mac or Linux desktop yet. See
 [UNFINISHED.md](https://github.com/FablePeak/orbitdesk/blob/main/UNFINISHED.md) for what isn't done or tested, and
 [PLAN.md](https://github.com/FablePeak/orbitdesk/blob/main/PLAN.md) for the full feature list.
 
@@ -85,12 +87,7 @@ client.
 - `orbitdeskd`: the server (rendezvous, relay, web console and REST API) on one
   port, 21800.
 - `orbitdesk`: the desktop app for macOS, Windows and Linux. The window UI is
-  native, built with [GPUI](https://www.gpui.rs) (Apache-2.0), the Rust UI
-  framework from the Zed editor. It keeps RustDesk's layout with a Material 3
-  look (colors, shapes, type and controls from
-  [gpui-kit-material](https://github.com/mizorewww/gpui-kit-material), MIT;
-  icons are Material Symbols, Apache-2.0). A new 3D interface on
-  [nsh](https://nsh.dev) is being built; its design is in
+  native, built with [nsh](https://nsh.dev) from Longbridge; its design is in
   [docs/design](https://github.com/FablePeak/orbitdesk/blob/main/docs/design/DESIGN.md).
 - `orbitdesk-web`: the web client, the same protocol compiled to WebAssembly;
   `orbitdeskd` serves it at `/web/`.
@@ -99,22 +96,33 @@ client.
 
 ## Download
 
-Releases are on the [Releases page](https://github.com/FablePeak/orbitdesk/releases):
+Releases are on the [Releases page](https://github.com/FablePeak/orbitdesk/releases).
+The app needs Windows 10 or newer, macOS 14 or newer, or Linux with GTK 4.14
+or newer (Ubuntu 24.04, Debian 13, Fedora 40).
 
 - Windows: `orbitdesk-<version>-windows-x86_64-setup.exe` (installer, with an
   uninstaller under Settings › Apps) or the `.zip` with just `orbitdesk.exe`.
   Install just for you, or for everyone with the service for unattended
-  access. `/S` installs without a window; add `/ALLUSERS`, `/DESKTOP` or
-  `/SERVICE` (as administrator) and `/D=folder` as needed.
+  access. `/S` installs without a window and opens Orbitdesk when done, as the
+  person at the computer; add `/ALLUSERS`, `/DESKTOP` or `/SERVICE` (as
+  administrator), `/D=folder` and `/NORUN` (don't open it: for deployment
+  tools) as needed.
   For deploying to many computers there is also
   `orbitdesk-<version>-windows-x86_64.msi`, which installs for everyone with the
   service (`msiexec /i orbitdesk-<version>-windows-x86_64.msi /qn`; add
-  `SERVICE=0` to leave the service out, `DESKTOPSHORTCUT=1` for a desktop
-  shortcut).
+  `SERVICE=0` to leave the service out (one that is there already is kept),
+  `DESKTOPSHORTCUT=1` for a desktop shortcut). It doesn't restart the
+  computer by itself: where a restart is needed it ends with 3010. Run by
+  SYSTEM, the service keeps this computer's ID and password in SYSTEM's own
+  profile, not in anybody's account
+  ([how to read and set them](#a-service-set-up-by-system)).
 - macOS: `orbitdesk-<version>-macos-aarch64.dmg` (Apple silicon) or
   `-x86_64.dmg` (Intel); open it and drag Orbitdesk to Applications. The same
-  app also comes as a `.zip`. Builds are not notarized yet, so the first
-  time, right-click Orbitdesk.app and choose Open.
+  app also comes as a `.zip`. Builds are not notarized yet, so macOS
+  refuses to open Orbitdesk the first time ("Apple could not verify…"). Click
+  **Done**, go to System Settings › Privacy & Security, scroll down to Security,
+  click **Open Anyway** (it is there for about an hour after you tried),
+  confirm, and give an administrator's password.
 - Linux: `orbitdesk_<version>_amd64.deb` for Debian and Ubuntu
   (`sudo apt install ./orbitdesk_<version>_amd64.deb`, which also installs what
   it needs), `orbitdesk-<version>-1.x86_64.rpm` for Fedora, RHEL and openSUSE
@@ -125,6 +133,25 @@ Releases are on the [Releases page](https://github.com/FablePeak/orbitdesk/relea
   `orbitdeskd-<version>-linux-x86_64.tar.gz` binary.
 
 `SHA256SUMS.txt` lists a checksum for every file.
+
+### Removing it
+
+- Windows: Settings › Apps (or `uninstall.exe /S`) removes the program, its
+  service and its printer. With the `.zip`, turn the service off first, then
+  delete the program.
+- macOS: drag Orbitdesk to the Trash. Its service notices within half a minute,
+  removes its LaunchAgent and ends.
+- Linux: `apt remove orbitdesk` or `dnf remove orbitdesk` stops and disables
+  the services set up from that package, the system's and every user's, and
+  ends the program. An upgrade restarts a running service instead. From one of
+  Orbitdesk's own sessions (a remote terminal), that happens once the package
+  manager is done.
+
+Settings stay (`~/.config/orbitdesk`, `%APPDATA%\orbitdesk`,
+`~/Library/Application Support/orbitdesk`, and for a service set up by SYSTEM
+[its own folder](#a-service-set-up-by-system)), so installing again with them
+keeps this computer's ID. `apt purge orbitdesk` deletes them for every user; elsewhere
+delete the folder yourself. Recordings and received files are never removed.
 
 With Rust installed, both can also be built straight from this repository
 (the app's crate is named `orbitdesk-desktop`; the program is `orbitdesk`):
@@ -306,7 +333,7 @@ A user (not admin) sees only the devices they own and their audit records.
 Repeated wrong passwords lock the username for 15 minutes (5 tries) and the
 IP address too (20 tries); each lockout is logged as an alarm.
 
-The app logs in under Settings › Account (or `orbitdesk login`). The computer is
+The app logs in with Sign in, at the end of the rail (or `orbitdesk login`). The computer is
 then managed by that user: it shows up under their devices, and the people it
 connects to see the account name in their accept prompt.
 
@@ -468,8 +495,8 @@ may get accounts, turn off new accounts, or turn it off altogether.
 
 ### The app and the command line
 
-When the server has providers, the app's login dialog (Settings › Account ›
-Log in) shows a "Sign in with ..." button for each. The app opens the
+When the server has providers, the app's Sign in page shows a "Sign in with
+..." button for each. The app opens the
 browser on a one-time page for this computer and shows a code; check that the
 page shows the same code, then sign in with the provider. The app is logged
 in once the browser is done (the link works for 5 minutes). On the command
@@ -595,7 +622,9 @@ clients folder (`ORBITDESK_CLIENT_DIR`, default `<data>/clients`). Without them
 the download is the configuration with instructions. On Windows the
 installer next to `orbitdesk.cfg` installs the app under its own name with
 those settings. The macOS app isn't
-re-signed after the change: right-click it and choose Open the first time.
+signed anew after the change, so macOS calls a downloaded one damaged. Move it to
+Applications and run
+`xattr -dr com.apple.quarantine "/Applications/<name>.app"` once in Terminal.
 
 ## Web client
 
@@ -701,15 +730,17 @@ cargo build --release -p orbitdesk-desktop
 Linux build packages (Debian/Ubuntu):
 
 ```sh
-sudo apt install build-essential pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev \
-  libwayland-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libxtst-dev \
+sudo apt install build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libxtst-dev \
   libvulkan1 libegl-dev libgbm-dev libdbus-1-dev libpipewire-0.3-dev \
   libasound2-dev cmake
 ```
 
 macOS: the first time you share your screen, allow Orbitdesk under System Settings
 › Privacy & Security, both **Screen Recording** and **Accessibility** (for
-mouse and keyboard).
+mouse and keyboard). macOS asks again after every update, as the builds aren't
+signed with a certificate: until somebody allows it at that Mac, it can't be seen
+or controlled from the other side.
 
 ## Use it
 
@@ -721,10 +752,10 @@ Open the app, then Settings › Network, and enter your server, for example
 - To control another computer, type its ID and password and press Connect, or
   View only.
 - For unattended access, set a permanent password in Settings.
-- Settings › Account logs this computer in to your account on the server
-  (username, password and the two-step code if it's on, or a "Sign in with
-  ..." button for the server's single sign-on providers). The account name is
-  shown at the bottom left of Home. Change ID (in the ⋮ menu next to the ID,
+- Sign in, at the end of the rail, logs this computer in to your account on the
+  server (a code by email where the server sends one, username, password and the
+  two-step code if it's on, or a "Sign in with ..." button for the server's
+  single sign-on providers). The account name then stands there. Change ID (in the ⋮ menu next to the ID,
   or Settings › Account) picks an easier ID: 6 to 16 letters, digits, - or _.
 - In a session, the screen menu sets original size, shrink or stretch to fit,
   the quality, the other computer's cursor and a quality monitor (frames per
@@ -736,7 +767,8 @@ Open the app, then Settings › Network, and enter your server, for example
   it can use, within 30 seconds, and your session to it closes.
 - The phone button in a session starts a voice call. The person at the other
   computer answers or declines in the connection window; then both
-  microphones are heard on the other side until either one hangs up.
+  microphones are heard on the other side until either one hangs up. During
+  a call the computer's own sound isn't sent, so nobody hears a voice twice.
 - The screen menu can also keep the session window on top of other windows,
   and move a tab, still connected, to a window of its own. Settings › General
   › "Open each session in a new window" opens every session that way.
@@ -768,6 +800,28 @@ orbitdesk recordings              list session recordings
 orbitdesk recordings export <file.orbitdesk-rec> [out.avi] [--fps n]   turn one into a video
 ```
 
+On Windows, `cmd` and PowerShell don't wait for Orbitdesk: the prompt is back
+before the answer is there. In `cmd` Ctrl+C still ends `orbitdesk host`;
+PowerShell keeps that key to itself unless it waits. Closing the window ends it
+too: for a host that stays, use the [service](#unattended-access-system-service).
+To have them wait:
+
+```
+start /wait "" orbitdesk get-id                                          in cmd
+Start-Process -Wait -NoNewWindow orbitdesk -ArgumentList get-id          in PowerShell
+```
+
+A batch file waits by itself. `login` asks for a password or a code there only
+with `--ask`, which says that the prompt is waiting
+(`start /wait "" orbitdesk login <user> --ask`); otherwise it would be typed into
+the prompt and show. To read an answer in PowerShell, pipe it:
+`orbitdesk get-id | Out-String`.
+
+What `set-password`, `direct-access`, `set-server`, `--config` and `book`
+write counts at once in an app or service that is running; there is nothing to
+restart. After an update, restart what was running from before it: the command
+says so when it must.
+
 When the server's admin manages this computer with a strategy, Settings shows
 a "Managed by your organization" card with what is set, and those controls
 (or, with locked settings, all of them) can't be changed here. Once logged
@@ -794,11 +848,36 @@ it takes over again when the app closes.
   runs once you're logged in.
 - Windows: a Windows service ("Orbitdesk") that starts the host in the session at
   the screen and again when that session changes. The installer has a
-  checkbox for it. It doesn't switch to the login or lock screen's secure
-  desktop yet.
+  checkbox for it. It runs only from a copy installed for everyone, so turning
+  it on from one installed just for you installs it for everyone first. The
+  service trusts the settings of the account that set it up: turn it on only
+  where you trust the programs of that account ([Security policy](SECURITY.md)).
+  Set up by SYSTEM, it [has its own](#a-service-set-up-by-system).
+  It shows the lock screen too. Typing a password there has not been tried.
 
 `orbitdesk service install --print` shows the file it would write and changes
 nothing. `status`, `start`, `stop` and `uninstall` do what they say.
+
+#### A service set up by SYSTEM
+
+When SYSTEM runs the installer or the `.msi` (a deployment tool, a scheduled
+task), there is no person whose settings the Windows service could share. It
+keeps its own in
+`C:\Windows\System32\config\systemprofile\AppData\Roaming\orbitdesk`, which
+only SYSTEM and administrators can open, and an Orbitdesk window somebody opens
+on that computer has an ID of its own. To set the password and read the ID
+there, in PowerShell run as administrator:
+
+```powershell
+Stop-Service Orbitdesk
+$env:ORBITDESK_CONFIG_DIR = "$env:SystemRoot\System32\config\systemprofile\AppData\Roaming\orbitdesk"
+$orbitdesk = "$env:ProgramFiles\Orbitdesk\orbitdesk.exe"
+# With your own server: & $orbitdesk --config "wss://remote.example.com" | Out-Host
+& $orbitdesk set-password "a long password" | Out-Host
+& $orbitdesk --get-id | Out-Host
+Remove-Item Env:ORBITDESK_CONFIG_DIR
+Start-Service Orbitdesk
+```
 
 ### Recording
 
@@ -827,8 +906,25 @@ it ("This computer is being used remotely."); you still see the real screen.
 It needs the Privacy mode permission, which the host can switch off in the
 connection window and the server can forbid with a strategy
 (`allow_privacy`). It works on Linux with X11 (Composite extension), Windows
-10 2004 or later, and macOS up to 14; Wayland isn't supported. It hides the
-screen, but on Linux it doesn't block the local keyboard and mouse.
+10 2004 or later, and macOS (tried on 26); Wayland isn't supported. It hides the
+screen, but on Linux it doesn't block the local keyboard and mouse. The black
+stays over the whole screen when a display is added or moved and when its
+resolution changes.
+
+### What comes back after a session
+
+When a session ends, privacy mode and blocked input end with it, and screen
+sizes it changed go back. That holds when Orbitdesk is killed too: on Linux
+and Windows a second process (`orbitdesk undo-watch`) waits for that and puts
+back what is still as the session left it; failing that, the next Orbitdesk to
+share the computer does.
+
+### Received files
+
+A file that is sent has its name only once it is whole: until then it is
+`name.orbitdesk-part` beside it, which is what stays should either program be
+killed or the power go. No file that was there is written over; the new one
+gets a number, as in `name (1)`.
 
 ### Power actions
 
@@ -836,7 +932,9 @@ The power button in the toolbar has Insert Ctrl+Alt+Del, Lock the screen and
 Restart the computer (with a confirmation). After a restart the
 session waits for the computer and connects again on its own, which works
 when Orbitdesk runs there as a service. Ctrl+Alt+Del opens the real secure
-screen only when Windows runs Orbitdesk as a service; otherwise it sends the
+screen only when Windows runs Orbitdesk as a service (the host asks the
+service, which alone may press it, over a pipe nothing else can use);
+otherwise it sends the
 keys. Restart needs the Remote restart permission; lock needs that or
 Keyboard & mouse. `ORBITDESK_TEST_NO_REBOOT=1` makes restart only log what it
 would do (for tests).

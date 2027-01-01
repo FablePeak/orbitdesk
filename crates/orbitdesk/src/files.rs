@@ -209,18 +209,58 @@ pub fn safe_join(dir: &Path, rel: &str) -> Option<PathBuf> {
 
 /// A path that does not exist yet: "name.ext", then "name (1).ext", …
 fn unique(p: PathBuf) -> PathBuf {
-    if !p.exists() {
+    // A link that leads nowhere is there too.
+    let taken = |p: &Path| p.symlink_metadata().is_ok();
+    if !taken(&p) {
         return p;
     }
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     for n in 1.. {
         let c = p.with_file_name(format!("{stem} ({n}){ext}"));
-        if !c.exists() {
+        if !taken(&c) {
             return c;
         }
     }
     unreachable!()
+}
+
+/// A new file beside `path` to write it into. The name says that it isn't
+/// whole, should the program be killed or the power go while it is written.
+fn part_beside(path: &Path) -> std::io::Result<(fs::File, PathBuf)> {
+    // Cut short, to stay within what a file's name may be.
+    let name: String = path.file_name().map(|n| n.to_string_lossy().chars().take(50).collect()).unwrap_or_default();
+    let mut n = 0u32;
+    loop {
+        let part = path.with_file_name(if n == 0 { format!("{name}.orbitdesk-part") } else { format!("{name}.{n}.orbitdesk-part") });
+        match fs::OpenOptions::new().write(true).create_new(true).open(&part) {
+            Ok(file) => return Ok((file, part)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Gives the whole file at `part` the name `wanted`, or the next free one,
+/// never over a file that is there.
+fn give_name(part: &Path, wanted: &Path) -> std::io::Result<()> {
+    loop {
+        let to = unique(wanted.to_path_buf());
+        match fs::hard_link(part, &to) {
+            Ok(()) => {
+                let _ = fs::remove_file(part);
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // A file system without links (FAT, many shares): the name is
+            // taken with an empty file of ours, and the whole one moved on it.
+            Err(_) => match fs::OpenOptions::new().write(true).create_new(true).open(&to) {
+                Ok(_) => return fs::rename(part, &to).inspect_err(|_| _ = fs::remove_file(&to)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            },
+        }
+    }
 }
 
 /// Writes incoming transfers into their destination folders.
@@ -233,11 +273,55 @@ struct Incoming {
     dir: PathBuf,
     /// Top-level names already mapped to a free name ("a.txt" -> "a (1).txt").
     renamed: HashMap<String, String>,
-    file: Option<(fs::File, PathBuf)>,
+    file: Option<Part>,
     bytes: u64,
     files: u32,
     error: Option<String>,
     progress: Option<Arc<Progress>>,
+}
+
+/// The file being written, under a name of its own until it is whole.
+struct Part {
+    file: fs::File,
+    path: PathBuf,
+    /// The name it gets then.
+    wanted: PathBuf,
+}
+
+impl Incoming {
+    /// Deletes the file being written: it isn't whole. It is one this transfer
+    /// made, under a name that was free.
+    fn discard(&mut self) {
+        if let Some(Part { file, path, .. }) = self.file.take() {
+            drop(file);
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// The file being written is whole: on disk, then under its own name.
+    fn finish(&mut self) -> std::io::Result<()> {
+        let Some(part) = &self.file else { return Ok(()) };
+        let done = part.file.sync_data().and_then(|_| give_name(&part.path, &part.wanted));
+        match done {
+            Ok(()) => {
+                self.file = None;
+                self.files += 1;
+                Ok(())
+            }
+            Err(e) => {
+                self.discard();
+                Err(e)
+            }
+        }
+    }
+}
+
+/// A transfer that stops here (cancelled, failed, the session gone) leaves no
+/// part of a file behind.
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        self.discard();
+    }
 }
 
 pub enum Received {
@@ -261,12 +345,12 @@ impl Receiver {
     }
 
     pub fn cancel(&mut self, xfer: u32) {
-        if let Some(mut x) = self.xfers.remove(&xfer) {
-            if let Some((f, p)) = x.file.take() {
-                drop(f);
-                let _ = fs::remove_file(p);
-            }
-        }
+        self.xfers.remove(&xfer);
+    }
+
+    /// The transfers being written.
+    pub fn expected(&self) -> Vec<u32> {
+        self.xfers.keys().copied().collect()
     }
 
     /// Feed a FileStart, FileChunk, FileEnd or TransferDone message.
@@ -283,10 +367,10 @@ impl Receiver {
                 }
             }
             Msg::FileChunk { data, .. } => {
-                if let Some((f, p)) = x.file.as_mut() {
-                    if let Err(e) = f.write_all(&data) {
-                        x.error = Some(format!("{}: {e}", p.display()));
-                        x.file = None;
+                if let Some(part) = x.file.as_mut() {
+                    if let Err(e) = part.file.write_all(&data) {
+                        x.error = Some(format!("{}: {e}", part.wanted.display()));
+                        x.discard();
                     } else {
                         x.bytes += data.len() as u64;
                         if let Some(pr) = &x.progress {
@@ -296,13 +380,14 @@ impl Receiver {
                 }
             }
             Msg::FileEnd { .. } => {
-                if x.file.take().is_some() {
-                    x.files += 1;
+                let name = x.file.as_ref().map(|part| part.wanted.display().to_string());
+                if let Err(e) = x.finish() {
+                    x.error = Some(format!("{}: {e}", name.unwrap_or_default()));
                 }
             }
             Msg::TransferDone { error, .. } => {
-                let x = self.xfers.remove(&xfer)?;
-                return Some((xfer, Received::Done { files: x.files, bytes: x.bytes, error: x.error.or(error) }));
+                let mut x = self.xfers.remove(&xfer)?;
+                return Some((xfer, Received::Done { files: x.files, bytes: x.bytes, error: x.error.take().or(error) }));
             }
             _ => {}
         }
@@ -318,6 +403,8 @@ impl Receiver {
 impl Incoming {
     fn start(&mut self, rel: &str) -> std::io::Result<()> {
         let bad = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsafe path");
+        // One never ended isn't whole.
+        self.discard();
         // Keep existing files: the top-level item gets a free name once.
         let mut parts: Vec<&str> = rel.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
         let top = parts.first().copied().ok_or_else(bad)?.to_string();
@@ -342,7 +429,8 @@ impl Incoming {
         if let Some(pr) = &self.progress {
             *pr.file.lock().unwrap() = joined;
         }
-        self.file = Some((fs::File::create(&path)?, path));
+        let (file, part) = part_beside(&path)?;
+        self.file = Some(Part { file, path: part, wanted: path });
         Ok(())
     }
 }
@@ -360,6 +448,63 @@ mod tests {
         assert_eq!(safe_join(d, "/etc/passwd"), Some(PathBuf::from("/tmp/x/etc/passwd")));
         assert_eq!(safe_join(d, "C:\\Windows"), None);
         assert_eq!(safe_join(d, ""), None);
+    }
+
+    /// What was not finished goes; what was, stays.
+    #[test]
+    fn a_transfer_cut_short_leaves_no_part_of_a_file() {
+        let dst = std::env::temp_dir().join(format!("orbitdesk-cut-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dst);
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(dst.join("half"), b"mine").unwrap();
+        for ends in ["cancelled upload", "cancel", "session gone"] {
+            let mut r = Receiver::default();
+            r.expect(1, dst.clone(), None);
+            r.handle(Msg::FileStart { xfer: 1, path: "whole".into(), size: 1 });
+            r.handle(Msg::FileChunk { xfer: 1, data: vec![1] });
+            r.handle(Msg::FileEnd { xfer: 1 });
+            r.handle(Msg::FileStart { xfer: 1, path: "half".into(), size: 2 });
+            r.handle(Msg::FileChunk { xfer: 1, data: vec![1] });
+            // Not under the name a whole file would have.
+            let part = dst.join("half (1).orbitdesk-part");
+            assert!(part.exists() && !dst.join("half (1)").exists(), "{ends}: never written");
+            match ends {
+                "cancelled upload" => {
+                    r.handle(Msg::TransferDone { xfer: 1, error: Some("cancelled".into()) });
+                }
+                "cancel" => r.cancel(1),
+                _ => drop(r),
+            }
+            assert!(!part.exists() && !dst.join("half (1)").exists(), "{ends}: the part was left");
+            assert_eq!(fs::read(dst.join("half")).unwrap(), b"mine", "{ends}: an older file was touched");
+        }
+        assert!(dst.join("whole").exists() && dst.join("whole (2)").exists(), "finished files went too");
+        let _ = fs::remove_dir_all(&dst);
+    }
+
+    /// A file has its name only when whole, and gets it over no other, also
+    /// none that appeared while it was on the way.
+    #[test]
+    fn a_whole_file_takes_its_name_over_nothing() {
+        let dst = std::env::temp_dir().join(format!("orbitdesk-name-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dst);
+        fs::create_dir_all(&dst).unwrap();
+        // What a program killed here before left.
+        fs::write(dst.join("a.txt.orbitdesk-part"), b"cut").unwrap();
+        let mut r = Receiver::default();
+        r.expect(1, dst.clone(), None);
+        r.handle(Msg::FileStart { xfer: 1, path: "a.txt".into(), size: 5 });
+        r.handle(Msg::FileChunk { xfer: 1, data: b"whole".to_vec() });
+        assert!(!dst.join("a.txt").exists());
+        assert!(dst.join("a.txt.1.orbitdesk-part").exists());
+        fs::write(dst.join("a.txt"), b"theirs").unwrap();
+        r.handle(Msg::FileEnd { xfer: 1 });
+        let Some((_, Received::Done { files: 1, error: None, .. })) = r.handle(Msg::TransferDone { xfer: 1, error: None }) else { panic!("not done") };
+        assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"theirs");
+        assert_eq!(fs::read(dst.join("a (1).txt")).unwrap(), b"whole");
+        assert_eq!(fs::read(dst.join("a.txt.orbitdesk-part")).unwrap(), b"cut");
+        assert!(!dst.join("a.txt.1.orbitdesk-part").exists());
+        let _ = fs::remove_dir_all(&dst);
     }
 
     #[test]

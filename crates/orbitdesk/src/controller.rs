@@ -71,9 +71,15 @@ pub enum Event {
     Sound { on: bool, error: Option<String> },
     /// A voice call is on now, or ended (`error` says why it couldn't
     /// start, or, while on, why this microphone isn't used).
-    Voice { on: bool, error: Option<String> },
+    /// `quiet`: while it is on, that computer sends none of its sound.
+    Voice { on: bool, error: Option<String>, quiet: bool },
     /// Privacy mode on the other computer is on or off now (or why not).
     Privacy { on: bool, error: Option<String> },
+    /// A text too big to share was copied, here or (`there`) on the other
+    /// computer.
+    CopyTooBig { there: bool },
+    /// The other computer's displays, after one was added, removed or changed.
+    Displays(Vec<DisplayInfo>),
     /// The sizes a display of the other computer can switch to, and its size now.
     Resolutions { display: u8, current: (u32, u32), list: Vec<(u32, u32)> },
     /// The pointer or the window in front moved to this display over there.
@@ -241,7 +247,7 @@ async fn run(
         name: whoami::fallible::hostname().unwrap_or_else(|_| "computer".into()),
         from_id: my_id,
         user: None,
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: format!("{}{}", env!("CARGO_PKG_VERSION"), orbitdesk_proto::msg::TAKES_CHANGES),
     })
     .await?;
     let (salt, pw_ok, approval) = match recv(&mut e.rx, 20).await? {
@@ -288,7 +294,16 @@ async fn run(
     let (mut perms, displays, host_info) = loop {
         tokio::select! {
             _ = tokio::time::sleep_until(deadline) => bail!("the other computer did not answer"),
-            Some((p, remember)) = pw_rx.recv(), if pw_ok || want_login => {
+            typed = pw_rx.recv() => {
+                // Nobody holds the other end any more: the person here gave
+                // up, and is to be taken off the list of who asks over there.
+                let Some((p, remember)) = typed else {
+                    let _ = e.tx.send(&Msg::Bye("closed".into())).await;
+                    return Ok("disconnected".into());
+                };
+                if !(pw_ok || want_login) {
+                    continue;
+                }
                 if want_login {
                     let (user, password) = p.split_once('\n').unwrap_or((p.as_str(), ""));
                     e.tx.send(&Msg::LinuxLogin { user: user.trim().to_string(), password: password.to_string() }).await?;
@@ -384,19 +399,19 @@ async fn run(
     let started = std::time::Instant::now();
     // Sound from the other computer: on unless muted.
     let mut playback: Option<crate::audio::Playback> = None;
+    // Started on a thread of its own, and joins when it is ready: a sound
+    // system that doesn't answer holds up nothing else.
+    let start_playback = || {
+        #[cfg(test)]
+        if core.state.lock().unwrap().sound_hangs {
+            return crate::audio::unanswered();
+        }
+        tokio::task::spawn_blocking(crate::audio::Playback::start)
+    };
+    let mut playback_starting = None;
     if screen && perms.audio {
         tx.send(&Msg::AudioOn(true)).await?;
-        match tokio::task::spawn_blocking(crate::audio::Playback::start).await? {
-            Ok(p) => {
-                playback = Some(p);
-                emit(Event::Sound { on: true, error: None });
-            }
-            Err(err) => {
-                info!("can't play the other computer's sound: {err:#}");
-                tx.send(&Msg::AudioOn(false)).await?;
-                emit(Event::Sound { on: false, error: Some(format!("{err:#}")) });
-            }
-        }
+        playback_starting = Some(start_playback());
     }
     // A voice call: this microphone out, the other side's voice here.
     let (voice_tx, mut voice_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
@@ -420,12 +435,33 @@ async fn run(
     };
     loop {
         tokio::select! {
+            started = async { playback_starting.as_mut().unwrap().await }, if playback_starting.is_some() => {
+                playback_starting = None;
+                match started? {
+                    Ok(p) => {
+                        playback = Some(p);
+                        emit(Event::Sound { on: true, error: None });
+                    }
+                    Err(err) => {
+                        info!("can't play the other computer's sound: {err:#}");
+                        tx.send(&Msg::AudioOn(false)).await?;
+                        emit(Event::Sound { on: false, error: Some(format!("{err:#}")) });
+                    }
+                }
+            }
             _ = tick.tick(), if !active.is_empty() => {
                 for (x, p) in &active {
                     emit(report(*x, p, false, None));
                 }
             }
             Some(m) = up_rx.recv() => {
+                // A call's voice doesn't wait behind a file going up.
+                for _ in 0..8 {
+                    let Ok(p) = voice_rx.try_recv() else { break };
+                    if voice.is_some() {
+                        tx.send(&Msg::Voice(p)).await?;
+                    }
+                }
                 // A codec picked in the session: remembered for after a
                 // recording, which keeps JPEG tiles until it stops.
                 if let Msg::SetCodec(c) = m {
@@ -543,6 +579,7 @@ async fn run(
                 if perms.clipboard && clip_on.load(Ordering::Relaxed) {
                     match c {
                         Content::Text(t) => tx.send(&Msg::Clipboard(t)).await?,
+                        Content::TooBig => emit(Event::CopyTooBig { there: false }),
                         Content::Image(png) => {
                             let n = png.len().div_ceil(crate::clipboard::IMAGE_CHUNK);
                             for (i, part) in png.chunks(crate::clipboard::IMAGE_CHUNK).enumerate() {
@@ -679,7 +716,12 @@ async fn run(
                     // Only in a session controlling that computer, while its
                     // remote printer is on for this session.
                     Msg::PrintJob { name, data } if print_allowed(kind, &perms) => match tokio::task::spawn_blocking(move || crate::printer::print(&name, &data)).await? {
-                        Ok(f) => emit(Event::Printed { file: Some(f), error: None }),
+                        Ok((f, error)) => {
+                            if let Some(why) = &error {
+                                warn!("printing {}: {why}", f.display());
+                            }
+                            emit(Event::Printed { file: Some(f), error })
+                        }
                         Err(e) => emit(Event::Printed { file: None, error: Some(format!("{e:#}")) }),
                     },
                     Msg::PrintJob { data, .. } => warn!("dropped a print job ({} KB) the remote printer isn't on for", data.len() >> 10),
@@ -709,7 +751,11 @@ async fn run(
                         }
                     }
                     Msg::TransferDone { xfer, error } if uploads.contains_key(&xfer) => {
-                        uploads.remove(&xfer);
+                        // Over before it was all sent, if the other side
+                        // refused it: nothing more of it is read.
+                        if let Some(p) = uploads.remove(&xfer) {
+                            p.cancel.store(true, Ordering::Relaxed);
+                        }
                         if let Some(p) = active.remove(&xfer) {
                             emit(report(xfer, &p, true, error));
                         }
@@ -750,31 +796,35 @@ async fn run(
                     }
                     Msg::AudioUnavailable(why) => {
                         playback = None;
+                        playback_starting = None;
                         emit(Event::Sound { on: false, error: Some(why) });
                     }
-                    Msg::VoiceState { on: true, .. } => {
+                    Msg::VoiceState { on: true, error } => {
                         if voice.is_none() {
-                            let t = voice_tx.clone();
-                            match tokio::task::spawn_blocking(move || crate::audio::Voice::start(t)).await? {
+                            let (t, voices) = (voice_tx.clone(), core.voices.clone());
+                            match tokio::task::spawn_blocking(move || crate::audio::Voice::start(t, &voices)).await? {
                                 Ok((v, why)) => {
                                     voice = Some(v);
-                                    emit(Event::Voice { on: true, error: why.map(|w| format!("the call can't use your microphone: {w}")) });
+                                    let quiet = error.as_deref() == Some(orbitdesk_proto::msg::NO_SOUND_IN_CALL);
+                                    emit(Event::Voice { on: true, error: why.map(|w| format!("the call can't use your microphone: {w}")), quiet });
                                 }
                                 Err(err) => {
                                     tx.send(&Msg::VoiceCall(false)).await?;
-                                    emit(Event::Voice { on: false, error: Some(format!("can't play the call here: {err:#}")) });
+                                    emit(Event::Voice { on: false, error: Some(format!("can't play the call here: {err:#}")), quiet: false });
                                 }
                             }
                         }
                     }
                     Msg::VoiceState { on: false, error } => {
                         voice = None;
-                        emit(Event::Voice { on: false, error });
+                        emit(Event::Voice { on: false, error, quiet: false });
                     }
                     Msg::Voice(d) => if let Some(v) = &voice { v.push(d) },
                     Msg::HostRecording(on) => emit(Event::HostRecording(on)),
                     Msg::PrivacyState { on, error } => emit(Event::Privacy { on, error }),
                     Msg::Resolutions { display, current, list } => emit(Event::Resolutions { display, current, list }),
+                    Msg::Displays(displays) => emit(Event::Displays(displays)),
+                    Msg::ClipboardTooBig => emit(Event::CopyTooBig { there: true }),
                     Msg::FollowDisplay(d) => emit(Event::FollowDisplay(d)),
                     Msg::ActionDone { action, error } => emit(Event::ActionDone { action, error }),
                     Msg::Bye(r) => {
@@ -807,20 +857,15 @@ async fn run(
                 Some(Msg::VoiceCall(false)) => {
                     voice = None;
                     tx.send(&Msg::VoiceCall(false)).await?;
-                    emit(Event::Voice { on: false, error: None });
+                    emit(Event::Voice { on: false, error: None, quiet: false });
                 }
                 Some(Msg::AudioOn(on)) => {
-                    if on && playback.is_none() {
-                        match tokio::task::spawn_blocking(crate::audio::Playback::start).await? {
-                            Ok(p) => {
-                                playback = Some(p);
-                                tx.send(&Msg::AudioOn(true)).await?;
-                                emit(Event::Sound { on: true, error: None });
-                            }
-                            Err(err) => emit(Event::Sound { on: false, error: Some(format!("{err:#}")) }),
-                        }
+                    if on && playback.is_none() && playback_starting.is_none() {
+                        tx.send(&Msg::AudioOn(true)).await?;
+                        playback_starting = Some(start_playback());
                     } else if !on {
                         playback = None;
+                        playback_starting = None;
                         tx.send(&Msg::AudioOn(false)).await?;
                         emit(Event::Sound { on: false, error: None });
                     }
@@ -838,7 +883,10 @@ async fn run(
 /// Close a recording; returns its file and length in seconds.
 fn stop_recording(r: crate::recording::Recorder) -> (PathBuf, u64) {
     let (file, took) = r.finish();
-    info!("recording saved: {} ({} s)", file.display(), took.as_secs());
+    // One no picture came for is gone again.
+    if file.exists() {
+        info!("recording saved: {} ({} s)", file.display(), took.as_secs());
+    }
     (file, took.as_secs())
 }
 
@@ -876,7 +924,7 @@ enum KeyState {
 }
 
 /// Shown when the other computer's key isn't the one from last time.
-const KEY_CHANGED: &str = "This computer's key changed since last time. If it wasn't reinstalled, disconnect.";
+pub(crate) const KEY_CHANGED: &str = "This computer's key changed since last time. If it wasn't reinstalled, disconnect.";
 
 /// Trust on first use: how `key` compares with the one remembered for
 /// `label`. Nothing is saved here: the key is remembered once a sign-in

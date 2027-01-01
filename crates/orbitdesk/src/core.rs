@@ -51,6 +51,14 @@ pub struct Incoming {
     /// This computer records this session (its strategy asks it to).
     pub host_recording: bool,
     pub call: Call,
+    /// The controller's key: what tells its sessions from another's.
+    pub visitor: Vec<u8>,
+    /// The session goes on: it hears its controller, and can take over the
+    /// lock another one owes.
+    pub serving: bool,
+    /// This computer is to be locked when the session ends: the controller's
+    /// wish, or one taken over.
+    pub lock_at_end: bool,
 }
 
 /// A voice call in an incoming session.
@@ -78,12 +86,63 @@ pub struct Ask {
     /// The controller's account on the server, if its app is logged in.
     pub user: Option<String>,
     pub kind: SessionKind,
+    /// What saying yes would let them do.
+    pub perms: orbitdesk_proto::msg::Permissions,
     pub answer: Arc<Mutex<Option<oneshot::Sender<bool>>>>,
 }
 
 impl Incoming {
     pub fn disconnect(&self) {
         self.cancel.notify_one();
+    }
+
+    /// Someone in control of this computer without leave to change its
+    /// settings.
+    pub fn locks_settings(&self) -> bool {
+        self.kind == SessionKind::Control && !self.perms.lock().unwrap().remote_config
+    }
+}
+
+/// The ping that says the server has caught up.
+const FLUSH: u64 = u64::MAX;
+
+/// How long a program that is to quit waits for its sessions, at most.
+pub const QUIT_LIMIT: Duration = Duration::from_secs(15);
+
+/// Why a sign-in was not kept.
+pub const SIGN_IN_REFUSED: &str = "this computer was being controlled, so it wasn't signed in";
+
+impl State {
+    /// Lists a session that was let in.
+    pub fn admit(&mut self, session: Incoming) {
+        if session.locks_settings() {
+            self.shut_visits += 1;
+        }
+        self.incoming.push(session);
+    }
+
+    /// `session` is ending: whether it is to lock this computer now ("Lock the
+    /// computer when the session ends"). Another control session of the same
+    /// controller that goes on takes that over: they have a second window, or
+    /// are back before the old link was given up.
+    pub fn lock_due(&mut self, session: &str) -> bool {
+        let Some(at) = self.incoming.iter().position(|i| i.session == session) else { return false };
+        self.incoming[at].serving = false;
+        if !self.incoming[at].lock_at_end {
+            return false;
+        }
+        let visitor = &self.incoming[at].visitor;
+        let goes_on = |i: &Incoming| i.serving && i.kind == SessionKind::Control && i.visitor == *visitor;
+        let Some(other) = self.incoming.iter().position(goes_on) else { return true };
+        // Still set on the one that pays, until it is gone: a quit waits for it.
+        self.incoming[at].lock_at_end = false;
+        self.incoming[other].lock_at_end = true;
+        false
+    }
+
+    /// Someone controls this computer without leave to change its settings.
+    pub fn shut_by_peer(&self) -> bool {
+        self.incoming.iter().any(Incoming::locks_settings)
     }
 }
 
@@ -143,11 +202,18 @@ impl Core {
 }
 
 pub struct State {
+    /// A text copied here was too big to share: the window says it once.
+    pub copy_too_big: bool,
     pub cfg: Config,
     pub link: Link,
     pub id: Option<String>,
     pub otp: String,
     pub incoming: Vec<Incoming>,
+    /// Goes up with each session let in that locks the settings, so a sign-in
+    /// can tell that one came and went while it waited.
+    pub shut_visits: u64,
+    /// When a visitor last had this computer, or this program, start again.
+    pub restarting: Option<std::time::Instant>,
     /// Accept prompts waiting for the person here.
     pub asks: Vec<Ask>,
     /// Failed password attempts in the current minute (brute-force guard).
@@ -164,6 +230,27 @@ pub struct State {
     pub switch_out: Vec<(String, String)>,
     /// Computers the server last said are online (the dots on peer cards).
     pub online: std::collections::HashSet<String>,
+    /// Tests stand in a display that sleeps, which gives no pictures.
+    #[cfg(test)]
+    pub screen_asleep: bool,
+    /// A test's camera gives its first picture after this long; none: never.
+    #[cfg(test)]
+    pub camera_after: Option<std::time::Duration>,
+    /// Tests stand in the displays, which they can't plug or unplug.
+    #[cfg(test)]
+    pub screens: Option<Vec<orbitdesk_proto::msg::DisplayInfo>>,
+    /// A test's word that a window can't be drawn any more, and what came of
+    /// it a second time.
+    #[cfg(test)]
+    pub window_stuck: bool,
+    #[cfg(test)]
+    pub restarted: bool,
+    /// Tests stand in a sound system that doesn't answer.
+    #[cfg(test)]
+    pub sound_hangs: bool,
+    /// Tests stand in a service, which they can't register.
+    #[cfg(test)]
+    pub service: Option<(crate::service::Status, crate::service::Way)>,
 }
 
 pub struct SwitchToken {
@@ -195,9 +282,20 @@ pub struct Core {
     pub rt: tokio::runtime::Handle,
     /// Called when state changes (GUI repaint).
     pub notify: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// When the other side last pressed something here.
+    pub pressed: crate::input::Pressed,
+    /// The sessions' injectors, which let go before the program quits.
+    pub injectors: crate::input::Injectors,
+    /// The voices being played, which keep the computer's sound from being sent.
+    pub voices: std::sync::Arc<crate::audio::Voices>,
     reconnect: tokio::sync::Notify,
+    /// The server has had all that was sent to it before [`FLUSH`].
+    heard: tokio::sync::Notify,
     /// A window is open, so someone can answer accept prompts.
     pub ui: std::sync::atomic::AtomicBool,
+    /// What there is to draw with, as the app found it before its window.
+    /// Unset in a test, which has a card unless it says otherwise.
+    pub graphics: std::sync::OnceLock<crate::graphics::Graphics>,
     /// This process shares the screen (it holds the host lock). Otherwise
     /// another one does (the service, say) and this one only connects out.
     pub host_mode: bool,
@@ -232,12 +330,29 @@ impl Core {
                 otp: otp(&cfg),
                 cfg,
                 incoming: Vec::new(),
+                restarting: None,
+                shut_visits: 0,
                 asks: Vec::new(),
                 failures: Vec::new(),
                 books: Default::default(),
                 switch_tokens: Vec::new(),
                 switch_out: Vec::new(),
                 online: Default::default(),
+                #[cfg(test)]
+                screen_asleep: false,
+                #[cfg(test)]
+                camera_after: None,
+                copy_too_big: false,
+                #[cfg(test)]
+                screens: None,
+                #[cfg(test)]
+                window_stuck: false,
+                #[cfg(test)]
+                restarted: false,
+                #[cfg(test)]
+                sound_hangs: false,
+                #[cfg(test)]
+                service: None,
             }),
             to_server: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
@@ -253,12 +368,26 @@ impl Core {
             punches: Mutex::new(HashMap::new()),
             rt: rt.clone(),
             notify: Mutex::new(None),
+            pressed: Default::default(),
+            injectors: Default::default(),
+            voices: Default::default(),
             reconnect: tokio::sync::Notify::new(),
+            heard: tokio::sync::Notify::new(),
             ui: std::sync::atomic::AtomicBool::new(false),
+            graphics: Default::default(),
             host_mode: host,
         });
         let c = core.clone();
         rt.spawn(async move { c.rendezvous_loop().await });
+        // What another program writes to the settings file (`orbitdesk
+        // set-password`, say) counts here too.
+        let c = core.clone();
+        rt.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                c.reread_cfg();
+            }
+        });
         if !host {
             return core;
         }
@@ -283,6 +412,26 @@ impl Core {
 
     pub fn cfg(&self) -> Config {
         self.state.lock().unwrap().cfg.clone()
+    }
+
+    /// Takes over what another program wrote to the settings file.
+    pub fn reread_cfg(&self) {
+        let mut st = self.state.lock().unwrap();
+        let old = (st.cfg.otp_length(), st.cfg.otp_digits);
+        let changed = st.cfg.reread();
+        // Also what saving the settings took over on the way.
+        let moved = st.cfg.take_moved();
+        if moved {
+            transport::set_proxy(st.cfg.proxy());
+            self.reconnect.notify_waiters();
+        }
+        if (st.cfg.otp_length(), st.cfg.otp_digits) != old {
+            st.otp = otp(&st.cfg);
+        }
+        drop(st);
+        if changed || moved {
+            self.changed();
+        }
     }
 
     pub fn update_cfg(&self, f: impl FnOnce(&mut Config)) {
@@ -369,6 +518,51 @@ impl Core {
         if let Some(tx) = self.to_server.lock().unwrap().as_ref() {
             let _ = tx.send(m);
         }
+    }
+
+    /// Waits until the server has had all that was sent to it: a ping it
+    /// answers after that. Not at all without a link to it.
+    async fn server_heard(&self) {
+        let heard = self.heard.notified();
+        tokio::pin!(heard);
+        heard.as_mut().enable();
+        if self.to_server.lock().unwrap().is_none() {
+            return;
+        }
+        self.send(ToServer::Ping(FLUSH));
+        let _ = tokio::time::timeout(Duration::from_secs(3), heard).await;
+    }
+
+    /// This program is to quit. First nothing more is pressed here, and what the
+    /// visitors hold is let go. Then, where a session owes this computer a lock,
+    /// the sessions are ended, so that it is locked and the server's log has the
+    /// line; otherwise there is nothing more to wait for.
+    pub async fn end_for_quit(&self) {
+        self.injectors.let_go().await;
+        {
+            let state = self.state.lock().unwrap();
+            if !state.incoming.iter().any(|i| i.lock_at_end) {
+                return;
+            }
+            state.incoming.iter().for_each(Incoming::disconnect);
+        }
+        // Each is taken off the list once it is over, its lock and all.
+        while !self.state.lock().unwrap().incoming.is_empty() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        self.server_heard().await;
+    }
+
+    /// [`end_for_quit`](Self::end_for_quit) for a thread outside the runtime,
+    /// which waits here, [`QUIT_LIMIT`] at most.
+    pub fn end_for_quit_blocking(self: &Arc<Self>) {
+        let (done, ended) = std::sync::mpsc::channel();
+        let core = self.clone();
+        self.rt.spawn(async move {
+            core.end_for_quit().await;
+            let _ = done.send(());
+        });
+        let _ = ended.recv_timeout(QUIT_LIMIT);
     }
 
     /// Ask the server for a session with `target`.
@@ -465,6 +659,9 @@ impl Core {
     }
 
     async fn login_call(self: &Arc<Self>, make: impl FnOnce(u32) -> ToServer) -> Result<LoginResult> {
+        let Some(mark) = self.sign_in_mark() else {
+            return Ok(LoginResult::Failed(SIGN_IN_REFUSED.into()));
+        };
         let req = self.next_req.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.logins.lock().unwrap().insert(req, tx);
@@ -483,21 +680,40 @@ impl Core {
                 return Err(anyhow!("the server did not answer"));
             }
         };
-        self.logged_in(&r);
-        Ok(r)
+        Ok(self.logged_in(r, mark))
     }
 
-    /// Keep a new login's token (password or single sign-on).
-    pub(crate) fn logged_in(self: &Arc<Self>, r: &LoginResult) {
-        if let LoginResult::Ok { token, account } = r {
-            info!("logged in as {account}");
-            self.state.lock().unwrap().account = Some(account.clone());
-            self.update_cfg(|c| {
-                c.account_token = Some(token.clone());
-                c.account = Some(account.clone());
-            });
-            self.refresh_books();
+    /// `None` while someone controls this computer without leave to change its
+    /// settings: it can't be signed in then. Else a mark to hand to
+    /// [`Self::logged_in`] with the answer.
+    pub(crate) fn sign_in_mark(&self) -> Option<u64> {
+        let st = self.state.lock().unwrap();
+        (!st.shut_by_peer()).then_some(st.shut_visits)
+    }
+
+    /// Keep a new login's token (password or single sign-on), unless such a
+    /// visitor has come since `mark` was taken, gone again or not. The server
+    /// bound this computer to the account when it answered, so it is told to
+    /// forget that.
+    pub(crate) fn logged_in(self: &Arc<Self>, r: LoginResult, mark: u64) -> LoginResult {
+        let LoginResult::Ok { token, account } = &r else { return r };
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.shut_by_peer() || st.shut_visits != mark {
+                drop(st);
+                warn!("not signed in as {account}: {SIGN_IN_REFUSED}");
+                self.send(ToServer::SetAccount { account_token: None });
+                return LoginResult::Failed(SIGN_IN_REFUSED.into());
+            }
+            st.account = Some(account.clone());
         }
+        info!("logged in as {account}");
+        self.update_cfg(|c| {
+            c.account_token = Some(token.clone());
+            c.account = Some(account.clone());
+        });
+        self.refresh_books();
+        r
     }
 
     /// Log out: the server revokes the device-login token. The local token is
@@ -618,6 +834,7 @@ impl Core {
         loop {
             self.set_link(Link::Connecting);
             let started = std::time::Instant::now();
+            let made_with = self.state.lock().unwrap().cfg.connected_by();
             let err = match self.clone().rendezvous_once().await {
                 Ok(()) => "disconnected".to_string(),
                 Err(e) => format!("{e:#}"),
@@ -638,6 +855,12 @@ impl Core {
             self.set_link(Link::Offline(err));
             if started.elapsed() > Duration::from_secs(30) {
                 backoff = 1;
+            }
+            // Pointed elsewhere meanwhile (in the window, or by a command):
+            // there at once, however long the old server was waited for.
+            if self.state.lock().unwrap().cfg.connected_by() != made_with {
+                backoff = 1;
+                continue;
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(backoff)) => {}
@@ -800,7 +1023,11 @@ impl Core {
                     self.set_account(account);
                     self.set_link(Link::Online);
                 }
-                FromServer::Pong(_) => {}
+                FromServer::Pong(n) => {
+                    if n == FLUSH {
+                        self.heard.notify_waiters();
+                    }
+                }
                 FromServer::PunchInfo { stun, .. } => *self.stun.lock().unwrap() = stun,
                 FromServer::Punch { session, addrs } => self.punch_arrived(session, addrs),
             }

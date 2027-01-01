@@ -15,7 +15,7 @@ It is built in rounds. Each round ends with a working, tested build.
 - **orbitdeskd**: the server. One HTTP port (default 21800) serves the rendezvous
   service, the relay and (later) the web console and API, so it works behind a
   reverse proxy or a Cloudflare tunnel. SQLite storage. Docker image.
-- **orbitdesk**: the desktop app for macOS, Windows and Linux, with a small native UI built on GPUI
+- **orbitdesk**: the desktop app for macOS, Windows and Linux, with a native UI built on nsh
   (the UI framework from the Zed editor, written in Rust).
   The same app shares its own screen (host) and controls other computers.
 
@@ -162,6 +162,6 @@ view-only) and the GPUI window. macOS and Windows builds are not tested yet.
       image, and a faster Linux X11 capture (a still screen from 48% to 9%
       of a core); see UNFINISHED.md.
 
-Mobile apps stay out, because the app is built on GPUI. The full comparison
+Mobile apps stay out: only the desktop app and the web client are built. The full comparison
 with RustDesk is in `rustdesk-gap.md` in the project files: the round 7 list
 plus a full crawl of all 48 RustDesk docs pages and its videos (December 18).
