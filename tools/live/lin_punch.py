@@ -48,6 +48,7 @@ def go(what, **kv):
     f = OUT / f"punch-{what}.png"
     f.unlink(missing_ok=True)
     since = len(p.text())
+    ns("rvis", "conntrack -F")
     v = Proc([*inside("cvis"), app(), "connect", i, "--password", PW, "--snapshot", str(f), "--wait", "6"], f"v-{what}", env_of("v"))
     v.wait_for("frame 1:", 40)
     time.sleep(2)

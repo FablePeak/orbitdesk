@@ -1,1 +1,3 @@
-mac-rdp
+lin-seen
+lin-headless
+lin-punch

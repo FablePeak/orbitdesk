@@ -42,6 +42,18 @@ def window_on(i, name):
     return until(lambda: (on(H["d"], ["xdotool", "search", "--name", f"^{name}$"])[1].split() or [None])[-1], 10)
 
 
+def further_down(entry):
+    """An entry of the picture's menu that is below its edge: the wheel over the menu brings it up."""
+    v = H["v"]
+    v.tool("picture")
+    gx, gy, gw, gh = v.geo()
+    on(v.d, ["xdotool", "mousemove", str(gx + int(v.bar_middle(gw)) - 190), str(gy + 400)])
+    time.sleep(0.2)
+    on(v.d, ["xdotool", "click", "--repeat", "12", "--delay", "40", "5"])
+    time.sleep(0.8)
+    v.click_text(entry, wait=0.4)
+
+
 def front(w):
     on(H["d"], ["xdotool", "windowactivate", "--sync", w])
 
@@ -49,13 +61,13 @@ def front(w):
 @part
 def follow_the_window_in_front():
     v = H["v"]
-    a, b = window_on(0, "onone"), window_on(1, "ontwo")
+    a, b = H["one"], H["two"] = window_on(0, "onone"), window_on(1, "ontwo")
     front(a)
     time.sleep(1)
     front(b)
     time.sleep(3)
     check(L.shown(v) == 0, "not followed yet: the shown display stays", L.shown(v))
-    v.menu("picture", "Follow remote window focus")
+    further_down("Follow remote window focus")
     v.key("Escape")
     ok = until(lambda: L.shown(v) == 1, 8)
     v.shot("seen-follow-two")
@@ -63,18 +75,18 @@ def follow_the_window_in_front():
     front(a)
     ok = until(lambda: L.shown(v) == 0, 8)
     check(ok, "another window in front, on the first display: that one is shown", L.shown(v))
-    v.menu("picture", "Follow remote window focus")
+    further_down("Follow remote window focus")
     v.key("Escape")
     front(b)
     time.sleep(4)
     check(L.shown(v) == 0, "switched off: it stays again", L.shown(v))
-    v.menu("picture", "Follow remote cursor")
+    further_down("Follow remote cursor")
     v.key("Escape")
     x, y, w, h = L.rects(L.LAYOUT)[2]
     on(H["d"], ["xdotool", "mousemove", str(x + w // 2), str(y + h // 2)])
     ok = until(lambda: L.shown(v) == 2, 8)
     check(ok, "follow the cursor: the display it is on is shown", L.shown(v))
-    v.menu("picture", "Follow remote cursor")
+    further_down("Follow remote cursor")
     v.key("Escape")
     front(a)
     time.sleep(1)
@@ -100,6 +112,8 @@ def the_other_computers_sound_off():
 def password_for_the_sign_in_screen():
     v = H["v"]
     f = WORK / "onone.txt"
+    front(H["one"])
+    time.sleep(1)
     n = len(f.read_text(errors="replace"))
     v.menu("actions", "OS password")
     time.sleep(0.8)
@@ -133,14 +147,12 @@ def refresh():
     rx = lambda: int(re.search(r"lo: *(\d+)", open("/proc/net/dev").read()).group(1))
     sh("pkill -x pacat", quiet=True)
     time.sleep(3)
-    v.tool("picture")
-    time.sleep(2)
     a = rx()
-    time.sleep(2)
+    time.sleep(4)
     quiet = rx() - a
     a = rx()
-    v.click_text("Refresh", wait=0)
-    time.sleep(2)
+    further_down("Refresh")
+    v.shot("seen-refreshed")
     after = rx() - a
     check(after > quiet + 15000, "Refresh: the whole picture comes again", dict(bytes_before=quiet, bytes_after=after))
 

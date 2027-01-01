@@ -15,12 +15,15 @@ def begin():
     server()
     sh(f"sudo useradd -m -s /bin/bash {WHO}", quiet=True)
     subprocess.run(["sudo", "chpasswd"], input=f"{WHO}:{WPW}".encode(), check=True)
+    # Openbox alone has no window to type into.
+    sh(f"sudo -u {WHO} sh -c 'mkdir -p ~/.config/openbox; echo \"xterm -geometry 120x40+100+100 &\" > ~/.config/openbox/autostart'")
     note("desktops of this machine", sh("ls /usr/share/xsessions; ls -a /tmp/.X11-unix", quiet=True)[1])
     H["p"], H["id"] = root_host(linux_headless=True)
 
 
 def root_host(**kv):
     """The host as the system's service has it: as root, with no display, and with a place for displays that the visitor's own here doesn't show up in."""
+    sh(f"sudo chown -R $USER {WORK}/root 2>/dev/null", quiet=True)
     if not (WORK / "root" / "config.json").exists():
         quiet_config("root")
     change_config("root", **kv)
@@ -28,7 +31,7 @@ def root_host(**kv):
     e = env_of("root", DISPLAY=None, XAUTHORITY=None, WAYLAND_DISPLAY=None)
     keep = [f"{k}={v}" for k, v in e.items() if k.startswith(("ORBITDESK", "RUST"))]
     line = "mkdir -p /tmp/.X11-unix; mount -t tmpfs tmpfs /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; exec \"$@\""
-    p = Proc(["sudo", "env", "-u", "DISPLAY", "-u", "XAUTHORITY", *keep, "unshare", "-m", "sh", "-c", line, "sh", app(), "host"], "host-root", e)
+    p = Proc(["sudo", "env", "-u", "DISPLAY", "-u", "XAUTHORITY", *keep, "unshare", "-m", "-p", "-f", "--mount-proc", "sh", "-c", line, "sh", app(), "host"], "host-root", e)
     m = p.wait_for(r"ID: ([\w -]+?)   one-time", 30)
     if not m:
         raise RuntimeError("no host: " + p.text()[-500:])
@@ -55,8 +58,11 @@ def from_the_command_line():
     v.done(40)
     check("frame 1" not in v.text(), "root with a wrong password: refused", last(v))
     f = OUT / "headless.png"
-    v = visitor("v", H["id"], "--linux-user", WHO, "--snapshot", str(f), "--type", "id > /tmp/live-who; echo $DISPLAY $XAUTHORITY >> /tmp/live-who\n", "--wait", "12", log="v-in", ORBITDESK_LINUX_PASSWORD=WPW)
+    v = visitor("v", H["id"], "--linux-user", WHO, "--snapshot", str(f), "--wait", "22", log="v-in", ORBITDESK_LINUX_PASSWORD=WPW)
     v.wait_for("frame 1:", 40)
+    time.sleep(4)
+    # A second visitor types: by now the desktop has its window.
+    visitor("v2", H["id"], "--type", "id > /tmp/live-who; echo $DISPLAY $XAUTHORITY >> /tmp/live-who\n", "--wait", "2", log="v-types", ORBITDESK_LINUX_PASSWORD=WPW).done(30)
     w = until(lambda: sh("sudo cat /tmp/live-who", quiet=True)[1] if sh("sudo test -s /tmp/live-who", quiet=True)[0] == 0 else "", 15, 0.5) or ""
     pr = of_the_account()
     au = re.search(r"(/run/orbitdesk-headless/\S+)", w)
