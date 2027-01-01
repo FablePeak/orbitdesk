@@ -4,10 +4,11 @@
 use crate::capture::{Control, Geometry};
 use crate::pointer::Buttons;
 use enigo::{Axis, Coordinate, Direction, Enigo, Keyboard, Mouse, Settings};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use orbitdesk_proto::msg::{Key, MouseButton, Msg, RemoteAction};
+use tokio::sync::oneshot;
 use tracing::warn;
 
 /// How long after the other side's last press a press that arrives here is
@@ -18,6 +19,14 @@ const THEIRS: Duration = Duration::from_secs(1);
 /// text in one burst, and a program that isn't keeping up can take a letter
 /// for another: the first one has come out as the last.
 const BETWEEN_LETTERS: Duration = Duration::from_millis(5);
+
+/// The longest a program that is to quit waits for its input threads to let go.
+const LET_GO: Duration = Duration::from_millis(400);
+
+/// What the system is given to take a letting go in before the program ends:
+/// as enigo notes of a Mac, events not yet handled when their sender goes are
+/// lost.
+const SETTLE: Duration = Duration::from_millis(100);
 
 /// Types `text` a letter at a time, in order, until `cut`.
 fn letter_by_letter<E>(text: &str, cut: impl Fn() -> bool, mut press: impl FnMut(&str) -> Result<(), E>) -> Result<(), E> {
@@ -58,7 +67,8 @@ fn presses(m: &Msg) -> bool {
 }
 
 pub struct Injector {
-    tx: mpsc::Sender<Cmd>,
+    /// Dropping it ends the input thread, which lets go of what is held.
+    tx: Arc<mpsc::Sender<Cmd>>,
     /// How often the other side's input has been stopped. A text still being
     /// typed, or waiting to be, ends there.
     cuts: Arc<AtomicUsize>,
@@ -69,6 +79,194 @@ enum Cmd {
     Input(Msg, usize),
     /// Let go of every key and mouse button the other side holds down.
     ReleaseAll,
+    /// The program is to quit: let go, say so, and end.
+    Quit(oneshot::Sender<()>),
+}
+
+/// The injectors of the sessions under way, so that a program which is to quit
+/// has them all let go of what their visitors hold.
+#[derive(Clone, Default)]
+pub struct Injectors(Arc<Joined>);
+
+#[derive(Default)]
+struct Joined {
+    /// The program is to quit: nothing more is pressed.
+    quit: AtomicBool,
+    all: Mutex<Vec<Weak<mpsc::Sender<Cmd>>>>,
+}
+
+impl Injectors {
+    fn quitting(&self) -> bool {
+        self.0.quit.load(Ordering::SeqCst)
+    }
+
+    fn join(&self, tx: &Arc<mpsc::Sender<Cmd>>) {
+        let mut all = self.0.all.lock().unwrap();
+        all.retain(|one| one.strong_count() > 0);
+        all.push(Arc::downgrade(tx));
+    }
+
+    /// The program is to quit: from now on nothing is pressed here, and every
+    /// key and button held for a session is let go. Waits for that, `LET_GO` at
+    /// most; a thread that holds nothing answers at once.
+    pub async fn let_go(&self) {
+        self.0.quit.store(true, Ordering::SeqCst);
+        let heard: Vec<_> = self
+            .0
+            .all
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter_map(|tx| {
+                let (done, heard) = oneshot::channel();
+                tx.send(Cmd::Quit(done)).ok().map(|()| heard)
+            })
+            .collect();
+        let _ = tokio::time::timeout(LET_GO, async {
+            for one in heard {
+                let _ = one.await;
+            }
+        })
+        .await;
+    }
+}
+
+/// What an input thread presses with.
+trait Sink {
+    /// `m` from the other side, sent when its input had been stopped `sent` times.
+    fn input(&mut self, m: Msg, sent: usize);
+
+    /// Let go of every key and button the other side holds: whether it held any.
+    fn release(&mut self) -> bool;
+
+    /// The program ends after this: see that the letting go gets there.
+    fn settle(&mut self) {
+        std::thread::sleep(SETTLE);
+    }
+}
+
+/// An input thread's work, until its injector is dropped or the program is to
+/// quit.
+fn serve(rx: mpsc::Receiver<Cmd>, injectors: &Injectors, sink: &mut impl Sink) {
+    while let Ok(c) = rx.recv() {
+        match c {
+            // What the other side still sends to a program that is to quit is
+            // dropped.
+            Cmd::Input(m, sent) => {
+                if !injectors.quitting() {
+                    sink.input(m, sent);
+                }
+            }
+            Cmd::ReleaseAll => {
+                sink.release();
+            }
+            Cmd::Quit(done) => {
+                if sink.release() {
+                    sink.settle();
+                }
+                let _ = done.send(());
+                return;
+            }
+        }
+    }
+    // Release anything still held so the host isn't left with a stuck key or a
+    // button down mid-drag.
+    sink.release();
+}
+
+/// enigo, and what is held through it.
+struct EnigoSink {
+    enigo: Enigo,
+    buttons: Buttons,
+    held: Held,
+    desk: crate::desktop::Follow,
+    ctl: Arc<Control>,
+    pressed: Pressed,
+    /// `Injector::cuts`, and whether the program is to quit: a text ends there.
+    stopped: Arc<AtomicUsize>,
+    injectors: Injectors,
+    /// Whether it is written down that this program presses keys.
+    #[cfg(target_os = "linux")]
+    noted: bool,
+}
+
+impl Sink for EnigoSink {
+    fn input(&mut self, m: Msg, sent: usize) {
+        self.desk.sync();
+        self.held.note(&m);
+        // Before and after: a long text takes a while.
+        let press = presses(&m);
+        if press {
+            self.pressed.now();
+        }
+        #[cfg(target_os = "linux")]
+        if press && !std::mem::replace(&mut self.noted, true) {
+            crate::leftovers::here().typing();
+        }
+        let EnigoSink { enigo, buttons, ctl, pressed, stopped, injectors, .. } = self;
+        let done = match m {
+            Msg::Text(text) if cfg!(windows) => {
+                letter_by_letter(&text, || stopped.load(Ordering::SeqCst) != sent || injectors.quitting(), |letter| {
+                    pressed.now();
+                    enigo.text(letter)
+                })
+            }
+            m => apply(enigo, buttons, ctl, m),
+        };
+        if let Err(e) = done {
+            warn!("input: {e}");
+        }
+        if press {
+            self.pressed.now();
+        }
+    }
+
+    fn release(&mut self) -> bool {
+        self.desk.sync();
+        let ups = self.held.releases();
+        let any = !ups.is_empty();
+        // Letting go completes a click that was held.
+        if any {
+            self.pressed.now();
+        }
+        for m in ups {
+            let _ = apply(&mut self.enigo, &mut self.buttons, &self.ctl, m);
+        }
+        any
+    }
+}
+
+/// The desktop portal, which keeps its own list of what is held.
+#[cfg(target_os = "linux")]
+struct PortalSink {
+    portal: crate::wayland::PortalInput,
+    ctl: Arc<Control>,
+    pressed: Pressed,
+}
+
+#[cfg(target_os = "linux")]
+impl Sink for PortalSink {
+    fn input(&mut self, m: Msg, _sent: usize) {
+        let press = presses(&m);
+        if press {
+            self.pressed.now();
+        }
+        self.portal.apply(&self.ctl, m);
+        if press {
+            self.pressed.now();
+        }
+    }
+
+    fn release(&mut self) -> bool {
+        // Letting go completes a click that was held.
+        self.pressed.now();
+        self.portal.release_all()
+    }
+
+    fn settle(&mut self) {
+        self.portal.flush();
+    }
 }
 
 /// Keys and mouse buttons the other side holds down here, so they can be
@@ -107,113 +305,58 @@ impl Held {
 
 impl Injector {
     #[cfg(not(target_os = "linux"))]
-    pub fn spawn(ctl: Arc<Control>, pressed: Pressed) -> Self {
-        Self::spawn_enigo(ctl, pressed)
+    pub fn spawn(ctl: Arc<Control>, pressed: Pressed, injectors: &Injectors) -> Self {
+        Self::spawn_enigo(ctl, pressed, injectors)
     }
 
     /// On Wayland the desktop portal moves the mouse and types, when it
     /// offered to; otherwise enigo does (X11, or wlroots' virtual input).
     #[cfg(target_os = "linux")]
-    pub fn spawn(ctl: Arc<Control>, pressed: Pressed, portal: Option<Arc<crate::wayland::Portal>>) -> Self {
-        let Some(portal) = portal else { return Self::spawn_enigo(ctl, pressed) };
-        let (tx, rx) = mpsc::channel::<Cmd>();
-        std::thread::Builder::new()
-            .name("orbitdesk-input".into())
-            .spawn(move || {
-                // Dropping it at the end lets go of anything still held.
-                let mut input = crate::wayland::PortalInput::new(portal);
-                while let Ok(c) = rx.recv() {
-                    match c {
-                        Cmd::Input(m, _) => {
-                            let press = presses(&m);
-                            if press {
-                                pressed.now();
-                            }
-                            input.apply(&ctl, m);
-                            if press {
-                                pressed.now();
-                            }
-                        }
-                        // Letting go completes a click that was held.
-                        Cmd::ReleaseAll => {
-                            pressed.now();
-                            input.release_all();
-                        }
-                    }
-                }
-                pressed.now();
-            })
-            .expect("spawn input");
-        Injector { tx, cuts: Arc::default() }
+    pub fn spawn(ctl: Arc<Control>, pressed: Pressed, injectors: &Injectors, portal: Option<Arc<crate::wayland::Portal>>) -> Self {
+        let Some(portal) = portal else { return Self::spawn_enigo(ctl, pressed, injectors) };
+        Self::start(injectors, Arc::default(), move |rx, injectors| {
+            // Dropping it at the end lets go of anything still held.
+            let mut sink = PortalSink { portal: crate::wayland::PortalInput::new(portal), ctl, pressed };
+            serve(rx, &injectors, &mut sink);
+        })
     }
 
-    fn spawn_enigo(ctl: Arc<Control>, pressed: Pressed) -> Self {
-        let (tx, rx) = mpsc::channel::<Cmd>();
+    fn spawn_enigo(ctl: Arc<Control>, pressed: Pressed, injectors: &Injectors) -> Self {
         let cuts = Arc::new(AtomicUsize::new(0));
         let stopped = cuts.clone();
+        Self::start(injectors, cuts, move |rx, injectors| {
+            let enigo = match Enigo::new(&Settings::default()) {
+                Ok(e) => e,
+                Err(e) => {
+                    warn!("input injection unavailable: {e}");
+                    return;
+                }
+            };
+            let mut sink = EnigoSink {
+                enigo,
+                buttons: Buttons::new(),
+                held: Held::default(),
+                desk: Default::default(),
+                ctl,
+                pressed,
+                stopped,
+                injectors: injectors.clone(),
+                #[cfg(target_os = "linux")]
+                noted: false,
+            };
+            serve(rx, &injectors, &mut sink);
+        })
+    }
+
+    /// An injector whose thread does `work`, and which `injectors` knows of.
+    fn start(injectors: &Injectors, cuts: Arc<AtomicUsize>, work: impl FnOnce(mpsc::Receiver<Cmd>, Injectors) + Send + 'static) -> Self {
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        let tx = Arc::new(tx);
+        injectors.join(&tx);
+        let theirs = injectors.clone();
         std::thread::Builder::new()
             .name("orbitdesk-input".into())
-            .spawn(move || {
-                let mut enigo = match Enigo::new(&Settings::default()) {
-                    Ok(e) => e,
-                    Err(e) => {
-                        warn!("input injection unavailable: {e}");
-                        return;
-                    }
-                };
-                let mut held = Held::default();
-                let mut buttons = Buttons::new();
-                // Whether it is written down that this program presses keys.
-                #[cfg(target_os = "linux")]
-                let mut noted = false;
-                let mut desk = crate::desktop::Follow::default();
-                let release = |enigo: &mut Enigo, buttons: &mut Buttons, held: &mut Held| {
-                    let ups = held.releases();
-                    // Letting go completes a click that was held.
-                    if !ups.is_empty() {
-                        pressed.now();
-                    }
-                    for m in ups {
-                        let _ = apply(enigo, buttons, &ctl, m);
-                    }
-                };
-                while let Ok(c) = rx.recv() {
-                    desk.sync();
-                    match c {
-                        Cmd::Input(m, sent) => {
-                            held.note(&m);
-                            // Before and after: a long text takes a while.
-                            let press = presses(&m);
-                            if press {
-                                pressed.now();
-                            }
-                            #[cfg(target_os = "linux")]
-                            if press && !std::mem::replace(&mut noted, true) {
-                                crate::leftovers::here().typing();
-                            }
-                            let done = match m {
-                                Msg::Text(text) if cfg!(windows) => {
-                                    letter_by_letter(&text, || stopped.load(Ordering::SeqCst) != sent, |letter| {
-                                        pressed.now();
-                                        enigo.text(letter)
-                                    })
-                                }
-                                m => apply(&mut enigo, &mut buttons, &ctl, m),
-                            };
-                            if let Err(e) = done {
-                                warn!("input: {e}");
-                            }
-                            if press {
-                                pressed.now();
-                            }
-                        }
-                        Cmd::ReleaseAll => release(&mut enigo, &mut buttons, &mut held),
-                    }
-                }
-                // Release anything still held so the host isn't left with a
-                // stuck key or a button down mid-drag.
-                release(&mut enigo, &mut buttons, &mut held);
-            })
+            .spawn(move || work(rx, theirs))
             .expect("spawn input");
         Injector { tx, cuts }
     }
@@ -407,13 +550,120 @@ mod tests {
         assert_eq!(done, Err("blocked"));
     }
 
+    /// A made-up input thread, which writes down what it is to do.
+    struct Written {
+        held: Held,
+        log: Arc<Mutex<Vec<String>>>,
+        /// How long letting go takes.
+        slow: Duration,
+    }
+
+    impl Sink for Written {
+        fn input(&mut self, m: Msg, _sent: usize) {
+            self.held.note(&m);
+            self.log.lock().unwrap().push(format!("{m:?}"));
+        }
+
+        fn release(&mut self) -> bool {
+            let ups = self.held.releases();
+            if !ups.is_empty() {
+                std::thread::sleep(self.slow);
+            }
+            self.log.lock().unwrap().extend(ups.iter().map(|m| format!("{m:?}")));
+            !ups.is_empty()
+        }
+
+        fn settle(&mut self) {
+            self.log.lock().unwrap().push("settled".into());
+        }
+    }
+
+    fn written(injectors: &Injectors, slow: Duration) -> (Injector, Arc<Mutex<Vec<String>>>) {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut sink = Written { held: Held::default(), log: log.clone(), slow };
+        let injector = Injector::start(injectors, Arc::default(), move |rx, injectors| serve(rx, &injectors, &mut sink));
+        (injector, log)
+    }
+
+    /// Until the thread has written `n` lines.
+    fn lines(log: &Mutex<Vec<String>>, n: usize) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while log.lock().unwrap().len() < n {
+            assert!(Instant::now() < end, "fewer than {n} lines");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn said(m: Msg) -> String {
+        format!("{m:?}")
+    }
+
+    /// Told to quit while a visitor holds a key and a button: both are let go
+    /// before the program is done, and nothing is pressed after.
+    #[test]
+    fn a_program_that_quits_lets_go_of_what_a_visitor_holds() {
+        let core = crate::screens::testing::core(crate::screens::testing::NOWHERE, |_| {});
+        let (injector, log) = written(&core.injectors, Duration::ZERO);
+        injector.send(Msg::Key { key: Key::Meta, down: true });
+        injector.send(Msg::MouseButton { button: MouseButton::Left, down: true });
+        lines(&log, 2);
+        let began = Instant::now();
+        core.end_for_quit_blocking();
+        assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+        let ups = [said(Msg::MouseButton { button: MouseButton::Left, down: false }), said(Msg::Key { key: Key::Meta, down: false }), "settled".into()];
+        assert_eq!(log.lock().unwrap()[2..], ups);
+
+        // Neither this session nor one let in later types any more.
+        injector.send(Msg::Key { key: Key::Space, down: true });
+        let (late, late_log) = written(&core.injectors, Duration::ZERO);
+        late.send(Msg::Key { key: Key::Space, down: true });
+        late.send(Msg::Text("x".into()));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(log.lock().unwrap().len(), 5);
+        assert!(late_log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn quitting_waits_for_nothing_where_nothing_is_held_and_never_for_long() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let injectors = Injectors::default();
+        let (idle, log) = written(&injectors, Duration::ZERO);
+        idle.send(Msg::MouseMove { x: 1, y: 1 });
+        lines(&log, 1);
+        let began = Instant::now();
+        runtime.block_on(injectors.let_go());
+        assert!(began.elapsed() < LET_GO, "{:?}", began.elapsed());
+        assert_eq!(*log.lock().unwrap(), [said(Msg::MouseMove { x: 1, y: 1 })], "nothing to settle");
+
+        // One that can't let go in time is not waited for.
+        let injectors = Injectors::default();
+        let (stuck, log) = written(&injectors, Duration::from_secs(5));
+        stuck.send(Msg::Key { key: Key::Shift, down: true });
+        lines(&log, 1);
+        let began = Instant::now();
+        runtime.block_on(injectors.let_go());
+        let took = began.elapsed();
+        assert!(took >= LET_GO && took < Duration::from_secs(3), "{took:?}");
+    }
+
+    /// The list of injectors doesn't keep one going after its session.
+    #[test]
+    fn a_session_that_ends_still_lets_go() {
+        let injectors = Injectors::default();
+        let (injector, log) = written(&injectors, Duration::ZERO);
+        injector.send(Msg::Key { key: Key::Alt, down: true });
+        drop(injector);
+        lines(&log, 2);
+        assert_eq!(log.lock().unwrap()[1], said(Msg::Key { key: Key::Alt, down: false }));
+    }
+
     /// Through the real injector, with a key no system has: nothing is typed.
     #[cfg(windows)]
     #[test]
     fn what_is_injected_is_remembered() {
         assert!(map_key(Key::F(24)).is_none());
         let pressed = Pressed::default();
-        let injector = Injector::spawn(Control::new(), pressed.clone());
+        let injector = Injector::spawn(Control::new(), pressed.clone(), &Injectors::default());
         assert!(!pressed.lately());
         injector.send(Msg::Key { key: Key::F(24), down: true });
         injector.send(Msg::Key { key: Key::F(24), down: false });

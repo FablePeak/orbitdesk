@@ -284,6 +284,8 @@ pub struct Core {
     pub notify: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// When the other side last pressed something here.
     pub pressed: crate::input::Pressed,
+    /// The sessions' injectors, which let go before the program quits.
+    pub injectors: crate::input::Injectors,
     /// The voices being played, which keep the computer's sound from being sent.
     pub voices: std::sync::Arc<crate::audio::Voices>,
     reconnect: tokio::sync::Notify,
@@ -367,6 +369,7 @@ impl Core {
             rt: rt.clone(),
             notify: Mutex::new(None),
             pressed: Default::default(),
+            injectors: Default::default(),
             voices: Default::default(),
             reconnect: tokio::sync::Notify::new(),
             heard: tokio::sync::Notify::new(),
@@ -530,10 +533,12 @@ impl Core {
         let _ = tokio::time::timeout(Duration::from_secs(3), heard).await;
     }
 
-    /// This program is to quit. Where a session owes this computer a lock, the
-    /// sessions are ended first, so that it is locked and the server's log has
-    /// the line; otherwise there is nothing to wait for.
+    /// This program is to quit. First nothing more is pressed here, and what the
+    /// visitors hold is let go. Then, where a session owes this computer a lock,
+    /// the sessions are ended, so that it is locked and the server's log has the
+    /// line; otherwise there is nothing more to wait for.
     pub async fn end_for_quit(&self) {
+        self.injectors.let_go().await;
         {
             let state = self.state.lock().unwrap();
             if !state.incoming.iter().any(|i| i.lock_at_end) {
