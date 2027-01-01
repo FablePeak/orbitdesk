@@ -6,27 +6,61 @@
 //! another, so the first letter a visitor typed ended Orbitdesk. Here the
 //! layout is read into a table, on the main thread where there is a window,
 //! and the input thread only looks into it and keeps the key it pressed.
+//!
+//! The other side sends a letter by name and the modifiers it holds, so the
+//! key is chosen by what it types here with those.
 
 use std::collections::HashMap;
+
+use orbitdesk_proto::msg::Key;
 
 #[cfg(target_os = "macos")]
 pub use system::{table, watch};
 
-/// The key for each letter a layout types, alone or with Shift.
-type Keys = HashMap<char, u16>;
+/// The keypad's codes.
+const KEYPAD: std::ops::RangeInclusive<u16> = 65..=92;
+/// Where 0 to 9 are on a Mac keyboard's row, whatever a layout types there.
+const DIGIT_ROW: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25];
 
-/// From what each key `types`, alone and with Shift. Where several type a
-/// letter it is the last one's, as enigo has it.
+/// The keys of a layout, by what they type alone and with Shift.
+#[derive(Default)]
+struct Keys {
+    alone: HashMap<char, u16>,
+    shifted: HashMap<char, u16>,
+}
+
+/// From what each key `types`, alone and with Shift. Where several type the
+/// same it is the first one: the main block's, not the keypad's or one left
+/// over from an old keyboard.
 fn keys(types: impl Fn(u16, bool) -> Option<char>) -> Keys {
-    let mut keys = Keys::new();
+    let mut keys = Keys::default();
     for key in 0..128 {
-        for shift in [false, true] {
-            if let Some(letter) = types(key, shift) {
-                keys.insert(letter, key);
+        for (shift, typed) in [(false, &mut keys.alone), (true, &mut keys.shifted)] {
+            if let Some(letter) = types(key, shift).filter(|c| !c.is_control()) {
+                typed.entry(letter).or_insert(key);
             }
         }
     }
     keys
+}
+
+impl Keys {
+    /// The key that types `letter` with Shift as `shift` has it.
+    fn with(&self, letter: char, shift: bool) -> Option<u16> {
+        let typed = if shift { &self.shifted } else { &self.alone };
+        typed.get(&letter).copied()
+    }
+
+    /// The key of `letter`, Shift or no Shift: one that types it alone before
+    /// one that needs Shift.
+    fn any(&self, letter: char) -> Option<u16> {
+        self.with(letter, false).or_else(|| self.with(letter, true))
+    }
+
+    /// The key that types `digit` outside the keypad, alone or with Shift.
+    fn beside_keypad(&self, digit: char) -> Option<u16> {
+        [false, true].into_iter().filter_map(|shift| self.with(digit, shift)).find(|key| !KEYPAD.contains(key))
+    }
 }
 
 /// The keys of the layouts a letter can be pressed by.
@@ -40,16 +74,44 @@ pub struct Table {
 }
 
 impl Table {
-    /// The key for `letter`. A shortcut has to come out as that letter's
-    /// under any layout, so it is looked for in the ASCII capable one too; a
-    /// letter merely typed isn't, as that key would type the other script.
-    fn key(&self, letter: char, shortcut: bool) -> Option<u16> {
-        if !shortcut {
-            return self.layout.get(&letter).copied();
+    /// How `letter`, as it was sent, is typed while `held` is.
+    fn press(&self, letter: char, held: &[Key]) -> Press {
+        if held.contains(&Key::Meta) || held.contains(&Key::Control) {
+            // A digit is its key in the row, which macOS's own shortcuts go
+            // by: French wants Shift there, and Vietnamese types letters.
+            if let Some(digit) = letter.to_digit(10) {
+                let key = self.layout.beside_keypad(letter).or_else(|| self.ascii.beside_keypad(letter));
+                return Press::Key(key.unwrap_or(DIGIT_ROW[digit as usize]));
+            }
+            // A shortcut is the letter's key, whatever Shift is. It has to
+            // come out as that letter's under any layout, so the ASCII capable
+            // one is asked too; text would be no shortcut.
+            let latin = ('a'..='z').any(|a| self.layout.any(a).is_some());
+            let (first, then) = if latin { (&self.layout, &self.ascii) } else { (&self.ascii, &self.layout) };
+            return first.any(letter).or_else(|| then.any(letter)).map_or(Press::Neither, Press::Key);
         }
-        let latin = ('a'..='z').any(|a| self.layout.contains_key(&a));
-        let (first, then) = if latin { (&self.layout, &self.ascii) } else { (&self.ascii, &self.layout) };
-        first.get(&letter).or_else(|| then.get(&letter)).copied()
+        let shift = held.contains(&Key::Shift);
+        // What was typed there: the other side sends the small letter, and Shift.
+        let typed = if shift { capital(letter) } else { letter };
+        let key = if held.contains(&Key::Alt) {
+            // Option makes other characters of a key, so it is the letter's
+            // own key, of the layout in use: a digit's in the row, as above.
+            let row = if letter.is_ascii_digit() { self.layout.beside_keypad(letter) } else { None };
+            row.or_else(|| self.layout.any(letter))
+        } else {
+            // Merely typed: only a key that gives just that, with Shift as it is.
+            self.layout.with(typed, shift)
+        };
+        key.map_or(Press::Text(typed), Press::Key)
+    }
+}
+
+/// `letter`'s capital, if that is one character.
+fn capital(letter: char) -> char {
+    let mut capitals = letter.to_uppercase();
+    match (capitals.next(), capitals.next()) {
+        (Some(capital), None) => capital,
+        _ => letter,
     }
 }
 
@@ -58,8 +120,8 @@ impl Table {
 pub enum Press {
     /// Press this key.
     Key(u16),
-    /// No key of the layout types it: type it as text.
-    Text,
+    /// No key gives it as things are: type this as text.
+    Text(char),
     /// A shortcut no layout has a key for: text would be no shortcut.
     Neither,
 }
@@ -70,17 +132,17 @@ pub enum Press {
 pub struct Letters(HashMap<char, u16>);
 
 impl Letters {
-    /// `letter` goes down, or repeats; `shortcut`: Command or Control is held.
-    pub fn press(&mut self, letter: char, table: &Table, shortcut: bool) -> Press {
-        // A repeat is the same key, whatever the layout is by now.
-        match self.0.get(&letter).copied().or_else(|| table.key(letter, shortcut)) {
-            Some(key) => {
-                self.0.insert(letter, key);
-                Press::Key(key)
-            }
-            None if shortcut => Press::Neither,
-            None => Press::Text,
+    /// `letter` goes down, or repeats, while `held` is held.
+    pub fn press(&mut self, letter: char, table: &Table, held: &[Key]) -> Press {
+        // A repeat is the same key, whatever the layout and Shift are by now.
+        if let Some(&key) = self.0.get(&letter) {
+            return Press::Key(key);
         }
+        let press = table.press(letter, held);
+        if let Press::Key(key) = press {
+            self.0.insert(letter, key);
+        }
+        press
     }
 
     /// The key to let go as `letter` goes up: the one it went down with. None
@@ -188,6 +250,13 @@ mod system {
 
     /// The keys of the input source `copy` gives, if it has a layout's data.
     fn keys_of(copy: unsafe extern "C" fn() -> Ref) -> Option<Keys> {
+        // SAFETY: `with_layout` holds the layout while it is asked.
+        with_layout(copy, |layout, keyboard| keys(|key, shift| unsafe { types(layout, keyboard, key, shift) }))
+    }
+
+    /// Looks at the layout of the input source `copy` gives, if it has the
+    /// data of one: that data, and the kind of keyboard here.
+    fn with_layout<T>(copy: unsafe extern "C" fn() -> Ref, look: impl FnOnce(*const u8, u32) -> T) -> Option<T> {
         // SAFETY: the data belongs to the source, which is released after the
         // last look at it.
         unsafe {
@@ -196,10 +265,7 @@ mod system {
                 return None;
             }
             let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
-            let found = (!data.is_null()).then(|| {
-                let (layout, keyboard) = (CFDataGetBytePtr(data), u32::from(LMGetKbdType()));
-                keys(|key, shift| types(layout, keyboard, key, shift))
-            });
+            let found = (!data.is_null()).then(|| look(CFDataGetBytePtr(data), u32::from(LMGetKbdType())));
             CFRelease(source);
             found
         }
@@ -222,19 +288,30 @@ mod system {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::mac_keys::{Letters, Press};
+        use orbitdesk_proto::msg::Key;
 
         /// CI's Mac has the US layout. Reads it as the host without a window
-        /// does.
+        /// does, and asks it again what each key chosen for a character types.
         #[test]
-        fn the_table_has_the_letters_of_the_layout() {
+        fn every_ascii_character_comes_out_of_the_key_pressed_for_it() {
             let table = table();
-            for letter in ('a'..='z').chain('A'..='Z').chain('0'..='9') {
-                assert!(table.layout.contains_key(&letter), "{letter}");
+            for character in ' '..='~' {
+                // As a US keyboard's side sends it: the small letter, and Shift.
+                let shift = character.is_ascii_uppercase() || "~!@#$%^&*()_+{}|:\"<>?".contains(character);
+                let held: &[Key] = if shift { &[Key::Shift] } else { &[] };
+                let press = Letters::default().press(character.to_ascii_lowercase(), &table, held);
+                let Press::Key(key) = press else { panic!("{character:?}: {press:?}") };
+                // SAFETY: `with_layout` holds the layout while it is asked.
+                let typed = with_layout(TISCopyCurrentKeyboardInputSource, |layout, keyboard| unsafe { types(layout, keyboard, key, shift) });
+                assert_eq!(typed, Some(Some(character)), "key {key}, Shift {shift}");
             }
-            for (letter, key) in [('a', 0), ('A', 0), ('q', 12), ('!', 18)] {
-                assert_eq!(table.layout.get(&letter), Some(&key), "{letter}");
+            // The main block's keys, not the keypad's.
+            for (character, key) in [('a', 0), ('q', 12), ('1', 18), ('/', 44)] {
+                assert_eq!(table.layout.any(character), Some(key), "{character}");
             }
-            assert_eq!(table.ascii.get(&'c'), Some(&8));
+            assert_eq!(table.layout.with('+', true), Some(24));
+            assert_eq!(table.ascii.any('c'), Some(8));
         }
     }
 }
@@ -243,8 +320,34 @@ mod system {
 mod tests {
     use super::*;
 
-    /// A layout with these keys: each types its first letter, and with Shift
-    /// its second.
+    const SHIFT: &[Key] = &[Key::Shift];
+    const COMMAND: &[Key] = &[Key::Meta];
+    const OPTION: &[Key] = &[Key::Alt];
+
+    /// Some of the US layout: each key's letter, and with Shift. 70 and 77 are
+    /// left over from an old keypad.
+    const US: &[(u16, char, char)] = &[
+        (0, 'a', 'A'),
+        (8, 'c', 'C'),
+        (18, '1', '!'),
+        (19, '2', '@'),
+        (21, '4', '$'),
+        (24, '=', '+'),
+        (43, ',', '<'),
+        (44, '/', '?'),
+        (47, '.', '>'),
+        (69, '+', '+'),
+        (70, '\u{1c}', '+'),
+        (75, '/', '/'),
+        (77, '\u{1e}', '/'),
+        (83, '1', '1'),
+        (86, '4', '4'),
+    ];
+    const FRENCH: &[(u16, char, char)] =
+        &[(0, 'q', 'Q'), (12, 'a', 'A'), (19, 'é', '2'), (21, '\'', '4'), (43, ';', '.'), (46, ',', '?'), (65, ',', '.'), (86, '4', '4')];
+    const VIETNAMESE: &[(u16, char, char)] = &[(0, 'a', 'A'), (18, 'ă', '!'), (21, 'ô', '$'), (86, '4', '4')];
+    const RUSSIAN: &[(u16, char, char)] = &[(0, 'ф', 'Ф'), (8, 'с', 'С'), (22, '6', ',')];
+
     fn of(layout: &[(u16, char, char)]) -> Keys {
         keys(|code, shift| layout.iter().find(|k| k.0 == code).map(|k| if shift { k.2 } else { k.1 }))
     }
@@ -254,56 +357,113 @@ mod tests {
         Table { layout: of(layout), ascii: of(layout) }
     }
 
-    #[test]
-    fn a_letter_is_the_last_key_that_types_it() {
-        // The keypad's 1 comes after the row's.
-        let table = latin(&[(0, 'a', 'A'), (18, '1', '!'), (83, '1', '1')]);
-        let mut held = Letters::default();
-        for (letter, key) in [('a', 0), ('A', 0), ('!', 18), ('1', 83)] {
-            assert_eq!(held.press(letter, &table, false), Press::Key(key), "{letter}");
-        }
+    /// The Russian layout in use, with the US one as the ASCII capable one.
+    fn russian() -> Table {
+        Table { layout: of(RUSSIAN), ascii: of(US) }
+    }
+
+    /// What `letter` does as it first goes down.
+    fn press(table: &Table, letter: char, held: &[Key]) -> Press {
+        Letters::default().press(letter, table, held)
     }
 
     #[test]
-    fn a_letter_the_layout_has_not_goes_as_text_and_not_as_a_shortcut() {
-        let table = latin(&[(0, 'a', 'A')]);
-        let mut held = Letters::default();
-        assert_eq!(held.press('ậ', &table, false), Press::Text);
-        assert_eq!(held.press('ậ', &table, true), Press::Neither);
-        // Neither way is there anything to let go of.
-        assert_eq!(held.release('ậ'), None);
+    fn of_several_keys_the_first_is_the_one() {
+        let us = latin(US);
+        // Not the keypad's, nor what an old one left behind it.
+        for (letter, key) in [('/', 44), ('1', 18), ('a', 0)] {
+            assert_eq!(press(&us, letter, &[]), Press::Key(key), "{letter}");
+        }
+        for (letter, key) in [('?', 44), ('+', 24), ('/', 75)] {
+            assert_eq!(press(&us, letter, SHIFT), Press::Key(key), "Shift {letter}");
+        }
+        // Without Shift only the keypad's key gives a plus.
+        assert_eq!(press(&us, '+', &[]), Press::Key(69));
+        assert_eq!(us.layout.any('\u{1e}'), None, "no key for a control character");
+    }
+
+    #[test]
+    fn a_typed_letter_is_pressed_only_where_it_comes_out_as_sent() {
+        let (us, french, russian) = (latin(US), latin(FRENCH), russian());
+        // The capital while Shift is held, by its key or as text.
+        assert_eq!(press(&us, 'a', SHIFT), Press::Key(0));
+        assert_eq!(press(&us, 'é', SHIFT), Press::Text('É'));
+        assert_eq!(press(&russian, 'a', SHIFT), Press::Text('A'));
+        assert_eq!(press(&russian, 'ф', SHIFT), Press::Key(0));
+        // One with two letters for a capital stays as it is.
+        assert_eq!(press(&us, 'ß', SHIFT), Press::Text('ß'));
+        // A German AltGr's "@" comes with no Shift, and "." needs Shift on a
+        // French layout where it needs none on the other side's.
+        assert_eq!(press(&us, '@', &[]), Press::Text('@'));
+        assert_eq!(press(&french, '.', &[]), Press::Text('.'));
+        assert_eq!(press(&french, '.', SHIFT), Press::Key(43));
+        // Typed, a Latin letter is not the ASCII layout's key: that gives ф.
+        assert_eq!(press(&russian, 'a', &[]), Press::Text('a'));
     }
 
     #[test]
     fn a_shortcut_is_that_letters_under_any_layout() {
-        let us = [(0, 'a', 'A'), (8, 'c', 'C'), (43, ',', '<')];
-        let russian = Table { layout: of(&[(0, 'ф', 'Ф'), (8, 'с', 'С'), (22, '6', ',')]), ascii: of(&us) };
-        let mut held = Letters::default();
-        // Typed, the letter is the visitor's: the key for it would give ф.
-        assert_eq!(held.press('a', &russian, false), Press::Text);
-        // With Command or Control it is the ASCII layout's key, also for a
-        // mark the layout in use has elsewhere.
-        for (letter, key) in [('a', 0), ('c', 8), (',', 43)] {
-            assert_eq!(held.press(letter, &russian, true), Press::Key(key), "{letter}");
+        // The ASCII layout's key, also for a mark the layout in use has
+        // elsewhere, whatever Shift is.
+        for held in [COMMAND, &[Key::Control, Key::Shift]] {
+            for (letter, key) in [('a', 0), ('c', 8), (',', 43), ('/', 44)] {
+                assert_eq!(press(&russian(), letter, held), Press::Key(key), "{held:?} {letter}");
+            }
         }
+        // Command+Shift+"/" is the "/" key, whichever of its two it is sent as.
+        for letter in ['/', '?'] {
+            assert_eq!(press(&latin(US), letter, &[Key::Meta, Key::Shift]), Press::Key(44), "{letter}");
+        }
+        // A Latin layout's own keys come first, one that types the letter
+        // alone before one that needs Shift.
+        let french = Table { layout: of(FRENCH), ascii: of(US) };
+        for (letter, key) in [('q', 0), (',', 46), ('.', 43), ('c', 8)] {
+            assert_eq!(press(&french, letter, COMMAND), Press::Key(key), "{letter}");
+        }
+        assert_eq!(press(&french, 'ậ', COMMAND), Press::Neither);
+    }
 
-        // A Latin layout's own keys come first.
-        let french = Table { layout: of(&[(0, 'q', 'Q'), (12, 'a', 'A')]), ascii: of(&us) };
-        let mut held = Letters::default();
-        assert_eq!(held.press('q', &french, true), Press::Key(0));
-        assert_eq!(held.press('c', &french, true), Press::Key(8), "one it has not");
+    #[test]
+    fn a_shortcut_with_a_digit_is_the_rows_key_and_not_the_keypads() {
+        // French wants Shift for it there.
+        let french = latin(FRENCH);
+        // Vietnamese types a letter there: the ASCII layout says where the
+        // digit is, and where that is the Vietnamese one itself, the row does.
+        let vietnamese = Table { layout: of(VIETNAMESE), ascii: of(US) };
+        let only_vietnamese = latin(VIETNAMESE);
+        for table in [&french, &vietnamese, &only_vietnamese] {
+            for held in [COMMAND, &[Key::Meta, Key::Shift], &[Key::Control]] {
+                assert_eq!(press(table, '4', held), Press::Key(21), "{held:?}");
+            }
+        }
+        // Merely typed, it is whichever key gives it.
+        assert_eq!(press(&french, '4', &[]), Press::Key(86));
+    }
+
+    #[test]
+    fn with_option_it_is_the_letters_own_key() {
+        assert_eq!(press(&latin(FRENCH), '4', OPTION), Press::Key(21), "the row's");
+        assert_eq!(press(&latin(US), '@', OPTION), Press::Key(19));
+        assert_eq!(press(&latin(US), 'ø', OPTION), Press::Text('ø'));
+        // Of the layout in use only: Option makes its own characters of a key.
+        assert_eq!(press(&russian(), 'a', OPTION), Press::Text('a'));
+        assert_eq!(press(&russian(), 'a', &[Key::Alt, Key::Meta]), Press::Key(0), "a shortcut");
     }
 
     #[test]
     fn a_letter_goes_up_as_the_key_it_went_down_with() {
-        let (us, french) = (latin(&[(0, 'a', 'A'), (12, 'q', 'Q')]), latin(&[(0, 'q', 'Q'), (12, 'a', 'A')]));
+        let (us, french) = (latin(US), latin(FRENCH));
         let mut held = Letters::default();
-        assert_eq!(held.press('q', &us, false), Press::Key(12));
-        // Another layout is chosen while it is held, and it repeats.
-        assert_eq!(held.press('q', &french, false), Press::Key(12));
-        assert_eq!(held.release('q'), Some(12));
-        assert_eq!(held.release('q'), None, "up already");
-        assert_eq!(held.press('q', &french, false), Press::Key(0));
-        assert_eq!(held.release('q'), Some(0));
+        assert_eq!(held.press('a', &us, &[]), Press::Key(0));
+        // It repeats when another layout is chosen, and Shift is held by now.
+        assert_eq!(held.press('a', &french, SHIFT), Press::Key(0));
+        assert_eq!(held.release('a'), Some(0));
+        assert_eq!(held.release('a'), None, "up already");
+        assert_eq!(held.press('a', &french, &[]), Press::Key(12));
+        // Typed as text, there is nothing to let go of, and a repeat types it again.
+        for _ in 0..2 {
+            assert_eq!(held.press('ậ', &us, &[]), Press::Text('ậ'));
+        }
+        assert_eq!(held.release('ậ'), None);
     }
 }

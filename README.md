@@ -738,7 +738,9 @@ sudo apt install build-essential pkg-config clang libgtk-4-dev libxkbcommon-dev 
 
 macOS: the first time you share your screen, allow Orbitdesk under System Settings
 › Privacy & Security, both **Screen Recording** and **Accessibility** (for
-mouse and keyboard).
+mouse and keyboard). macOS asks again after every update, as the builds aren't
+signed with a certificate: until somebody allows it at that Mac, it can't be seen
+or controlled from the other side.
 
 ## Use it
 
@@ -799,8 +801,10 @@ orbitdesk recordings export <file.orbitdesk-rec> [out.avi] [--fps n]   turn one 
 ```
 
 On Windows, `cmd` and PowerShell don't wait for Orbitdesk: the prompt is back
-before the answer is there, and Ctrl+C still ends `orbitdesk host`. To have them
-wait:
+before the answer is there. In `cmd` Ctrl+C still ends `orbitdesk host`;
+PowerShell keeps that key to itself unless it waits. Closing the window ends it
+too: for a host that stays, use the [service](#unattended-access-system-service).
+To have them wait:
 
 ```
 start /wait "" orbitdesk get-id                                          in cmd

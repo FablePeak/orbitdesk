@@ -1062,6 +1062,8 @@ computer is the graphics driver and the system libraries, not orbitdesk.
 - macOS: a program on the controlled Mac that reads how far the mouse moved, and
   not where it is (games, some 3D tools), gets that distance reversed. The
   pointer itself goes where it should.
+- macOS: a shortcut with a sign that needs Shift on the Mac's layout, but not on the
+  other side's, is pressed without it: Command+"." is Command+";" on a French Mac.
 - macOS: a turn of the wheel sent at the same moment as a move can scroll what was
   under the pointer before it.
 - macOS: a host opened as an app without a window (`open … --args host`) holds up
@@ -1083,7 +1085,8 @@ Still open:
   a signing step in the workflow.
 - macOS builds are signed ad hoc only, not with a certificate, and not notarized
   (needs an Apple Developer account), so the first launch needs System Settings ›
-  Privacy & Security › Open Anyway and an administrator's password.
+  Privacy & Security › Open Anyway and an administrator's password, and macOS
+  wants Screen Recording and Accessibility allowed again after every update.
 - No app icon yet ("logo later"): the installer, .exe and Orbitdesk.app use the
   default icons.
 - The server image is built for x86_64 only, not arm64.

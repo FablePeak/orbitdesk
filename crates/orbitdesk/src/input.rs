@@ -261,9 +261,9 @@ impl EnigoSink {
                 None => Ok(()),
             };
         }
-        match self.letters.press(letter, &crate::mac_keys::table(), self.held.shortcut()) {
+        match self.letters.press(letter, &crate::mac_keys::table(), &self.held.keys) {
             Press::Key(key) => self.enigo.raw(key, Direction::Press),
-            Press::Text => self.enigo.text(&letter.to_string()),
+            Press::Text(typed) => self.enigo.text(&typed.to_string()),
             // Which letter is nobody's to read in a log.
             Press::Neither => {
                 warn!("input: this keyboard layout has no key for a letter, so a shortcut with it was not pressed");
@@ -329,12 +329,6 @@ impl Held {
             Msg::MouseButton { button, down } => track(&mut self.buttons, button, down),
             _ => {}
         }
-    }
-
-    /// Whether what goes down now may be a shortcut.
-    #[cfg(target_os = "macos")]
-    fn shortcut(&self) -> bool {
-        self.keys.contains(&Key::Meta) || self.keys.contains(&Key::Control)
     }
 
     /// The messages that let go of everything held (forgotten after): mouse
