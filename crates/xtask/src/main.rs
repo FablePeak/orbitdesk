@@ -384,6 +384,12 @@ fn wxs(version: &str, exe: &Path, license: &Path, font_license: &Path) -> String
     <MediaTemplate EmbedCab="yes" />
     <Property Id="SERVICE" Value="1" Secure="yes" />
     <Property Id="DESKTOPSHORTCUT" Value="0" Secure="yes" />
+    <!-- Windows Installer restarts the computer by itself when a silent run finds a file it can't
+         let go of, as the service holds the program, and an ordinary account may be able to start a
+         repair. So it never does: it ends with 3010, and whoever installs decides on the restart.
+         REBOOT is a property an ordinary account may pass on, so a repair sets it again. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <SetProperty Id="REBOOT" Value="ReallySuppress" Before="InstallValidate" Sequence="execute" Condition="Installed AND NOT REMOVE~=&quot;ALL&quot;" />
     <!-- The command line of a service that is there, read before anything is removed: an upgrade
          takes the service away with the old version. It names whose settings the service uses, so
          nothing said to msiexec may stand in for it: what arrives is emptied before the search,
@@ -574,6 +580,9 @@ mod tests {
         assert!(w.contains("<InstallUISequence>\n      <AppSearch Suppress=\"yes\" />\n    </InstallUISequence>"));
         // The action that takes it never runs on a repair.
         assert!(w.contains(r#"<Custom Action="InstallService" After="InstallFiles" Condition="NOT Installed AND (SERVICE = &quot;1&quot; OR SERVICEWAS)" />"#));
+        // Nothing restarts the computer unasked, and a repair can't be told to.
+        assert!(w.contains(r#"<Property Id="REBOOT" Value="ReallySuppress" />"#));
+        assert!(w.contains(r#"<SetProperty Id="REBOOT" Value="ReallySuppress" Before="InstallValidate" Sequence="execute" Condition="Installed AND NOT REMOVE~=&quot;ALL&quot;" />"#));
         // What an ordinary account may tell an install decides no more than whether.
         assert_eq!(w.matches(r#"Secure="yes""#).count(), 2);
         assert!(super::root().join(super::FONT_LICENSE).is_file());
