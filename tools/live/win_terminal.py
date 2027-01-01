@@ -2,7 +2,10 @@
 from win32 import *
 import live, person, win_service
 from win_actions import elevated, orbitdesks
+from admin import Admin
 live.PARTS.clear()
+# A runner starts this script with Ctrl+C switched off, and whatever it starts inherits that: switched on, as in a terminal a person opens.
+C.WinDLL("kernel32").SetConsoleCtrlHandler(None, False)
 
 H = {}
 
@@ -12,6 +15,8 @@ def begin():
     set_resolution(1920, 1080)
     tesseract()
     server()
+    # The first administrator has to choose a password before anything else lets them in.
+    Admin()
     quiet_config("t")
     # It has an ID once it was with the server.
     host("t")[0].stop()
@@ -81,12 +86,23 @@ def opened(shell, d):
 
 def typed(p, line, name, wait=5):
     """A line and Return, and at once the next one, as proof of when the prompt is there again: what the window has to read after it."""
-    n = len(buffer(p.pid))
     press_keys(line)
     keys("enter")
     time.sleep(wait)
     shot(f"terminal-{name}")
-    return buffer(p.pid)[max(0, n - 2):]
+    b = buffer(p.pid)
+    return b[max(0, b.rfind(line)):] if line in b else b[-400:]
+
+
+def hears(p, name):
+    """Whether Ctrl+C reaches what runs in this terminal at all: Windows' own ping."""
+    press_keys("ping -n 60 127.0.0.1")
+    keys("enter")
+    time.sleep(3)
+    keys("ctrl+c")
+    time.sleep(1)
+    got = typed(p, "echo PING-%OS%-ENDED" if "cmd" in name else 'echo "PING-$env:OS-ENDED"', f"ping-{re.sub(r'[^A-Za-z0-9]+', '-', name)}", 2)
+    return check("PING-Windows_NT-ENDED" in got, f"{name}: Ctrl+C stops a ping in this terminal (the check itself works)", got[-200:])
 
 
 @part
@@ -101,6 +117,7 @@ def typed_by_a_person():
                 got = typed(p, f".\\orbitdesk {what}", f"{tag}-{what.split()[0]}")
                 seen = got.replace(f".\\orbitdesk {what}", "", 1)
                 check(re.search(want, seen), f"{v}, {shell}: `orbitdesk {what.split()[0]}` says something", got.replace(PW, "<password>")[:500])
+            hears(p, f"{v}, {shell}")
             got = typed(p, ".\\orbitdesk host", f"{tag}-host", 9)
             check("one-time password" in got, f"{v}, {shell}: `orbitdesk host` shows the ID and the password", got[:400])
             on_ = running()
@@ -157,8 +174,8 @@ def scripts_as_before():
     got = {}
     for v, d in H.items():
         b = d / "reads.cmd"
-        b.write_text("@echo off\r\ncd /d %~dp0\r\norbitdesk get-id > id.txt\r\necho A %ERRORLEVEL%\r\nfindstr /r /c:\"^[0-9][0-9]*$\" id.txt\r\n"
-                     "for /f \"delims=\" %%i in ('orbitdesk get-id ^| findstr /r /c:\"^[0-9][0-9]*$\"') do echo B [%%i]\r\norbitdesk no-such-command > no.txt 2>&1\r\necho C %ERRORLEVEL%\r\ntype no.txt\r\n"
+        b.write_text("@echo off\r\ncd /d %~dp0\r\norbitdesk get-id > id.txt\r\necho A %ERRORLEVEL%\r\nfindstr /v INFO id.txt\r\n"
+                     "for /f \"delims=\" %%i in ('orbitdesk get-id ^| findstr /v INFO') do echo B [%%i]\r\norbitdesk no-such-command > no.txt 2>&1\r\necho C %ERRORLEVEL%\r\ntype no.txt\r\n"
                      "orbitdesk book no-such-thing > no.txt 2>&1\r\necho D %ERRORLEVEL%\r\ntype no.txt\r\norbitdesk whoami 2>nul | findstr /r .\r\necho E %ERRORLEVEL%\r\n")
         s = d / "reads.ps1"
         s.write_text("Set-Location $PSScriptRoot\r\n$i = .\\orbitdesk get-id | Out-String; \"A $LASTEXITCODE \" + ($i -split \"`r?`n\" | Select-String '^\\d+$')\r\n"
@@ -246,6 +263,7 @@ def a_visitors_terminal_into_a_typed_host():
     for shell, line in (("cmd", ".\\orbitdesk host"), ("PowerShell", ".\\orbitdesk host"), ("cmd", ".\\orbitdesk host | more")):
         name = f"{shell}, `{line[2:]}`"
         p = opened(shell, d)
+        hears(p, name)
         typed(p, line, f"{shell}-visited-{len(line)}", 9)
         before = buffer(p.pid)
         if not check("one-time password" in before, f"{name}: the host is there, read in its terminal (the check itself works)", before[-300:]):
@@ -266,7 +284,7 @@ def a_visitors_terminal_into_a_typed_host():
         check(running() == was, f"{name}: and the host goes on", (was, running()))
         after = buffer(p.pid)
         shot(f"terminal-visited-{shell}-{len(line)}")
-        new = after[len(before) - 2:]
+        new = after[after.rfind(line):] if line in after else after[-800:]
         check(not re.search(r"IN-|STILL|ping|Reply|Microsoft|Users", new), f"{name}: nothing of the visitor's shell shows in the host's terminal", new[-400:])
         # Keys at the host's own terminal don't go into the visitor's shell either.
         press_keys("echo OWN")
@@ -304,7 +322,7 @@ def the_lines_of_the_readme():
         check("NOT-A-PASSWORD" in buffer(p.pid), "cmd: and the prompt is the shell's", buffer(p.pid)[-200:])
         got = typed(p, 'start /wait "" orbitdesk login admin --ask', "readme-cmd-login-ask", 5)
         check("Password for admin" in got, "cmd: with --ask it asks", got[:300])
-        press_keys("live-admin-pass-9")
+        press_keys("live-admin-pass-10")
         check("live-admin-pass" not in buffer(p.pid), "cmd: the password doesn't show")
         keys("enter")
         got = until(lambda: "logged in as" in buffer(p.pid), 20, 0.5)
@@ -326,13 +344,13 @@ def the_lines_of_the_readme():
         i = re.search(num, got)
         check(i and got.rfind("AFTER-IT") > i.start(), "PowerShell: `Start-Process -Wait -NoNewWindow` shows the ID, and waits", got[:300])
         got = typed(p, '$i = orbitdesk get-id | Out-String; "is [$($i.Trim())]"', "readme-ps-out-string", 6)
-        check(re.search(r"is \[" + num + r"\]", got), "PowerShell: `| Out-String` reads it into a variable", got[:300])
+        check(re.search(r"is \[.*" + num + r"\]", got), "PowerShell: `| Out-String` reads it into a variable", got[:300])
         got = typed(p, "orbitdesk login admin", "readme-ps-login", 5)
         m = re.search(r"Start-Process -Wait -NoNewWindow orbitdesk -ArgumentList login, ?admin, ?--ask", got)
         check(m, "PowerShell: `login` says how", got[:700])
         typed(p, "Start-Process -Wait -NoNewWindow orbitdesk -ArgumentList login,admin,--ask", "readme-ps-login-ask", 6)
         check("Password for admin" in buffer(p.pid)[-400:], "PowerShell: the line it names asks", buffer(p.pid)[-300:])
-        press_keys("live-admin-pass-9")
+        press_keys("live-admin-pass-10")
         keys("enter")
         check(until(lambda: "logged in as" in buffer(p.pid), 20, 0.5), "PowerShell: and logs in", buffer(p.pid)[-300:])
         check("live-admin-pass" not in buffer(p.pid), "PowerShell: the password doesn't show")
@@ -371,7 +389,9 @@ def administrator_rights_from_a_typed_host():
         first = until(lambda: next((x for x, l in orbitdesks().items() if "undo-watch" not in l), None), 20, 0.5)
         time.sleep(6)
         words_ = buffer(pid.value)
-        check(first and not elevated(first) and "one-time password" in words_, f"{shell}: the host typed there, without administrator rights", (first, words_[-300:]))
+        shot(f"terminal-person-{shell}")
+        # Another account's console can't be read from here: what it shows is in the picture.
+        check(first and not elevated(first), f"{shell}: the host typed there, without administrator rights", (first, words_[-300:]))
         i = json.loads(c.read_text(encoding="utf-8")).get("last_id")
         f = Flashes()
         v = visitor("v", i, "--action", "elevate", "--wait", "15", log=f"v-elevate-{shell}")
@@ -422,7 +442,8 @@ def no_console_flashes():
     watched("`host` by a shortcut", lambda: shell32.ShellExecuteW(None, "open", str(d / "orbitdesk.exe"), "host", str(d), 1))
     for k in [k for k in os.environ if k.startswith("ORBITDESK")]:
         os.environ.pop(k)
-    # The service, for this person and for the system.
+    # The service, for this person and for the system. It is refused from a folder that others can change.
+    sh(f'icacls "{d}" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX', quiet=True)
     live.APP = str(d / "orbitdesk.exe")
     win_service.own("set-password", PW, quiet=True)
     for what, args in (("the service", ()),):

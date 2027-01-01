@@ -9,6 +9,9 @@ elif MAC:
 else:
     import x11
     from x11 import *
+if WIN:
+    # A runner starts this script with Ctrl+C switched off, and a terminal opened from here would inherit that.
+    C.WinDLL("kernel32").SetConsoleCtrlHandler(None, False)
 H, PORT = {}, 21811
 HANDS = ROOT / "tools/live/hands/target/release" / ("hands.exe" if WIN else "hands")
 NAMES = ("shift", "ctrl", "cmd", "c", "q", "left")
