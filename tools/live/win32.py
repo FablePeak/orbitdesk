@@ -218,6 +218,8 @@ class Win:
         self.click(36, 96, wait=1)
 
     def connect(self, hid, t=20):
+        # Another window may have been opened over it meanwhile.
+        self.front()
         self.home()
         self.enter(hid)
         since = len(self.p.text())

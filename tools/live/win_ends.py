@@ -300,6 +300,8 @@ def this_screen_locked_once():
         r = []
         case("the host's window quit from its icon's menu", lambda: r.append(sh([sys.executable, HERE / "hand.py", "quit", str(h.p.pid)], 40)[1]), 25)
         code = h.p.done(1)
+        for p in pathlib.Path(r"C:\two\pics").glob("*.png"):
+            shutil.copy(p, OUT / f"there-{p.name}")
         check(code == 0, "and it is gone, in order", code)
         return
     w.front()

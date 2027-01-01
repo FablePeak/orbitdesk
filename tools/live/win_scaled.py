@@ -83,7 +83,7 @@ def one(what, kind, want, size):
     note(f"{what}: Windows gives it real sizes (2, 1) or smaller ones (0)", awareness(p.pid))
     u.SetCursorPos(size[0] // 2, size[1] // 2)
     seen_whole(what, i, shot, size)
-    pointer_lands(what, i, [(100, 100), (size[0] - 20, 60), (60, size[1] - 20), (size[0] - 20, size[1] - 20)], cursor)
+    pointer_lands(what, i, [(100, 100), (size[0] - 20, 60), (60, size[1] - 20), (size[0] - 20, size[1] - 20), (size[0] // 2, size[1] // 2)], cursor)
     tag = f"{want}-{'app' if kind == 'with its window' else 'command'}"
     f = OUT / f"scaled-privacy-{tag}.png"
     v = visitor("v", i, "--privacy", "--wait", "7", "--snapshot", f, log=f"v-privacy-{tag}")
@@ -98,6 +98,16 @@ def one(what, kind, want, size):
     time.sleep(1)
     d = near(f, shot("scaled-after")) if f.exists() else None
     check((d or 0) > 24, f"{what}, privacy mode: the visitor sees the whole display", dict(picture=image(f).size if f.exists() else None, dB=d))
+    f = OUT / f"scaled-size-{tag}.png"
+    v = visitor("v", i, "--resolution", "1280x720", "--wait", "6", "--snapshot", f, log=f"v-size-{tag}")
+    there = until(lambda: resolution() == (1280, 720), 12, 0.3)
+    v.done(30)
+    back = until(lambda: resolution() == size, 12, 0.3)
+    check(there and back and f.exists() and image(f).size == (1280, 720), f"{what}: another resolution, seen in that size, and back at the end", (bool(there), bool(back), image(f).size if f.exists() else None))
+    # Windows may choose another scale with another size.
+    if scale()[0] != want:
+        note(f"{what}: the scale after the resolution went back", scale()[0])
+        scale(want)
     stop()
 
 
@@ -131,6 +141,32 @@ def each_scale():
         check(w and w[0][0] >= 0 and w[0][1] >= 0 and w[0][0] + w[0][2] <= size[0] + 10 and w[0][1] + w[0][3] <= size[1] + 10, f"{what}: the Connection window is whole on the display", (w, size))
         v.done(20)
         q.p.stop()
+
+
+@part
+def changed_while_it_runs():
+    """The same host, the scale changed under it."""
+    scale(100)
+    size = resolution()
+    p, i = host("host", ORBITDESK_TEST_NO_REBOOT="1")
+    for want in (150, 100, 125):
+        scale(want)
+        u.SetCursorPos(size[0] // 2, size[1] // 2)
+        what = f"changed to {want} % while `orbitdesk host` runs"
+        seen_whole(what, i, shot, size)
+        pointer_lands(what, i, [(100, 100), (size[0] - 20, size[1] - 20)], cursor)
+    # And in the middle of a session.
+    v = visitor("v", i, "--wait", "12", "--move", "1900,1060", log="v-scale-change")
+    v.wait_for("connected;", 15)
+    time.sleep(2)
+    a = cursor()
+    scale(175)
+    time.sleep(2)
+    check(v.done(1) is None and v.p.poll() is None, "changed to 175 % in the middle of a session: it goes on", v.text()[-200:])
+    v.done(30)
+    pointer_lands("after that, 175 %", i, [(100, 100), (size[0] - 20, size[1] - 20)], cursor)
+    p.stop()
+    scale(100)
 
 
 @part

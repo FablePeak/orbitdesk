@@ -132,6 +132,14 @@
   {
    "name": "lin-scaled-left",
    "run": "python3 tools/live/lin_scaled.py +left"
+  },
+  {
+   "name": "lin-custom",
+   "run": "python3 tools/live/lin_custom.py"
+  },
+  {
+   "name": "lin-beside",
+   "run": "python3 tools/live/lin_beside.py"
   }
  ],
  "windows": [
@@ -226,6 +234,14 @@
   {
    "name": "win-scaled",
    "run": "python tools/live/win_scaled.py"
+  },
+  {
+   "name": "win-beside",
+   "run": "python tools/live/win_beside.py"
+  },
+  {
+   "name": "win-custom",
+   "run": "python tools/live/win_custom.py"
   }
  ],
  "macos": [

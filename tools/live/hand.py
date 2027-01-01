@@ -19,17 +19,40 @@ def icon(pid):
 
 
 def quit_by_menu(pid):
+    """As a person does it: the arrow beside the clock, the icon with the right button, Quit."""
     h, x, y = icon(pid)
-    u.SetCursorPos(600, 400)
-    u.AllowSetForegroundWindow(pid)
-    u.PostMessageW(W.HWND(h), 0x8006, (400 << 16) | 600, (1 << 16) | 0x7B)
-    m = until(lambda: [w for w in windows() if w[2] == "#32768"], 6, 0.1)
-    f = live.shot("menu")
+    print("icon at", x, y, flush=True)
+    there = lambda: [w for w in windows() if w[2] == "#32768"]
+    bar = u.FindWindowW("Shell_TrayWnd", None)
+    more = u.FindWindowExW(W.HWND(u.FindWindowExW(W.HWND(bar), None, "TrayNotifyWnd", None)), None, "Button", None)
+    r = W.RECT()
+    u.GetWindowRect(W.HWND(more), C.byref(r))
+    if r.left <= x <= r.right and r.top <= y <= r.bottom:
+        click_at(x, y, 1.5)
+        h, x, y = icon(pid)
+        print("behind the arrow, at", x, y, flush=True)
+    live.shot("menu-before")
+    u.SetCursorPos(x, y)
+    time.sleep(0.5)
+    send(mouse_event(0x8), mouse_event(0x10))
+    m = until(there, 6, 0.1)
+    live.shot("menu")
+    if not m:
+        # What Windows tells the program then.
+        print("no menu by the mouse", flush=True)
+        u.PostMessageW(W.HWND(h), 0x8006, (400 << 16) | 600, (1 << 16) | 0x7B)
+        m = until(there, 6, 0.1)
+        live.shot("menu-told")
     print("menu", m, flush=True)
-    keys("up", 0.3)
+    if not m:
+        return
+    x, y, w, high = m[0][4]
+    # Quit is its last line.
+    u.SetCursorPos(x + w // 2, y + high - 14)
+    time.sleep(0.4)
     live.shot("menu-chosen")
     t = time.time()
-    keys("enter", 0.1)
+    click_at(x + w // 2, y + high - 14, 0.1)
     print("chosen at", t, flush=True)
 
 

@@ -167,6 +167,34 @@ def one(name, layout, dpi):
 
 
 @part
+def as_in_012():
+    """The released 0.1.2 on a desktop at 200 %: is it new?"""
+    if "+beside" not in live.WAYS:
+        return
+    import urllib.request
+    (WORK / "012").mkdir()
+    urllib.request.urlretrieve("https://github.com/FablePeak/orbitdesk/releases/download/v0.1.2/orbitdesk-0.1.2-linux-x86_64.tar.gz", WORK / "012/old.tar.gz")
+    sh(f"tar xzf {WORK}/012/old.tar.gz -C {WORK}/012", quiet=True)
+    new, old = live.APP or app(), str(next(p for p in (WORK / "012").rglob("orbitdesk") if p.is_file()))
+    paint(LAYOUTS["beside"])
+    for dpi in (96, 192):
+        on(H["d"], f"printf 'Xft.dpi:\\t{dpi}\\n' | xrdb -load")
+        live.APP = old
+        p, i = host(f"old-{dpi}", DISPLAY=H["d"])
+        live.APP = new
+        f = OUT / f"scaled-012-{dpi}.png"
+        v = visitor("v", i, "--wait", "2", "--snapshot", f, log=f"v-012-{dpi}")
+        v.done(30)
+        d = near(f, shot("scaled-012-real", H["d"]), (0, 0, 1920, 1080)) if f.exists() else None
+        v = visitor("v", i, "--move", "1900,1060", "--wait", "3", log="v-012-move")
+        v.wait_for("connected;", 15)
+        time.sleep(1.5)
+        note(f"0.1.2 at {dpi * 100 // 96} %: the picture of a display of 1920x1080, how near to the real one, where the pointer lands for 1900,1060", (image(f).size if f.exists() else v.text()[-200:], d, at()))
+        v.done(20)
+        p.stop()
+
+
+@part
 def each_layout_and_scale():
     only = [a[1:] for a in live.WAYS] if getattr(live, "WAYS", None) else list(LAYOUTS)
     for name in only:
