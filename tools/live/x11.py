@@ -114,3 +114,39 @@ class Win:
     def key(self, *keys, wait=0.4):
         on(self.d, ["xdotool", "key", *keys])
         time.sleep(wait)
+
+    # --- the program's own places (window 1120x720) ---
+    def home(self):
+        self.click(36, 99, wait=1)
+
+    def connect(self, hid, pw=PW, t=20):
+        """Types the other computer's ID on Home and connects; the password comes from the settings."""
+        self.home()
+        p = self.click_text("Connect", must=False)
+        x, y = self.id_box()
+        self.at(x, y)
+        self.type(hid)
+        self.key("Return", wait=1)
+        return until(lambda: re.search(r"connected to", self.p.text()), t)
+
+    def id_box(self):
+        f = self.shot("look")
+        p = where(f, "Control Remote Desktop")
+        assert p, "no panel to connect with: " + text_of(f)[:400]
+        return p[0], p[1] + 48
+
+    TOOLS = ["displays", "picture", "keyboard", "call", "sound", "record", "privacy", "actions", "chat", "files", "pin", "disconnect"]
+
+    def tool(self, which, without=(), wait=0.8):
+        """A button of the session's bar."""
+        have = [t for t in self.TOOLS if t not in without]
+        W = self.geo()[2]
+        x = self.bar_middle(W) + (have.index(which) - (len(have) - 1) / 2) * 46
+        self.click(x, 98, wait=wait)
+
+    def bar_middle(self, W):
+        return 72 + (W - 72) / 2
+
+    def menu(self, tool, entry, without=(), wait=0.8):
+        self.tool(tool, without)
+        return self.click_text(entry, wait=wait)
