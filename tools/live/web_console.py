@@ -173,6 +173,8 @@ def short():
         while n < 40 and not b.js(SEEN, OUT_BUTTON)[5]:
             b.keys("\ue004")
             n += 1
+            # Firefox glides there.
+            time.sleep(0.35)
             v = b.js("const e=document.activeElement;if(!e||!e.closest('.rail'))return null;const r=e.getBoundingClientRect();return [(e.title||e.textContent).trim(),r.top>=-1&&r.bottom<=innerHeight+1]")
             if v and not v[1]:
                 lost.append(v[0])

@@ -4,6 +4,7 @@ import os, sys, tkinter as t
 r = t.Tk()
 r.title("Typed here")
 r.geometry(sys.argv[1])
+r.attributes("-topmost", True)
 b = t.Text(r, font=("TkDefaultFont", 11), undo=False, wrap="char")
 b.pack(fill="both", expand=True)
 b.focus_force()

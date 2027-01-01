@@ -21,21 +21,22 @@ def begin(app):
     w = Gtk.ApplicationWindow(application=app, title="Typed here")
     w.set_default_size(700, 420)
     b = Gtk.TextView(); b.set_wrap_mode(Gtk.WrapMode.CHAR)
-    s = Gtk.ScrolledWindow(); s.set_child(b); w.set_child(s)
+    s = Gtk.ScrolledWindow(); s.set_child(b); s.set_hexpand(True)
+    a = Gtk.Label(label="CLICKS"); a.set_size_request(260, 300)
+    o = Gtk.Box(); o.append(s); o.append(a); w.set_child(o)
     k = Gtk.EventControllerKey(); k.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
     k.connect("key-pressed", lambda c, v, code, st: (log.write(f"key down {Gdk.keyval_name(v)}\n"), False)[1])
     k.connect("key-released", lambda c, v, code, st: log.write(f"key up {Gdk.keyval_name(v)}\n"))
     w.add_controller(k)
-    e = Gtk.EventControllerLegacy(); e.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-    def told(c, ev):
-        t = ev.get_event_type()
-        if t in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
-            ok, x, y = ev.get_position()
-            log.write(f"{'down' if t == Gdk.EventType.BUTTON_PRESS else 'up'} {ev.get_button()} {x:.0f} {y:.0f}\n")
-        elif t == Gdk.EventType.SCROLL:
-            log.write(f"wheel {ev.get_direction().value_nick} {ev.get_deltas()}\n")
-        return False
-    e.connect("event", told); w.add_controller(e)
+    # Clicks and the wheel beside the text, where nothing else takes them.
+    g = Gtk.GestureClick(); g.set_button(0)
+    g.connect("pressed", lambda c, n, x, y: log.write(f"down {c.get_current_button()} {x:.0f} {y:.0f}\n"))
+    g.connect("released", lambda c, n, x, y: log.write(f"up {c.get_current_button()} {x:.0f} {y:.0f}\n"))
+    g.connect("cancel", lambda c, q: log.write("cancelled\n"))
+    a.add_controller(g)
+    r = Gtk.EventControllerScroll(); r.set_flags(Gtk.EventControllerScrollFlags.VERTICAL)
+    r.connect("scroll", lambda c, dx, dy: (log.write(f"wheel {dy}\n"), True)[1])
+    a.add_controller(r)
     last = [None]
     def save():
         f = b.get_buffer(); t = f.get_text(*f.get_bounds(), True)
@@ -60,8 +61,9 @@ s.Start(); print("ready", flush=True)
 for l in sys.stdin:
     w = l.split()
     if w[0] == "to":
-        s.NotifyPointerMotionRelative(-5000.0, -5000.0); time.sleep(0.05)
-        s.NotifyPointerMotionRelative(float(w[1]), float(w[2]))
+        # By way of the lower right corner: the upper left one opens the overview.
+        s.NotifyPointerMotionRelative(5000.0, 5000.0); time.sleep(0.05)
+        s.NotifyPointerMotionRelative(float(w[1]) - 1279, float(w[2]) - 799)
     elif w[0] == "click":
         for d in (True, False):
             s.NotifyPointerButton(272, d); time.sleep(0.05)
@@ -163,15 +165,26 @@ def begin():
     H["person"] = subprocess.Popen(["/usr/bin/python3", str(f)], stdin=subprocess.PIPE, stdout=open(OUT / "person.log", "w"), stderr=subprocess.STDOUT, text=True, env=e)
     f = WORK / "target.py"
     f.write_text(TARGET)
-    H["t"] = Proc(["/usr/bin/python3", f, T, LOG], "target", e)
-    time.sleep(5)
+    sh(["gsettings", "set", "org.gnome.desktop.interface", "enable-hot-corners", "false"], 20, e, quiet=True)
+    target()
     gnome("Main.overview.hide()")
+    time.sleep(1)
     p = look("wayland-desktop")
+    say("in front:", gnome("global.display.focus_window && global.display.focus_window.title"))
     check("Typed here" in text_of(p), "a program's window is on it (the check itself works)", (text_of(p)[:200], H["t"].text()[-300:]))
-    person("key 30")
-    check(until(lambda: "a" in box(), 5), "the person's key arrives in it (the check itself works)", (repr(box()), (OUT / "person.log").read_text()[-300:]))
+    person("to 450 350", "click", "key 30")
+    ok = check(until(lambda: "a" in box(), 5), "the person's key arrives in it (the check itself works)", (repr(box()), (OUT / "person.log").read_text()[-300:], lines()))
+    look("wayland-person")
+    # Out of the way of GNOME's question.
+    H["t"].kill()
     c, out = sh(["gdbus", "introspect", "--session", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop"], 40, e, quiet=True)
     check("RemoteDesktop" in out and "ScreenCast" in out, "the portal offers the screen and the input (the check itself works)", re.findall(r"interface (\S+)", out))
+
+
+def target():
+    T.unlink(missing_ok=True)
+    H["t"] = Proc(["/usr/bin/python3", WORK / "target.py", T, LOG], "target", H["e"])
+    time.sleep(5)
 
 
 def env():
@@ -197,15 +210,11 @@ def visit(name, answer=True):
         say("GNOME asks:", text_of(f)[:600])
         H["asked"] = text_of(f)
         # The display to share, the switch for the input, then Share.
-        for phrase in ("Virtual", "remote virtual", "Display", "Monitor"):
-            if where(f, phrase):
-                click_words(phrase, f"{name}-display", 2)
-                break
-        f = look(f"{name}-picked")
+        # The only display is picked already.
         s = where(f, "Allow Remote Interaction") or where(f, "Remote Interaction")
         if s:
-            person(f"to {s[0]} {s[1]}", "click")
-            time.sleep(0.6)
+            person(f"to {SIZE[0] // 2 + 250} {s[1]}", "click")
+            time.sleep(0.8)
         look(f"{name}-ready")
         if not click_words("Share", f"{name}-share", 4):
             person("key 28")
@@ -232,11 +241,14 @@ def asked_and_shared():
 
 
 def into_the_box(h):
-    """The visitor's own click into the text box."""
+    """The visitor's own click into the text box; afterwards their pointer is beside it, where clicks are counted."""
+    if not H["t"].alive():
+        target()
     f = look("wayland-box")
-    q = where(f, "Typed here")
-    H["at"] = (q[0], q[1] + 150) if q else (640, 420)
-    h.do(f"move {H['at'][0]} {H['at'][1]}", "down left", "up left", wait=0.6)
+    q = where(f, "Typed here") or (640, 165)
+    c = where(f, "CLICKS") or (q[0] + 220, q[1] + 200)
+    h.do(f"move {q[0] - 150} {q[1] + 150}", "down left", "up left", wait=0.6)
+    h.do(f"move {c[0]} {c[1] + 40}", wait=0.3)
 
 
 @part
@@ -258,10 +270,6 @@ def round_of_input():
     n = len(lines())
     for b in ("left", "right", "middle"):
         h.do(f"down {b}", f"up {b}", wait=0.6)
-        if b == "right":
-            h.do("key alt down", "key alt up", wait=0.3)
-            person("key 1")
-            time.sleep(0.5)
     h.do("scroll 3", wait=0.6)
     h.do("scroll -2", wait=0.6)
     got = lines()[n:]

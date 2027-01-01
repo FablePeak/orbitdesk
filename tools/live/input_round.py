@@ -6,7 +6,8 @@ live.PARTS.clear()
 VN = "Tiếng Việt đủ dấu: ắ ằ ẳ ẵ ặ ấ ầ ẩ ẫ ậ ế ề ể ễ ệ ố ồ ổ ỗ ộ ớ ờ ở ỡ ợ ứ ừ ử ữ ự ý ỳ ỷ ỹ ỵ, Đường Nguyễn Huệ 12/3 @home #1 $5 {x} [y]. "
 T = WORK / "typed.txt"
 LOG = WORK / "typed.log"
-AT = (1040, 60, 500, 420)
+# Over the lower middle of Orbitdesk's window: the connection's own window is at the right.
+AT = (430, 440, 560, 270)
 
 
 def box():
@@ -29,14 +30,14 @@ def target():
 
 
 def front():
-    """The text box in front; the person's click where there is room beside Orbitdesk."""
+    """The text box in front, by the person's click."""
     if MAC:
         sh(["osascript", "-e", 'tell application "System Events" to set frontmost of process "typed" to true'], 20, quiet=True)
         time.sleep(1)
     elif WIN:
-        click_at(AT[0] + 200, AT[1] + 300)
+        click_at(AT[0] + 300, AT[1] + 150)
     else:
-        on(HE.H["d"], f"xdotool mousemove {AT[0] + 200} {AT[1] + 300} click 1")
+        on(HE.H["d"], f"xdotool mousemove {AT[0] + 300} {AT[1] + 150} click 1")
         time.sleep(0.5)
 
 
@@ -119,7 +120,7 @@ def clicks_and_wheel():
     empty()
     LOG_AT = lambda: LOG.read_text(encoding="utf-8").splitlines()
     n = len(LOG_AT())
-    x, y = AT[0] + 250, AT[1] + 200
+    x, y = AT[0] + 250, AT[1] + 140
     h.do(f"move {x} {y}", wait=0.3)
     for b in ("left", "right", "middle"):
         h.do(f"down {b}", f"up {b}", wait=0.5)
@@ -142,13 +143,19 @@ def clicks_and_wheel():
 def switch():
     """The person's click on the permission in the window of Orbitdesk."""
     w = HE.H["w"]
-    w.front()
-    if MAC:
-        w.click_text("Incoming")
-    else:
-        w.click(36, 274, wait=1)
-    f = shot("input-incoming") if WIN or MAC else shot("input-incoming", HE.H["d"])
-    p = where(f, "Keyboard & mouse") or where(f, "mouse") or where(f, "Keyboard")
+    look = lambda: shot("input-incoming") if WIN or MAC else shot("input-incoming", HE.H["d"])
+    there = lambda f: where(f, "Keyboard & mouse") or where(f, "mouse") or where(f, "Keyboard")
+    f = look()
+    p = there(f)
+    if not p:
+        # The same as in the connection's window is on the page Incoming.
+        w.front()
+        if MAC:
+            w.click_text("Incoming")
+        else:
+            w.click(36, 274, wait=1)
+        f = look()
+        p = there(f)
     say("the switch is at", p, text_of(f)[:500] if not p else "")
     if not p:
         raise RuntimeError("no switch for keyboard and mouse: " + text_of(f)[:500])
