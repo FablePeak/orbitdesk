@@ -100,17 +100,32 @@ fn primary_index() -> u32 {
         .unwrap_or(0) as u32
 }
 
+/// Where display `m` is on the screen and how large, in the screen's pixels:
+/// what its picture is cut out of and where the pointer goes. On Linux xcap
+/// 0.10.1 gives these divided by the desktop's scale (`Xft.dpi`), which cut a
+/// part out of a scaled screen instead of showing all of it.
+pub(crate) fn place(m: &xcap::Monitor) -> (i32, i32, u32, u32) {
+    #[cfg(target_os = "linux")]
+    if let Some(at) = m.id().ok().and_then(crate::x11grab::monitor_place) {
+        return at;
+    }
+    (m.x().unwrap_or(0), m.y().unwrap_or(0), m.width().unwrap_or(0), m.height().unwrap_or(0))
+}
+
 pub fn displays() -> Vec<DisplayInfo> {
     match xcap::Monitor::all() {
         Ok(ms) => ms
             .iter()
             .enumerate()
-            .map(|(i, m)| DisplayInfo {
-                index: i as u8,
-                name: m.name().unwrap_or_else(|_| format!("Display {}", i + 1)),
-                width: m.width().unwrap_or(0),
-                height: m.height().unwrap_or(0),
-                primary: m.is_primary().unwrap_or(false),
+            .map(|(i, m)| {
+                let (_, _, width, height) = place(m);
+                DisplayInfo {
+                    index: i as u8,
+                    name: m.name().unwrap_or_else(|_| format!("Display {}", i + 1)),
+                    width,
+                    height,
+                    primary: m.is_primary().unwrap_or(false),
+                }
             })
             .collect(),
         Err(e) => {
@@ -162,6 +177,7 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
             std::thread::sleep(Duration::from_millis(500));
             continue;
         };
+        let (mx, my, mw, mh) = place(mon);
         // In privacy mode (Linux) the picture is built without the black window.
         #[cfg(target_os = "linux")]
         let shot = if crate::privacy::active() {
@@ -169,9 +185,7 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
                 grabber = crate::privacy::Grabber::new().map_err(|e| warn!("privacy capture: {e:#}")).ok();
             }
             match grabber.as_ref() {
-                Some(g) => g
-                    .grab(mon.x().unwrap_or(0), mon.y().unwrap_or(0), mon.width().unwrap_or(1), mon.height().unwrap_or(1))
-                    .map_err(|e| e.to_string()),
+                Some(g) => g.grab(mx, my, mw.max(1), mh.max(1)).map_err(|e| e.to_string()),
                 None => Err("no privacy capture".to_string()),
             }
         } else {
@@ -179,11 +193,10 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
             if fast.0.as_deref() != Some(now.as_str()) {
                 fast = (Some(now), crate::x11grab::Grab::new());
             }
-            let (x, y, w, h) = (mon.x().unwrap_or(0), mon.y().unwrap_or(0), mon.width().unwrap_or(0), mon.height().unwrap_or(0));
             // Nothing to send for the same picture again, unless a whole
             // frame is due.
             let skip_same = idx as u32 == coder.last_display() && !coder.wants_frame() && !ctl.force_full.load(Ordering::Acquire);
-            match fast.1.as_mut().filter(|_| w > 0 && h > 0).map(|g| g.grab(x, y, w, h, skip_same)) {
+            match fast.1.as_mut().filter(|_| mw > 0 && mh > 0).map(|g| g.grab(mx, my, mw, mh, skip_same)) {
                 Some(Ok(Some(img))) => Ok(img),
                 Some(Ok(None)) => Err(SAME.to_string()),
                 Some(Err(e)) => {
@@ -196,8 +209,7 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
         };
         #[cfg(target_os = "macos")]
         let shot = if crate::privacy::active() {
-            crate::privacy::grab_under(mon.x().unwrap_or(0), mon.y().unwrap_or(0), mon.width().unwrap_or(1), mon.height().unwrap_or(1))
-                .map_err(|e| e.to_string())
+            crate::privacy::grab_under(mx, my, mw.max(1), mh.max(1)).map_err(|e| e.to_string())
         } else {
             mon.capture_image().map_err(|e| e.to_string())
         };
@@ -218,12 +230,12 @@ fn capture_loop(ctl: Arc<Control>, out: mpsc::Sender<Msg>) {
         if let Some(img) = img {
             let (w, h) = img.dimensions();
             *ctl.geometry.lock().unwrap() = Geometry {
-                x: mon.x().unwrap_or(0),
-                y: mon.y().unwrap_or(0),
+                x: mx,
+                y: my,
                 img_w: w,
                 img_h: h,
-                mon_w: mon.width().unwrap_or(w),
-                mon_h: mon.height().unwrap_or(h),
+                mon_w: if mw > 0 { mw } else { w },
+                mon_h: if mh > 0 { mh } else { h },
             };
             if !coder.push(&ctl, &out, idx as u32, img, fps) {
                 break;

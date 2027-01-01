@@ -55,23 +55,18 @@ fn rects() -> Vec<Rect> {
     xcap::Monitor::all()
         .map(|ms| {
             ms.iter()
-                .map(|m| Rect {
-                    x: m.x().unwrap_or(0),
-                    y: m.y().unwrap_or(0),
-                    w: m.width().unwrap_or(0) as i32,
-                    h: m.height().unwrap_or(0) as i32,
+                .map(|m| {
+                    let (x, y, w, h) = crate::capture::place(m);
+                    Rect { x, y, w: w as i32, h: h as i32 }
                 })
                 .collect()
         })
         .unwrap_or_default()
 }
 
-/// Which of `rects` holds the middle of a window. The window is placed in the
-/// screen's pixels, the displays in the desktop's, which are `scale` of those.
-fn display_of_window(rects: &[Rect], (x, y, w, h): (i32, i32, u32, u32), scale: f32) -> Option<u8> {
-    let scale = if scale > 0.0 { scale } else { 1.0 };
-    let middle = |at: i32, size: u32| ((at as f32 + size as f32 / 2.0) / scale) as i32;
-    display_at(rects, middle(x, w), middle(y, h))
+/// Which of `rects` holds the middle of a window.
+fn display_of_window(rects: &[Rect], (x, y, w, h): (i32, i32, u32, u32)) -> Option<u8> {
+    display_at(rects, x + (w / 2) as i32, y + (h / 2) as i32)
 }
 
 /// The display the window in front is on.
@@ -81,8 +76,7 @@ fn focused_display() -> Option<u8> {
     // On Linux the library's own answer mixes up the axes (xcap 0.10.1): with
     // displays side by side it is always the first one.
     if cfg!(target_os = "linux") {
-        let scale = xcap::Monitor::all().ok()?.first()?.scale_factor().ok()?;
-        return display_of_window(&rects(), (w.x().ok()?, w.y().ok()?, w.width().ok()?, w.height().ok()?), scale);
+        return display_of_window(&rects(), (w.x().ok()?, w.y().ok()?, w.width().ok()?, w.height().ok()?));
     }
     let id = w.current_monitor().ok()?.id().ok()?;
     let ms = xcap::Monitor::all().ok()?;
@@ -133,14 +127,12 @@ mod tests {
     #[test]
     fn a_window_is_on_the_display_under_its_middle() {
         let beside = [Rect { x: 0, y: 0, w: 1920, h: 1080 }, Rect { x: 1920, y: 0, w: 1920, h: 1080 }];
-        assert_eq!(display_of_window(&beside, (2000, 100, 800, 600), 1.0), Some(1));
+        assert_eq!(display_of_window(&beside, (2000, 100, 800, 600)), Some(1));
         // Its edge over the second, most of it on the first.
-        assert_eq!(display_of_window(&beside, (1400, 0, 800, 600), 1.0), Some(0));
-        // A desktop scaled to twice: the displays are told halved.
-        assert_eq!(display_of_window(&beside, (4000, 200, 1600, 1200), 2.0), Some(1));
-        assert_eq!(display_of_window(&beside, (-4000, 0, 800, 600), 1.0), None);
+        assert_eq!(display_of_window(&beside, (1400, 0, 800, 600)), Some(0));
+        assert_eq!(display_of_window(&beside, (-4000, 0, 800, 600)), None);
         let above = [Rect { x: 0, y: 0, w: 1920, h: 1080 }, Rect { x: 0, y: 1080, w: 1920, h: 1080 }];
-        assert_eq!(display_of_window(&above, (100, 1200, 800, 600), 1.0), Some(1));
+        assert_eq!(display_of_window(&above, (100, 1200, 800, 600)), Some(1));
     }
 
     #[test]
