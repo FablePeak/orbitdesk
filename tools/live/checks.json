@@ -186,6 +186,10 @@
    "name": "lin-cargo",
    "run": "LIVE_MINUTES=75 python3 tools/live/lin_promises.py +cargo",
    "minutes": 80
+  },
+  {
+   "name": "lin-beside-012",
+   "run": "LIVE_ALL_012=1 python3 tools/live/lin_beside.py"
   }
  ],
  "windows": [
@@ -288,6 +292,15 @@
   {
    "name": "win-custom",
    "run": "python tools/live/win_custom.py"
+  },
+  {
+   "name": "win-2025",
+   "run": "python tools/live/win_misc.py",
+   "os": "windows-2025"
+  },
+  {
+   "name": "win-cover-012",
+   "run": "LIVE_HOST_012=1 python tools/live/win_cover.py"
   }
  ],
  "macos": [
@@ -410,6 +423,16 @@
   {
    "name": "mac-beside",
    "run": "python3 tools/live/mac_beside.py"
+  },
+  {
+   "name": "mac-14",
+   "run": "LIVE_DMG=1 python3 tools/live/mac_session.py",
+   "os": "macos-14"
+  },
+  {
+   "name": "mac-15",
+   "run": "LIVE_DMG=1 python3 tools/live/mac_session.py",
+   "os": "macos-15"
   }
  ],
  "bench": [
@@ -602,6 +625,10 @@
   {
    "name": "mac-restart-control",
    "run": "python3 tools/live/mac_restart.py +control"
+  },
+  {
+   "name": "mac-restart-plain",
+   "run": "python3 tools/live/mac_restart.py +plain"
   }
  ]
 }

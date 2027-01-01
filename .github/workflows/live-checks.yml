@@ -245,7 +245,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.plan.outputs.macos) }}
     name: ${{ matrix.name }}
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os || 'macos-latest' }}
     timeout-minutes: 25
     steps: *check
 
@@ -256,7 +256,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.plan.outputs.windows) }}
     name: ${{ matrix.name }}
-    runs-on: windows-2022
+    runs-on: ${{ matrix.os || 'windows-2022' }}
     timeout-minutes: 25
     steps: *check
 

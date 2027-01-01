@@ -8,6 +8,7 @@ from admin import *
 from beside import *
 
 live.PARTS.clear()
+ALL_012 = os.environ.get("LIVE_ALL_012")
 packages(*BASE, "libpam-systemd")
 H = {}
 ME = getpass.getuser()
@@ -22,6 +23,10 @@ def begin():
     H["a"], H["second"] = Admin(), second_server()
     H["d"] = xvfb(85)
     quiet_config("v")
+    if ALL_012:
+        # Command, host and visitor are the released one: what its notes say about it.
+        live.APP = old_program()
+        sh([app(), "service", "status"])
 
 
 @part
@@ -49,7 +54,7 @@ def without_a_service():
         start()
         run = lambda *a: cli(name, *a, ORBITDESK_SERVER=None)
         beside(kind, run, WORK / name / "config.json", start, H["a"], H["second"])
-        edges(kind, run, WORK / name / "config.json", lambda: H["p"].stop(), start, broken, H["a"])
+        ALL_012 or edges(kind, run, WORK / name / "config.json", lambda: H["p"].stop(), start, broken, H["a"])
         H["p"].stop()
 
 
@@ -85,13 +90,15 @@ def as_a_service():
             sh(f"{ctl} start orbitdesk", 60, e, True)
             time.sleep(8)
             return sh(f"{ctl} status orbitdesk --no-pager -n 12; sudo journalctl --no-pager -n 30 | grep -i orbitdesk", 30, e, True)[1][-1500:]
-        edges(what, own, CFG, lambda: sh(f"{ctl} stop orbitdesk", 60, e, True), again, broken, H["a"])
+        ALL_012 or edges(what, own, CFG, lambda: sh(f"{ctl} stop orbitdesk", 60, e, True), again, broken, H["a"])
         sh((["sudo", app()] if system else [app()]) + ["service", "uninstall"] + (["--system"] if system else []), 60, e)
 
 
 @part
 def an_older_one_left_running():
     """0.1.2 doesn't follow the file: the command has to say so, but only where that one shares the computer."""
+    if ALL_012:
+        return
     new = app()
     cfg = lambda n: json.loads((WORK / n / "config.json").read_text())
     for sudo in (False, True):

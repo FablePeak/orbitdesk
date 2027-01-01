@@ -1,6 +1,6 @@
 """Row 66 on a Mac: "Restart" for real. The machine may be gone afterwards, so what there is is kept from outside every few seconds (see on-macos-watched).
-One way each: the window open (+window), put away in the menu bar (+away), the service of the person signed in (+agent), started as an app without a window (+host), and the
-same request with nothing of ours running (+control)."""
+One way each: the window open (+window), put away in the menu bar (+away), the service of the person signed in (+agent), started as an app without a window (+host), the command `orbitdesk host`
+as README has it (+plain), and the same request with nothing of ours running (+control)."""
 from mac import *
 
 H = {}
@@ -34,6 +34,10 @@ def begin():
         H["id"] = service()
     elif WAY == "host":
         H["p"], H["id"] = host("host")
+    elif WAY == "plain":
+        quiet_config("host")
+        H["p"] = Proc([app(), "host"], "host-plain", env_of("host"))
+        H["id"] = until(lambda: config("host").get("last_id"), 30, 1)
     if WAY != "control":
         # macOS' question about seeing the screen, answered as the person at the Mac does the first time.
         time.sleep(4)

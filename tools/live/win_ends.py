@@ -252,6 +252,9 @@ def two_windows_restart_and_012():
         send(key_event(0x87), key_event(0x87, flags=2))
         u.SetForegroundWindow(h)
         time.sleep(0.6)
+        # Into the box for the ID: what was typed went elsewhere with the window only brought to the front.
+        x, y = first[0][4][:2]
+        click_at(x + 392, y + 193, wait=0.6)
         k = len(H["p"].text())
         type_text(H["id"])
         keys("enter", 1)

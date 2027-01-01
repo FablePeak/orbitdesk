@@ -27,12 +27,12 @@ static void list(void) {
   printf("\n"); fflush(stdout);
 }
 // The mode of that size with twice the pixels, which only shows among the doubles.
-static int dense(CGDirectDisplayID id, size_t w, size_t h) {
-  NSArray *all = CFBridgingRelease(CGDisplayCopyAllDisplayModes(id, (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES}));
+static int dense(CGDirectDisplayID disp, size_t w, size_t h) {
+  NSArray *all = CFBridgingRelease(CGDisplayCopyAllDisplayModes(disp, (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES}));
   for (id o in all) {
     CGDisplayModeRef m = (__bridge CGDisplayModeRef)o;
     printf("mode %zux%zu of %zux%zu pixels\n", CGDisplayModeGetWidth(m), CGDisplayModeGetHeight(m), CGDisplayModeGetPixelWidth(m), CGDisplayModeGetPixelHeight(m));
-    if (CGDisplayModeGetWidth(m) == w && CGDisplayModeGetHeight(m) == h && CGDisplayModeGetPixelWidth(m) == 2 * w) return CGDisplaySetDisplayMode(id, m, NULL);
+    if (CGDisplayModeGetWidth(m) == w && CGDisplayModeGetHeight(m) == h && CGDisplayModeGetPixelWidth(m) == 2 * w) return CGDisplaySetDisplayMode(disp, m, NULL);
   }
   return -1;
 }

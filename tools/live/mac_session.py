@@ -17,9 +17,18 @@ def begin():
     v = visitor("v", H["id"], "--wait", "2", log="v-first")
     v.done(40)
     dismiss(4)
-    Proc([WORK / "typed", WORK / "typed.txt"], "typed")
+    p = Proc([WORK / "typed", WORK / "typed.txt"], "typed")
     time.sleep(2)
-    click_at(700, 560)
+    # By a click on itself: where the .dmg was opened, Finder is in front.
+    for _ in range(3):
+        ws = [x for x in windows(p.pid) if x[4][2] > 100]
+        say("the window to type in:", ws)
+        if ws:
+            x, y, w, h = ws[0][4]
+            click_at(x + w // 2, y + 12)
+            click_at(x + w // 2, y + h // 2)
+            break
+        time.sleep(2)
 
 
 @part

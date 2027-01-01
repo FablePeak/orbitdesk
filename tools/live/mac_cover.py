@@ -23,7 +23,14 @@ def begin():
 
 
 def again():
+    """With LIVE_HOST_012 the released 0.1.2 shares the Mac: in /Applications while it starts, as macOS' permissions go by the place."""
+    old = os.environ.get("LIVE_HOST_012") and pathlib.Path(old_program()).parents[2]
+    if old:
+        sh(f"rm -rf {WORK}/new.app; ditto {APPDIR} {WORK}/new.app; rm -rf {APPDIR}; ditto {old} {APPDIR}", 60)
     H["p"], H["id"] = host("host", ORBITDESK_TEST_NO_REBOOT="1")
+    if old:
+        say("the host says of itself:", H["p"].text()[:300])
+        sh(f"rm -rf {APPDIR}; ditto {WORK}/new.app {APPDIR}", 60)
 
 
 def screens():

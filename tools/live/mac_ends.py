@@ -77,8 +77,16 @@ def open_menu(w, phrase="when the session ends"):
         w.front()
         find_bar(w)
         click_at(*H["nth"](2 if phrase == "when the session ends" else 7), wait=0.8)
-        if w.find(phrase, t=1.5 + turn):
+        H["line"] = w.find(phrase, t=1.5 + turn)
+        if H["line"]:
             return
+        # With its tick the line isn't always read. The menu is a light card below its button, and the line has its place there.
+        bx, by = H["nth"](2)
+        if phrase == "when the session ends" and not w.name.startswith("old-v"):
+            px = image(shot("look")).convert("RGB").load()
+            if all(min(px[int(bx + dx), int(by + dy)]) > 235 for dx, dy in ((-10, 335), (-10, 80), (320, 335), (200, 40), (100, 355))):
+                H["line"] = (bx + 150, by + 289)
+                return
         # No Escape: this Mac looks at itself, and a key sent there comes back here, again and again.
         shot(f"ends-no-menu-{turn}")
     raise RuntimeError(f"no menu with {phrase!r}: {w.words()[:400]}")
@@ -89,7 +97,7 @@ def tick(w, on_=True):
     for _ in range(3):
         open_menu(w)
         shot("ends-menu")
-        w.click_text("when the session ends", wait=1.2)
+        click_at(*H["line"], 1.2)
         said = re.findall(r"lock at the end (on|off)", H["p"].text()[n:])
         if w.find("when the session ends", t=0.5):
             click_at(*H["nth"](2), wait=0.6)
@@ -272,14 +280,11 @@ while (Date.now() < end) {
         open_menu(w, "Restart remote device")
         w.click_text("Restart remote device", wait=1)
         shot("ends-restart-question")
-        key("return", 1)
-        if "asks: restart" not in H["p"].text():
-            p = w.find("Restart", 0, 2)
-            f = shot("look")
-            ws = [x for x in words(f) if x[0].strip() == "Restart"]
-            if ws:
-                x = max(ws, key=lambda x: x[2])
-                click_at(x[1] + x[3] // 2, x[2] + x[4] // 2, 1)
+        # Return is Cancel here; the red button is at the card's right.
+        f = OUT / "ends-restart-question.png"
+        ws = [x for x in words(f, box=(302, 440, 722, 528)) if "restart" in x[0].lower()]
+        click_at(*((ws[0][1] + ws[0][3] // 2, ws[0][2] + ws[0][4] // 2) if ws else (654, 482)), 1)
+        until(lambda: "asks: restart" in H["p"].text(), 5, 0.3)
         if not check("asks: restart" in H["p"].text(), "the visitor asks for a restart", H["p"].text()[-300:]):
             return
         os.kill(H["p"].pid, signal.SIGTERM)
