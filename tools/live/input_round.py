@@ -251,6 +251,43 @@ def after_a_long_text():
     time.sleep(1)
 
 
+def wrong(got, text):
+    """Where a text differs from what was sent: how many letters are missing, and the first place."""
+    import difflib
+    m = difflib.SequenceMatcher(None, text, got, autojunk=False)
+    bad = [(a, text[a:b], got[c:d]) for tag, a, b, c, d in m.get_opcodes() if tag != "equal"]
+    return bad
+
+
+def many_long_texts():
+    """Linux: the same long text again and again, into the window's program and into the one without a window: how often letters go missing. For comparing two versions."""
+    h = H["h"]
+    h.do("bye", wait=1)
+    h.p.kill()
+    text = VN * 25
+    for kind in ("window", "command"):
+        if kind == "command":
+            HE.kill()
+            HE.command()
+            until(listening, 40, 0.5)
+        h = Hands()
+        H["t"].kill()
+        target()
+        bad, t0 = [], time.time()
+        for i in range(6):
+            pathlib.Path(str(T) + ".empty").write_text("")
+            time.sleep(0.6)
+            h.do("text " + text, wait=0)
+            time.sleep(1)
+            got = still(90)
+            w = wrong(got, text)
+            bad.append((len(got), len(w), w[:3]))
+        note(f"{kind}: six texts of {len(text)} letters; of each, the letters that came, the places that differ, the first of them", bad)
+        note(f"{kind}: how many of the six came whole, and the seconds", (sum(1 for b in bad if b[1] == 0), round(time.time() - t0), "load", os.getloadavg()))
+        h.do("bye", wait=1)
+        h.p.kill()
+
+
 @part
 def a_text_cut_off():
     """A text takes a while: the visitor goes, and then the host quits, in the middle of one."""
@@ -303,6 +340,11 @@ def a_text_cut_off():
     time.sleep(3)
     check(len(box()) == b, "no letter goes on by itself", (b, len(box()), repr(box()[-20:])))
     h.p.kill()
+
+
+if os.environ.get("LIVE_TEXTS"):
+    live.PARTS[:] = [x for x in live.PARTS if x.__name__ in ("begin_round", "keys_and_text")]
+    part(many_long_texts)
 
 
 if __name__ == "__main__":

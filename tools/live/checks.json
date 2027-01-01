@@ -218,6 +218,14 @@
   {
    "name": "lin-input-012",
    "run": "LIVE_HOST_012=1 python3 tools/live/input_round.py"
+  },
+  {
+   "name": "lin-texts",
+   "run": "LIVE_TEXTS=1 python3 tools/live/input_round.py"
+  },
+  {
+   "name": "lin-texts-012",
+   "run": "LIVE_TEXTS=1 LIVE_HOST_012=1 python3 tools/live/input_round.py"
   }
  ],
  "windows": [
