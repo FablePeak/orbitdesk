@@ -161,6 +161,9 @@ impl Injector {
                     }
                 };
                 let mut held = Held::default();
+                // Whether it is written down that this program presses keys.
+                #[cfg(target_os = "linux")]
+                let mut noted = false;
                 let mut desk = crate::desktop::Follow::default();
                 let release = |enigo: &mut Enigo, held: &mut Held| {
                     let ups = held.releases();
@@ -181,6 +184,10 @@ impl Injector {
                             let press = presses(&m);
                             if press {
                                 pressed.now();
+                            }
+                            #[cfg(target_os = "linux")]
+                            if press && !std::mem::replace(&mut noted, true) {
+                                crate::leftovers::here().typing();
                             }
                             let done = match m {
                                 Msg::Text(text) if cfg!(windows) => {
