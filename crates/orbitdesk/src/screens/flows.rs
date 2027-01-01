@@ -1650,3 +1650,38 @@ fn without_a_graphics_card_home_is_the_list() {
     assert!(app.press("text:Still").is_err(), "the plate can still be asked for");
     assert_eq!(core.cfg().scene, crate::config::SceneMode::Full, "the saved choice changed");
 }
+
+/// A display plugged in or out over there reaches the visitor's menu.
+#[test]
+fn the_visitor_hears_when_the_hosts_displays_change() {
+    use orbitdesk_proto::msg::DisplayInfo;
+    let display = |index: u8, width: u32| DisplayInfo { index, name: format!("display {index}"), width, height: 1080, primary: index == 0 };
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        // Nothing of this computer's screen, keys, clipboard or sound.
+        state.screen_asleep = true;
+        state.screens = Some(vec![display(0, 1920), display(1, 2560)]);
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions {
+            input: false,
+            clipboard: false,
+            audio: false,
+            ..crate::config::own_perms_default()
+        };
+    }
+    let (address, _done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let handle = crate::controller::start(visitor_apart(), address, password, SessionKind::View, false, || {});
+    let listed = heard_from(&handle, |e| match e {
+        Event::Connected { displays, .. } => Some(displays),
+        _ => None,
+    });
+    assert_eq!(listed, [display(0, 1920), display(1, 2560)]);
+    host.state.lock().unwrap().screens = Some(vec![display(0, 1280)]);
+    let now = heard_from(&handle, |e| match e {
+        Event::Displays(displays) => Some(displays),
+        _ => None,
+    });
+    assert_eq!(now, [display(0, 1280)]);
+}
