@@ -74,6 +74,9 @@ pub enum Event {
     Voice { on: bool, error: Option<String> },
     /// Privacy mode on the other computer is on or off now (or why not).
     Privacy { on: bool, error: Option<String> },
+    /// A text too big to share was copied, here or (`there`) on the other
+    /// computer.
+    CopyTooBig { there: bool },
     /// The other computer's displays, after one was added, removed or changed.
     Displays(Vec<DisplayInfo>),
     /// The sizes a display of the other computer can switch to, and its size now.
@@ -561,6 +564,7 @@ async fn run(
                 if perms.clipboard && clip_on.load(Ordering::Relaxed) {
                     match c {
                         Content::Text(t) => tx.send(&Msg::Clipboard(t)).await?,
+                        Content::TooBig => emit(Event::CopyTooBig { there: false }),
                         Content::Image(png) => {
                             let n = png.len().div_ceil(crate::clipboard::IMAGE_CHUNK);
                             for (i, part) in png.chunks(crate::clipboard::IMAGE_CHUNK).enumerate() {
@@ -798,6 +802,7 @@ async fn run(
                     Msg::PrivacyState { on, error } => emit(Event::Privacy { on, error }),
                     Msg::Resolutions { display, current, list } => emit(Event::Resolutions { display, current, list }),
                     Msg::Displays(displays) => emit(Event::Displays(displays)),
+                    Msg::ClipboardTooBig => emit(Event::CopyTooBig { there: true }),
                     Msg::FollowDisplay(d) => emit(Event::FollowDisplay(d)),
                     Msg::ActionDone { action, error } => emit(Event::ActionDone { action, error }),
                     Msg::Bye(r) => {

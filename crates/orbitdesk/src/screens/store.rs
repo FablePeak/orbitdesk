@@ -142,6 +142,10 @@ impl Store {
     /// Reads the engine's state again.
     pub fn refresh(&self) {
         let core = self.core();
+        // Something copied here that couldn't be shared.
+        if std::mem::take(&mut core.state.lock().unwrap().copy_too_big) {
+            self.toasts.say(t!("session.copyTooBig"));
+        }
         // Something the books want said once.
         let notice = core.state.lock().unwrap().books.notice.take();
         if let Some(words) = notice {

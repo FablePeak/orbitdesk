@@ -27,6 +27,8 @@ pub enum Content {
     Text(String),
     /// A picture, as PNG.
     Image(Vec<u8>),
+    /// A text over [`MAX_TEXT`] was copied: nothing goes, and it is said.
+    TooBig,
     /// Copied files and folders.
     Files(Vec<PathBuf>),
 }
@@ -123,8 +125,8 @@ fn look(c: &mut arboard::Clipboard, images: bool) -> Option<(Seen, Option<Conten
     }
     if let Ok(t) = c.get_text() {
         if !t.is_empty() {
-            let ok = t.len() <= MAX_TEXT;
-            return Some((Seen::Text(t.clone()), ok.then_some(Content::Text(t))));
+            let content = if t.len() <= MAX_TEXT { Content::Text(t.clone()) } else { Content::TooBig };
+            return Some((Seen::Text(t), Some(content)));
         }
     }
     if images {
@@ -175,6 +177,7 @@ fn run(rx: smpsc::Receiver<Cmd>) {
             Ok(Cmd::Set(content)) => {
                 if let Some(c) = cb.as_mut() {
                     let r = match &content {
+                        Content::TooBig => continue,
                         Content::Text(t) => c.set_text(t.clone()).map(|_| Seen::Text(t.clone())),
                         Content::Files(f) => c.set().file_list(f).map(|_| Seen::Files(f.clone())),
                         Content::Image(png) => match decode_png(png) {

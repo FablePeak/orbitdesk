@@ -720,14 +720,18 @@ impl Session {
     }
 
     /// Puts what this computer's clipboard holds into the shell there.
-    pub fn paste_terminal(&self) {
+    pub fn paste_terminal(&self, store: Store) {
         let session = *self;
         // The session's own task, as for typing it: a menu that asks is gone
         // in a moment, and its tasks with it.
         self.owner.run(move || {
             spawn(async move {
                 let words = clipboard_text().await;
-                session.terminal(|t| t.paste(&words));
+                if words.len() > crate::clipboard::MAX_TEXT {
+                    session.notice(store, t!("session.pasteTooBig"));
+                } else {
+                    session.terminal(|t| t.paste(&words));
+                }
             });
         });
     }
@@ -1291,6 +1295,7 @@ mod tests {
                     }))
                     .child(text(move || format!("heard [{}]", heard.get())))
                     .child(sessions())
+                    .child(toasts.layer())
             });
             vec![main.into_element(), windows(store)]
         })
@@ -1318,6 +1323,18 @@ mod tests {
         app.settle();
         app.press("text:listen").unwrap();
         app.wait_for("text:heard [/]").unwrap();
+    }
+
+    #[test]
+    fn a_text_too_big_to_paste_is_said_not_typed() {
+        let mut app = desktop(Root::of::<HeardShell>());
+        app.set_clipboard(Some("x".repeat(crate::clipboard::MAX_TEXT + 1)));
+        app.wait_for("terminal").unwrap();
+        app.settle();
+        app.press_key("ctrl+v").unwrap();
+        app.wait_for("text:en-US.session.pasteTooBig").unwrap();
+        app.press("text:listen").unwrap();
+        app.wait_for("text:heard []").unwrap();
     }
 
     /// What the engine of [`Asked`] says is sent here, and then rung.

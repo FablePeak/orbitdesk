@@ -950,6 +950,17 @@ async fn serve(
                     if perms.clipboard {
                         match c {
                             Content::Text(t) => out.send(Msg::Clipboard(t))?,
+                            // Said where it was copied: in this app's window,
+                            // or where there is none, to the other side.
+                            Content::TooBig if core.ui.load(Ordering::Relaxed) => {
+                                core.state.lock().unwrap().copy_too_big = true;
+                                core.changed();
+                            }
+                            Content::TooBig => {
+                                if takes_changes {
+                                    out.send(Msg::ClipboardTooBig)?;
+                                }
+                            }
                             Content::Image(png) => {
                                 let n = png.len().div_ceil(crate::clipboard::IMAGE_CHUNK);
                                 for (i, part) in png.chunks(crate::clipboard::IMAGE_CHUNK).enumerate() {

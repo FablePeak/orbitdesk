@@ -670,6 +670,10 @@ pub enum Msg {
     /// Host -> controller: the displays, after one was added, removed or
     /// changed. Only to a controller that takes it (see [`TAKES_CHANGES`]).
     Displays(Vec<DisplayInfo>),
+    /// Host -> controller: what was copied there is too big to share, said
+    /// where that computer has no window to say it in. Only to a controller
+    /// that takes it (see [`TAKES_CHANGES`]).
+    ClipboardTooBig,
 }
 
 /// At the end of `Hello`'s version: this controller takes the messages a host

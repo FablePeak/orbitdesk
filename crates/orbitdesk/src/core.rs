@@ -169,6 +169,8 @@ impl Core {
 }
 
 pub struct State {
+    /// A text copied here was too big to share: the window says it once.
+    pub copy_too_big: bool,
     pub cfg: Config,
     pub link: Link,
     pub id: Option<String>,
@@ -281,6 +283,7 @@ impl Core {
                 online: Default::default(),
                 #[cfg(test)]
                 screen_asleep: false,
+                copy_too_big: false,
                 #[cfg(test)]
                 screens: None,
             }),

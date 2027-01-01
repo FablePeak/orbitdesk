@@ -458,6 +458,8 @@ pub fn apply(s: &mut State, setup: &Setup, now: Instant, event: Event) -> Vec<Ef
                 toast(words!("session.callEnded").to_string(), &mut out);
             }
         }
+        Event::CopyTooBig { there: false } => toast(words!("session.copyTooBig").to_string(), &mut out),
+        Event::CopyTooBig { there: true } => toast(words!("session.copyTooBigThere").to_string(), &mut out),
         Event::Displays(displays) => {
             // As over there: the one shown stays, or the last there is. The
             // sizes each can switch to come after.
@@ -630,6 +632,19 @@ mod tests {
         // Plugged in again: the one shown stays.
         apply(&mut s, &Setup::default(), Instant::now(), Event::Displays(vec![display(0, true), display(1, false)]));
         assert!(s.display == 0 && s.displays.len() == 2);
+    }
+
+    #[test]
+    fn a_copy_too_big_to_share_is_said_for_whose_it_was() {
+        // `t!` reads the language, which needs nsh's runtime.
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let mut s = state();
+        let mut said = |there| match &apply(&mut s, &Setup::default(), Instant::now(), Event::CopyTooBig { there })[..] {
+            [Effect::Toast(words)] => words.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_ne!(said(false), said(true));
     }
 
     #[test]
