@@ -138,5 +138,31 @@ def which_layouts():
     sh([str(L), H["us"]], quiet=True)
 
 
+@part
+def all_as_text():
+    """Every letter a text of its own, as it is to be under such a layout: a sentence with capitals under a held Shift, Return, Backspace and Command+A between."""
+    def letters(t):
+        out = []
+        for c in t:
+            out += ["<56", "=" + c, ">56"] if c.isupper() else ["49"] if c == " " else ["=" + c]
+        return out
+    first, second = "Tôi đang gõ tiếng Việt, rất tốt.", "Dòng thứ hai: Ế Ộ Đ"
+    for name in ("Vietnamese", "US"):
+        sh([str(L), "com.apple.keylayout." + name], quiet=True)
+        check(sh([str(L)], quiet=True)[1].strip().endswith(name), f"{name}: the layout is chosen")
+        for pause in ("~0", "~150"):
+            def put(*keys_):
+                return got(*(x for k in keys_ for x in ((k,) if k[0] in "<>" else (k, pause))))
+            t = f"{name}, {60 + int(pause[1:])} ms between"
+            g = put(*letters(first), "36", *letters(second), "51", "51", *letters("ế ạ"))
+            want = first + "\n" + second[:-2] + "ế ạ"
+            check(g == want, f"{t}: two lines, Return and Backspace between", (g, want) if g != want else repr(g))
+            g = put(*letters("Bỏ đi"), "0+cmd", *letters("Viết lại: ờ ữ"))
+            check(g == "Viết lại: ờ ữ", f"{t}: Command+A, then written over", repr(g))
+            g = put(*letters("một"), "0+cmd", "8+cmd", "124", *letters(" hai "), "9+cmd", *letters(" ổ"))
+            check(g == "một hai một ổ", f"{t}: copied and pasted between", repr(g))
+    sh([str(L), H["us"]], quiet=True)
+
+
 if __name__ == "__main__":
     main()

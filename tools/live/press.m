@@ -44,6 +44,12 @@ int main(int argc, const char **argv) {
         CGEventSourceRef s = CGEventSourceCreate(own ? kCGEventSourceStatePrivate : kCGEventSourceStateHIDSystemState);
         for (int i = own ? 2 : 1; i < argc; i++) {
             NSString *a = [NSString stringWithUTF8String:argv[i]];
+            // "<56", ">56": a key that stays down, and up again.
+            if ([a hasPrefix:@"<"] || [a hasPrefix:@">"]) {
+                bool down = [a hasPrefix:@"<"];
+                post(s, [[a substringFromIndex:1] intValue], down, down ? kCGEventFlagMaskShift : 0);
+                continue;
+            }
             if ([a hasPrefix:@"~"]) { usleep([[a substringFromIndex:1] intValue] * 1000); continue; }
             // "=ế": the key going down only, as enigo sends a text; "^ế": and up again.
             // "%49=ế": the letters on another key than 0, down and up.

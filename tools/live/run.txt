@@ -1,2 +1,1 @@
-probe-which-intel
-win-flashes
+probe-text-intel

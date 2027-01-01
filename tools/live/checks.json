@@ -49,6 +49,11 @@
    "name": "probe-which-intel",
    "os": "macos-15-intel",
    "run": "python3 tools/live/mac_layouts.py begin what_ends_it which_layouts"
+  },
+  {
+   "name": "probe-text-intel",
+   "os": "macos-15-intel",
+   "run": "python3 tools/live/mac_layouts.py begin all_as_text"
   }
  ],
  "linux": [
