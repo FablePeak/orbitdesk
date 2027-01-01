@@ -241,6 +241,26 @@ fn package_script(what: &str) -> String {
     format!("#!/bin/sh\n{}\n{what}\nexit 0\n", PACKAGE_SH.replace("\r\n", "\n"))
 }
 
+/// What the app opens by name while it runs, so that neither
+/// `dpkg-shlibdeps` nor rpmbuild sees it: the Debian package, and the file,
+/// which RPM distributions ask by. GTK (through libepoxy) and wgpu open these,
+/// and without them the app ends at its start.
+const OPENED: [(&str, &str); 3] = [("libegl1", "libEGL.so.1"), ("libgles2", "libGLESv2.so.2"), ("libgl1", "libGL.so.1")];
+/// As Vulkan, which only some cards have.
+const OPENED_IF_THERE: [(&str, &str); 1] = [("libvulkan1", "libvulkan.so.1")];
+
+/// The `.deb`'s lines about what it needs; `found` is what `dpkg-shlibdeps` saw.
+fn deb_needs(found: &str) -> String {
+    let needed: Vec<&str> = [found].into_iter().filter(|f| !f.is_empty()).chain(OPENED.map(|o| o.0)).collect();
+    format!("Depends: {}\nRecommends: {}", needed.join(", "), OPENED_IF_THERE.map(|o| o.0).join(", "))
+}
+
+/// The same lines of the `.rpm`; `bits` marks the 64-bit ones.
+fn rpm_needs(bits: &str) -> String {
+    let lines = |word: &str, these: &[(&str, &str)]| these.iter().map(|(_, file)| format!("{word}: {file}{bits}\n")).collect::<String>();
+    lines("Requires", &OPENED) + &lines("Recommends", &OPENED_IF_THERE)
+}
+
 fn deb(version: &str, bin: &Path, out: &Path) -> Result {
     let arch = output(Command::new("dpkg").arg("--print-architecture"))?.trim().to_string();
     let work = scratch("deb")?;
@@ -252,6 +272,7 @@ fn deb(version: &str, bin: &Path, out: &Path) -> Result {
     let shlibs = output(Command::new("dpkg-shlibdeps").current_dir(&work).arg("-O").arg(pkg.join("usr/bin/orbitdesk")))?;
     let deps = shlibs.lines().find_map(|l| l.strip_prefix("shlibs:Depends=")).unwrap_or("").trim().to_string();
     let size = dir_size(&pkg.join("usr")).div_ceil(1024);
+    let needs = deb_needs(&deps);
     write(
         &pkg.join("DEBIAN/control"),
         &format!(
@@ -260,7 +281,7 @@ Version: {version}
 Architecture: {arch}
 Maintainer: Orbitdesk <https://github.com/FablePeak/orbitdesk>
 Installed-Size: {size}
-Depends: {deps}
+{needs}
 Section: net
 Priority: optional
 Homepage: https://github.com/FablePeak/orbitdesk
@@ -304,7 +325,7 @@ Release: 1
 Summary: Remote desktop: share this screen or control another computer
 License: MIT
 URL: https://github.com/FablePeak/orbitdesk
-%global debug_package %{{nil}}
+{needs}%global debug_package %{{nil}}
 %global _build_id_links none
 %global __strip /bin/true
 
@@ -323,6 +344,7 @@ cp -a {tree}/usr %{{buildroot}}/
 %license /usr/share/doc/orbitdesk/BeVietnamPro-OFL.txt
 {scripts}",
             tree = tree.display(),
+            needs = rpm_needs(if cfg!(target_pointer_width = "64") { "()(64bit)" } else { "" }),
             // A % in a scriptlet would be taken for a macro.
             scripts = RPM_SCRIPTS.map(|(section, what)| format!("\n%{section}\n{}", package_script(what).replace('%', "%%"))).concat()
         ),
@@ -567,6 +589,16 @@ mod tests {
             assert_eq!(found.size, Some(end.len() as u64));
         }
         let _ = std::fs::remove_dir_all(&dist);
+    }
+
+    #[test]
+    fn the_linux_packages_name_what_is_opened_while_running() {
+        let deb = super::deb_needs("libc6 (>= 2.34), libgtk-4-1");
+        assert_eq!(deb, "Depends: libc6 (>= 2.34), libgtk-4-1, libegl1, libgles2, libgl1\nRecommends: libvulkan1");
+        assert!(super::deb_needs("").starts_with("Depends: libegl1,"));
+        let rpm = super::rpm_needs("()(64bit)");
+        assert!(rpm.contains("Requires: libGLESv2.so.2()(64bit)\n") && rpm.contains("Requires: libEGL.so.1()(64bit)\n"), "{rpm}");
+        assert!(rpm.ends_with("Recommends: libvulkan.so.1()(64bit)\n"), "{rpm}");
     }
 
     #[test]
