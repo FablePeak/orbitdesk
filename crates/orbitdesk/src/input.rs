@@ -243,6 +243,7 @@ fn apply(e: &mut Enigo, buttons: &mut Buttons, ctl: &Control, m: Msg) -> Result<
             let g = *ctl.geometry.lock().unwrap();
             let (sx, sy) = scale(&g, x, y);
             e.move_mouse(g.x + sx, g.y + sy, Coordinate::Abs)?;
+            buttons.moved(g.x + sx, g.y + sy);
         }
         Msg::MouseButton { button, down } => buttons.set(e, button, down)?,
         Msg::Scroll { dx, dy } => {

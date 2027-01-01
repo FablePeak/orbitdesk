@@ -6,7 +6,9 @@
 //! count from an old height too. It posts a click at that place, so once the
 //! displays have changed the click lands elsewhere and takes the pointer along.
 //! CoreGraphics counts from the main display's top left, with nothing to turn
-//! over: the place is asked of it, and the buttons are pressed with it.
+//! over: the place is asked of it, and the buttons are pressed with it. A move
+//! just posted may not be carried out yet when asked, so a press right behind
+//! one goes where that move went.
 
 use enigo::NewConError;
 #[cfg(not(target_os = "macos"))]
@@ -44,7 +46,7 @@ impl Pointer {
 }
 
 /// Presses and releases the mouse's buttons for the other side. It has to be
-/// told of the keys pressed too.
+/// told of the moves made and the keys pressed too.
 #[cfg(not(target_os = "macos"))]
 pub struct Buttons;
 
@@ -66,7 +68,10 @@ impl Buttons {
         enigo.button(button, if down { Direction::Press } else { Direction::Release })
     }
 
-    /// Only a Mac's clicks have to say what keys are held.
+    /// Only a Mac's presses have to say where the pointer went and what keys
+    /// are held.
+    pub fn moved(&mut self, _x: i32, _y: i32) {}
+
     pub fn key(&mut self, _key: Key, _down: bool) {}
 }
 
@@ -93,21 +98,66 @@ mod rules {
         }
     }
 
-    /// Which click in a row a press is: another press of the same button within
-    /// the system's double-click time makes a double click, then a triple one.
-    /// An app learns it from the event, and for an event a program made, that
-    /// program has to count.
+    /// A place as CoreGraphics counts it (CGPoint): from the main display's
+    /// top left, in points.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Point {
+        pub x: f64,
+        pub y: f64,
+    }
+
+    /// For how long after a move was posted a press takes its place from it. By
+    /// then the system has carried the move out.
+    const FRESH: Duration = Duration::from_millis(250);
+
+    /// Where a press or release goes. Right behind a move of the visitor's the
+    /// system may still say where the pointer was, so a fresh move says it
+    /// instead. Otherwise the system is asked, and so a person at the Mac who
+    /// has moved the mouse since is not overruled. Nor is a move followed to a
+    /// place on no display: the system holds the pointer at an edge there.
+    pub fn place_of_press(
+        moved: Option<(Point, Instant)>,
+        now: Instant,
+        system: Point,
+        on_a_display: impl Fn(Point) -> bool,
+    ) -> Point {
+        match moved {
+            Some((to, when)) if now.duration_since(when) < FRESH && on_a_display(to) => to,
+            _ => system,
+        }
+    }
+
+    /// How far apart, each way, two presses can be and still be one row, in
+    /// points: less than half a row of a Finder list, so clicks on two things
+    /// stay two. No less, for the hand shakes in the visitor's window, which
+    /// usually shows the Mac smaller: 2560 points in 900 pixels make 8 points
+    /// some 3 of their pixels.
+    const APART: f64 = 8.0;
+
+    /// Which click in a row a press is: another press of the same button, at
+    /// about the same place and within the system's double-click time, makes a
+    /// double click, then a triple one. An app learns it from the event, and for
+    /// an event a program made, that program has to count.
     #[derive(Default)]
-    pub struct Clicks([(i64, Option<Instant>); 5]);
+    pub struct Clicks {
+        /// The last press: its button, when it was, and where its row began.
+        last: Option<(MouseButton, Instant, Point)>,
+        /// What each button's last press counted, for its release to say too.
+        counts: [i64; 5],
+    }
 
     impl Clicks {
-        /// The count to send with `button` going down, or back up.
-        pub fn count(&mut self, button: MouseButton, down: bool, now: Instant, within: Duration) -> i64 {
-            let (count, last) = &mut self.0[button as usize];
+        /// The count to send with `button` going down at `at`, or back up.
+        pub fn count(&mut self, button: MouseButton, down: bool, at: Point, now: Instant, within: Duration) -> i64 {
+            let count = &mut self.counts[button as usize];
             if down {
-                let in_a_row = last.is_some_and(|at| now.duration_since(at) < within);
-                *count = if in_a_row { *count + 1 } else { 1 };
-                *last = Some(now);
+                let began = self.last.and_then(|(last, when, from)| {
+                    let near = (at.x - from.x).abs() <= APART && (at.y - from.y).abs() <= APART;
+                    (last == button && now.duration_since(when) < within && near).then_some(from)
+                });
+                *count = if began.is_some() { *count + 1 } else { 1 };
+                self.last = Some((button, now, began.unwrap_or(at)));
             }
             *count
         }
@@ -157,22 +207,73 @@ mod rules {
         }
 
         #[test]
-        fn quick_presses_of_a_button_are_counted_up() {
-            let start = Instant::now();
-            let at = |ms| start + Duration::from_millis(ms);
-            let within = Duration::from_millis(500);
-            let mut clicks = Clicks::default();
-            let mut click = |button, down, ms| clicks.count(button, down, at(ms), within);
-            assert_eq!(click(MouseButton::Left, true, 0), 1);
-            assert_eq!(click(MouseButton::Left, false, 50), 1);
-            assert_eq!(click(MouseButton::Left, true, 200), 2);
-            // Another button has a count of its own.
-            assert_eq!(click(MouseButton::Right, true, 250), 1);
-            assert_eq!(click(MouseButton::Left, false, 300), 2);
-            assert_eq!(click(MouseButton::Left, true, 400), 3);
+        fn a_press_right_behind_a_move_goes_where_the_move_went() {
+            let moved = Instant::now();
+            let to = Point { x: 300.0, y: 200.0 };
+            let before = Point { x: 10.0, y: 20.0 };
+            let press = |after: u64, system: Point| {
+                let now = moved + Duration::from_millis(after);
+                place_of_press(Some((to, moved)), now, system, |_| true)
+            };
+            // While the move is fresh, carried out or not.
+            assert_eq!(press(0, before), to);
+            assert_eq!(press(249, before), to);
+            // Later the system knows best: the move carried out, or the pointer
+            // moved again by a person at the Mac.
+            assert_eq!(press(250, to), to);
+            let theirs = Point { x: 900.0, y: 900.0 };
+            assert_eq!(press(2000, theirs), theirs);
+            // No move yet, and a move to where there is no display.
+            assert_eq!(place_of_press(None, moved, before, |_| true), before);
+            assert_eq!(place_of_press(Some((to, moved)), moved, before, |at| at != to), before);
+        }
+
+        /// Presses of a button at a place, so many milliseconds in, and what
+        /// each is counted as.
+        fn clicking() -> impl FnMut(MouseButton, bool, (f64, f64), u64) -> i64 {
+            let (start, mut clicks) = (Instant::now(), Clicks::default());
+            move |button, down, (x, y), ms| {
+                let now = start + Duration::from_millis(ms);
+                clicks.count(button, down, Point { x, y }, now, Duration::from_millis(500))
+            }
+        }
+
+        #[test]
+        fn quick_presses_in_one_place_are_counted_up() {
+            let mut click = clicking();
+            assert_eq!(click(MouseButton::Left, true, (100.0, 100.0), 0), 1);
+            assert_eq!(click(MouseButton::Left, false, (100.0, 100.0), 50), 1);
+            assert_eq!(click(MouseButton::Left, true, (106.0, 95.0), 200), 2);
+            assert_eq!(click(MouseButton::Left, false, (106.0, 95.0), 250), 2);
+            assert_eq!(click(MouseButton::Left, true, (108.0, 92.0), 400), 3);
             // Too late to go on with the row.
-            assert_eq!(click(MouseButton::Left, true, 900), 1);
-            assert_eq!(click(MouseButton::Left, false, 2000), 1);
+            assert_eq!(click(MouseButton::Left, true, (108.0, 92.0), 900), 1);
+        }
+
+        #[test]
+        fn quick_clicks_on_two_things_are_not_a_double_click() {
+            let mut click = clicking();
+            assert_eq!(click(MouseButton::Left, true, (100.0, 100.0), 0), 1);
+            assert_eq!(click(MouseButton::Left, true, (300.0, 100.0), 100), 1);
+            assert_eq!(click(MouseButton::Left, true, (300.0, 109.0), 150), 1);
+            // A row doesn't creep along: each is held against where it began.
+            assert_eq!(click(MouseButton::Left, true, (308.0, 109.0), 200), 2);
+            assert_eq!(click(MouseButton::Left, true, (316.0, 109.0), 250), 1);
+        }
+
+        #[test]
+        fn another_button_ends_the_row() {
+            let mut click = clicking();
+            let here = (100.0, 100.0);
+            assert_eq!(click(MouseButton::Left, true, here, 0), 1);
+            assert_eq!(click(MouseButton::Left, false, here, 30), 1);
+            assert_eq!(click(MouseButton::Right, true, here, 60), 1);
+            assert_eq!(click(MouseButton::Right, false, here, 90), 1);
+            assert_eq!(click(MouseButton::Left, true, here, 120), 1);
+            assert_eq!(click(MouseButton::Left, true, here, 150), 2);
+            // A release says what its own press did.
+            assert_eq!(click(MouseButton::Middle, true, here, 180), 1);
+            assert_eq!(click(MouseButton::Left, false, here, 210), 2);
         }
 
         #[test]
@@ -207,7 +308,7 @@ mod rules {
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::rules::{self, Clicks};
+    use super::rules::{self, Clicks, Point};
     use enigo::{Enigo, InputError};
     use orbitdesk_proto::msg::{Key, MouseButton};
     use std::ffi::{c_char, c_void};
@@ -219,15 +320,9 @@ mod mac {
     const PRIVATE: i32 = -1; // kCGEventSourceStatePrivate
     const HID_TAP: u32 = 0; // kCGHIDEventTap
 
-    #[repr(C)]
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct Point {
-        pub x: f64,
-        pub y: f64,
-    }
-
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
+        fn CGGetDisplaysWithPoint(at: Point, most: u32, displays: *mut u32, count: *mut u32) -> i32;
         fn CGEventSourceCreate(state: i32) -> *mut c_void;
         fn CGEventCreate(source: *mut c_void) -> *mut c_void;
         fn CGEventGetLocation(event: *mut c_void) -> Point;
@@ -270,6 +365,12 @@ mod mac {
         (!event.0.is_null()).then(|| unsafe { CGEventGetLocation(event.0) })
     }
 
+    fn on_a_display(at: Point) -> bool {
+        let (mut display, mut count) = (0, 0);
+        let asked = unsafe { CGGetDisplaysWithPoint(at, 1, &mut display, &mut count) };
+        asked == 0 && count > 0
+    }
+
     /// How soon a second press makes a double click: `NSEvent.doubleClickInterval`.
     fn double_click() -> Duration {
         let send = objc_msgSend as unsafe extern "C" fn();
@@ -286,6 +387,8 @@ mod mac {
         /// As `rules::flags` counts them from the keys pressed.
         flags: u64,
         double_click: Duration,
+        /// Where the visitor's last move went, and when it was posted.
+        moved: Option<(Point, Instant)>,
     }
 
     impl Buttons {
@@ -296,7 +399,17 @@ mod mac {
                 clicks: Clicks::default(),
                 flags: rules::FLAGS,
                 double_click: double_click(),
+                moved: None,
             }
+        }
+
+        /// A move to (x, y) has just been posted.
+        pub fn moved(&mut self, x: i32, y: i32) {
+            self.moved = Some((Point { x: x.into(), y: y.into() }, Instant::now()));
+        }
+
+        fn place_of_press(&self) -> Option<Point> {
+            Some(rules::place_of_press(self.moved, Instant::now(), place()?, on_a_display))
         }
 
         /// The event for `button` going down or up at `at`, not yet sent.
@@ -306,7 +419,7 @@ mod mac {
             if event.0.is_null() {
                 return None;
             }
-            let count = self.clicks.count(button, down, Instant::now(), self.double_click);
+            let count = self.clicks.count(button, down, at, Instant::now(), self.double_click);
             unsafe {
                 if let Some(number) = number {
                     CGEventSetIntegerValueField(event.0, BUTTON_NUMBER, number);
@@ -322,7 +435,8 @@ mod mac {
         /// Posted where enigo posts, so block input knows it for ours by the
         /// process it comes from.
         pub fn set(&mut self, _: &mut Enigo, button: MouseButton, down: bool) -> Result<(), InputError> {
-            let event = place()
+            let event = self
+                .place_of_press()
                 .and_then(|at| self.event(button, down, at))
                 .ok_or(InputError::Simulate("failed making the mouse button's event"))?;
             unsafe { CGEventPost(HID_TAP, event.0) };
@@ -361,6 +475,17 @@ mod mac {
                 assert_eq!(CGEventGetFlags(event.0) & 0x0010_0000, 0x0010_0000, "Command");
             }
             assert!(place().is_some());
+        }
+
+        /// Nothing is moved: the move is only noted.
+        #[test]
+        fn a_press_takes_its_place_from_a_move_just_made() {
+            // The main display begins at (0, 0).
+            assert!(on_a_display(Point { x: 1.0, y: 1.0 }));
+            assert!(!on_a_display(Point { x: -1.0e6, y: -1.0e6 }));
+            let mut buttons = Buttons::new();
+            buttons.moved(5, 7);
+            assert_eq!(buttons.place_of_press(), Some(Point { x: 5.0, y: 7.0 }));
         }
     }
 }
