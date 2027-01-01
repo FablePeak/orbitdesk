@@ -117,6 +117,7 @@ pub fn run() -> Result<()> {
         return leftovers::watch(args.get(1).context("usage: orbitdesk undo-watch <pid>")?.parse()?);
     }
     if args.first().map(String::as_str) == Some("host") {
+        desktop::see_real_pixels();
         guess_display();
     }
     #[cfg(target_os = "linux")]
