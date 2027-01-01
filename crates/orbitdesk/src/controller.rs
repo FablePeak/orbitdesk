@@ -435,6 +435,13 @@ async fn run(
                 }
             }
             Some(m) = up_rx.recv() => {
+                // A call's voice doesn't wait behind a file going up.
+                for _ in 0..8 {
+                    let Ok(p) = voice_rx.try_recv() else { break };
+                    if voice.is_some() {
+                        tx.send(&Msg::Voice(p)).await?;
+                    }
+                }
                 // A codec picked in the session: remembered for after a
                 // recording, which keeps JPEG tiles until it stops.
                 if let Msg::SetCodec(c) = m {

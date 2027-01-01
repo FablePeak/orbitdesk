@@ -798,6 +798,10 @@ async fn serve(
             // the next waits its turn. What they send is heard meanwhile, as
             // long as the answers to it don't pile up.
             let (free, room) = (out.unsent() == 0, out.unsent() < 64);
+            // Sound doesn't: it is queued behind the little that waits, ahead
+            // of the next piece of a file, or it would be dropped by the time
+            // its turn came.
+            let soon = out.unsent() < 8;
             tokio::select! {
                 _ = cancel.notified() => break,
                 _ = out.queue.closed() => return Err(out.error()),
@@ -874,7 +878,7 @@ async fn serve(
                         take_back!();
                     }
                 }
-                Some(p) = voice_rx.recv(), if free => if voice.is_some() { out.send(Msg::Voice(p))? },
+                Some(p) = voice_rx.recv(), if soon => if voice.is_some() { out.send(Msg::Voice(p))? },
                 Some(ev) = term_rx.recv(), if free => match ev {
                     crate::term::Ev::Data(d) => out.send(Msg::TermData(d))?,
                     crate::term::Ev::Exit(code) => {
@@ -953,7 +957,7 @@ async fn serve(
                         Ev::Incoming { .. } => {}
                     }
                 }
-                Some(p) = audio_rx.recv(), if free => {
+                Some(p) = audio_rx.recv(), if soon => {
                     if let Some(r) = rec.as_mut() {
                         r.audio(&p);
                     }
