@@ -175,7 +175,13 @@ def settings_offer(what, name):
     line = next((x.strip() for x in re.split(r"[|\n]", w) if "blocked" in x or "was prevented" in x), None)
     note(f"{what}: System Settings offers Open Anyway", (there, line, "" if there else (w[-300:], t[-300:])))
     if there:
-        say(press("System Settings", "Open Anyway", t=120))
+        # Settings' own button isn't in what it tells scripts: the mouse, then.
+        q = where(f, "Open Anyway") or where(f, "Anyway")
+        say("the button is at", q)
+        if q:
+            click_at(*q)
+        else:
+            say(press("System Settings", "Open Anyway", t=120))
         for n in (1, 2, 3):
             time.sleep(4)
             g = shot(f"gate-{name}-anyway-{n}")
@@ -189,7 +195,10 @@ def settings_offer(what, name):
                 note(f"{what}: it asks for the password; this check goes no further", n)
                 break
             if "pressed" not in press("CoreServicesUIAgent", "Open Anyway"):
-                break
+                q = next((x for x in (where(g, "Open Anyway", i) for i in range(3)) if x and x != q), None)
+                if not q:
+                    break
+                click_at(*q)
     sh("killall 'System Settings' SecurityAgent", quiet=True)
     return there
 
