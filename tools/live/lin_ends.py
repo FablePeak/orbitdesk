@@ -75,10 +75,16 @@ def begin_session(tick=True, name="visitor", d=None):
 
 def set_tick(w, on_):
     n = len(H["proc"].text())
-    for _ in range(3):
+    said = re.findall(r"lock at the end (on|off)", H["proc"].text().split("connected (Control)")[-1])
+    if said and said[-1] == ("on" if on_ else "off"):
+        return True
+    for _ in range(4):
         w.tool("keyboard")
         w.shot("ends-menu")
-        w.click_text("when the session ends", wait=1.2)
+        if not w.click_text("when the session ends", wait=1.2, t=2, must=False):
+            # The bar is folded: its handle brings it back.
+            w.click(w.bar_middle(w.geo()[2]), 82, wait=1)
+            continue
         said = re.findall(r"lock at the end (on|off)", H["proc"].text()[n:])
         w.key("Escape")
         if H.get("old_host") or said and said[-1] == ("on" if on_ else "off"):
@@ -102,6 +108,8 @@ def case(what, do, t=20, locks=1, line=True):
     f = shot("ends-" + re.sub(r"[^a-z0-9]+", "-", what.lower())[:60], ":0")
     red = sum(abs(x - y) for x, y in zip(mostly(f)[0], RED)) < 40
     times, more = signals() - a, lines()[b:]
+    if not re.search(r"session from .* ended|going|stopp|Stopp", H["proc"].text()[n:]) and H["proc"].alive():
+        check(False, f"{what}: the session ended at all", H["proc"].text()[n:][-300:])
     ok = (bool(got) and red and times == 1) if locks else (not got and not red and times == 0)
     check(ok, f"{what}: {'locked, once' if locks else 'not locked'}", (f"{took} s", f"asked {times} times", "the lock is in the picture" if red else "no lock in the picture", H["proc"].text()[n:][-400:]))
     if line:
@@ -214,6 +222,14 @@ class Going:
         check(code == 0 and took <= t and "panicked" not in self.p.text()[-3000:], f"{what}: it goes within {t} s, in order", (f"{took:.1f} s", f"code {code}", self.p.text()[-300:]))
 
 
+class OldWin(Win):
+    """The window of 0.1.2, which has its buttons elsewhere."""
+
+    def tool(self, which, without=(), wait=0.8):
+        have = [t for t in self.TOOLS if t not in without]
+        self.click(self.geo()[2] / 2 + (have.index(which) - (len(have) - 1) / 2) * 38, 70, wait=wait)
+
+
 def quit_by_menu():
     """What a panel does when Quit is chosen in the icon's menu."""
     e = dict(os.environ, **BUS)
@@ -252,7 +268,7 @@ def ended_at_the_host():
             h.click_text(word)
     h.shot("ends-permissions-taken")
     note("the words of the page", text_of(f)[:600])
-    case("the permission to type and to act taken away", lambda: w.tool("disconnect", without=("keyboard", "actions"), wait=1), 8, 0)
+    case("the permission to type and to act taken away", lambda: w.tool("disconnect", without=("keyboard",), wait=1), 8, 0)
     w.p.kill()
     unlock()
     time.sleep(3)
@@ -469,11 +485,13 @@ def with_012():
     # Today's host and a 0.1.2 visitor.
     the_host("window")
     use(H["old"])
-    w = Win("old-visitor", H["vd"])
+    w = OldWin("old-visitor", H["vd"])
     w.connect(H["id"])
     w.tool("keyboard")
+    w.shot("ends-old-visitor-menu")
     w.click_text("when the session ends")
     w.key("Escape")
+    w.shot("ends-old-visitor-ticked")
     time.sleep(8)
     check("ended" not in H["proc"].text()[-600:] and w.p.alive(), "a 0.1.2 visitor: the session stays up with the line ticked", H["proc"].text()[-400:])
     case("a 0.1.2 visitor, Disconnect pressed", lambda: w.tool("disconnect", wait=1))

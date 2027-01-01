@@ -22,10 +22,6 @@
    "run": "python3 tools/live/lin_rules.py"
   },
   {
-   "name": "lin-seen",
-   "run": "python3 tools/live/lin_seen.py"
-  },
-  {
    "name": "lin-headless",
    "run": "python3 tools/live/lin_headless.py"
   },
@@ -100,6 +96,14 @@
   {
    "name": "lin-ends-old",
    "run": "python3 tools/live/lin_ends.py +old +service"
+  },
+  {
+   "name": "lin-seen",
+   "run": "python3 tools/live/lin_seen.py -follow_one_above_the_other -a_desktop_scaled_to_twice"
+  },
+  {
+   "name": "lin-seen-follow",
+   "run": "python3 tools/live/lin_seen.py begin follow_the_window_in_front follow_side_by_side follow_one_above_the_other a_desktop_scaled_to_twice"
   }
  ],
  "windows": [

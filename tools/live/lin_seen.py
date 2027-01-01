@@ -118,6 +118,85 @@ def follow_side_by_side():
 
 
 @part
+def follow_one_above_the_other():
+    v, a, b = H["v"], H["one"], H["two"]
+    two = [(0, "1920x1080", "0x0"), (1, "1280x1024", "0x1080")]
+    plug(H["d"], *two)
+    L.H["layout"], L.H["spots"] = two, L.paint(two)
+    for w, y in ((a, 150), (b, 1300)):
+        on(H["d"], ["xdotool", "windowmove", w, "200", str(y)])
+    front(a)
+    time.sleep(4)
+    further_down("Follow remote window focus")
+    v.key("Escape")
+    time.sleep(1)
+    for w, i, where_ in ((b, 1, "lower"), (a, 0, "upper"), (b, 1, "lower"), (a, 0, "upper")):
+        front(w)
+        ok = until(lambda: L.shown(v) == i, 8)
+        check(ok, f"two displays one above the other: the window in front is on the {where_} one, which is shown", (L.shown(v), on(H["d"], "xwininfo -id " + w + " | grep -i 'upper-left\\|width'")[1]))
+    further_down("Follow remote window focus")
+    v.key("Escape")
+
+
+@part
+def a_desktop_scaled_to_twice():
+    """Displays side by side and everything drawn at twice the size (Xft.dpi 192, as GNOME and others set it)."""
+    v, a, b = H["v"], H["one"], H["two"]
+    two = [(0, "1920x1080", "0x0"), (1, "1280x1024", "1920x0")]
+    plug(H["d"], *two)
+    for w, x in ((a, 200), (b, 2100)):
+        on(H["d"], ["xdotool", "windowmove", w, str(x), "150"])
+    L.H["layout"], L.H["spots"] = two, L.paint(two)
+    home = lambda: on(H["d"], ["xdotool", "mousemove", "500", "500"])
+    for dpi in (96, 144, 192):
+        on(H["d"], f"printf 'Xft.dpi:\\t{dpi}\\n' | xrdb -load; xrdb -query")
+        what = f"at {dpi * 100 // 96} %"
+        H["p"].stop()
+        H["p"], H["id"] = host("host", **H["env"])
+        v.p.kill()
+        v = H["v"] = Win("visitor", v.d, PULSE_SERVER=H["ps"]["vis"])
+        home()
+        front(a)
+        v.connect(H["id"])
+        time.sleep(3)
+        v.shot(f"seen-scaled-{dpi}")
+        c = visitor("w", H["id"], "--move", "800,600", "--wait", "2", "--snapshot", OUT / f"seen-scaled-{dpi}-snap.png", log=f"w-{dpi}")
+        c.wait_for("connected;", 15)
+        time.sleep(2)
+        at = on(H["d"], "xdotool getmouselocation")[1]
+        c.done(20)
+        f = OUT / f"seen-scaled-{dpi}-snap.png"
+        note(f"{what}: the picture's size", image(f).size if f.exists() else None)
+        check("x:800 y:600" in at, f"{what}: the visitor's pointer lands where it points", at)
+        home()
+        time.sleep(1)
+        further_down("Follow remote cursor")
+        v.key("Escape")
+        time.sleep(1.5)
+        for x, i, where_ in ((2500, 1, "right"), (700, 0, "left"), (1700, 0, "left, near its right edge"), (2000, 1, "right, near its left edge"), (300, 0, "left")):
+            on(H["d"], ["xdotool", "mousemove", str(x), "400"])
+            ok = until(lambda: L.shown(v) == i, 6)
+            check(ok, f"{what}, follow the cursor: it is on the {where_} display, which is shown", L.shown(v))
+        further_down("Follow remote cursor")
+        v.key("Escape")
+        further_down("Follow remote window focus")
+        v.key("Escape")
+        time.sleep(1.5)
+        for w, i, where_ in ((b, 1, "right"), (a, 0, "left"), (b, 1, "right"), (a, 0, "left")):
+            front(w)
+            ok = until(lambda: L.shown(v) == i, 6)
+            check(ok, f"{what}, follow the window in front: it is on the {where_} display, which is shown", L.shown(v))
+        further_down("Follow remote window focus")
+        v.key("Escape")
+    on(H["d"], "printf 'Xft.dpi:\\t96\\n' | xrdb -load")
+    H["p"].stop()
+    H["p"], H["id"] = host("host", **H["env"])
+    v.p.kill()
+    v = H["v"] = Win("visitor", v.d, PULSE_SERVER=H["ps"]["vis"])
+    v.connect(H["id"])
+
+
+@part
 def the_other_computers_sound_off():
     v = H["v"]
     V.tone("host", 440).stop()
