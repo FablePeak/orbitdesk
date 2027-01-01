@@ -1350,6 +1350,11 @@ fn a_folder_not_listed_fails_the_command_line() {
 /// A host that hands this computer's screen, keys, clipboard and sound to
 /// nobody, with a visitor on the line.
 fn visited(kind: SessionKind) -> (CoreRef, std::sync::mpsc::Receiver<()>, CoreRef, Handle) {
+    visited_by(kind, |_, address| address)
+}
+
+/// `visited`, calling the address `way` makes of the host's.
+fn visited_by(kind: SessionKind, way: impl FnOnce(&CoreRef, String) -> String) -> (CoreRef, std::sync::mpsc::Receiver<()>, CoreRef, Handle) {
     let host = host_apart();
     {
         let mut state = host.state.lock().unwrap();
@@ -1362,6 +1367,7 @@ fn visited(kind: SessionKind) -> (CoreRef, std::sync::mpsc::Receiver<()>, CoreRe
         };
     }
     let (address, done) = serving(&host);
+    let address = way(&host, address);
     let password = host.state.lock().unwrap().otp.clone();
     let visitor = visitor_apart();
     let handle = crate::controller::start(visitor.clone(), address, password, kind, false, || {});
@@ -1381,6 +1387,46 @@ fn hang(visitor: &CoreRef) -> std::sync::mpsc::Sender<()> {
     wake
 }
 
+/// A way to `address` that passes `room` bytes on from there and then stops
+/// reading, with little room of its own, until it is sent the word: whoever
+/// is there is stuck, however much a computer's sockets would take. Says when
+/// it has stopped.
+fn narrow_way(rt: tokio::runtime::Handle, address: String, room: usize) -> (String, std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let here = listener.local_addr().unwrap().to_string();
+    let (stopped, has_stopped) = std::sync::mpsc::channel();
+    let (go_on, word) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut near, _) = listener.accept().unwrap();
+        let far = rt.block_on(async {
+            let socket = tokio::net::TcpSocket::new_v4()?;
+            socket.set_recv_buffer_size(64 << 10)?;
+            socket.connect(address.parse().unwrap()).await?.into_std()
+        });
+        let mut far = far.unwrap();
+        far.set_nonblocking(false).unwrap();
+        let (mut from, mut to) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+        std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+        let mut buf = [0u8; 16 << 10];
+        let mut passed = 0;
+        let mut waited = false;
+        loop {
+            if passed >= room && !waited {
+                let _ = stopped.send(());
+                let _ = word.recv_timeout(Duration::from_secs(60));
+                waited = true;
+            }
+            match far.read(&mut buf) {
+                Ok(n) if n > 0 && near.write_all(&buf[..n]).is_ok() => passed += n,
+                _ => break,
+            }
+        }
+        let _ = near.shutdown(std::net::Shutdown::Both);
+    });
+    (here, has_stopped, go_on)
+}
+
 /// One who stops reading in the middle of a download is still disconnected at
 /// once, and the link to them doesn't stay for as long as they hang.
 #[test]
@@ -1389,13 +1435,19 @@ fn the_host_disconnects_one_who_hangs_in_a_download() {
     std::fs::create_dir_all(&folder).unwrap();
     let big = folder.join("big");
     std::fs::File::create(&big).unwrap().set_len(64 << 20).unwrap();
-    let (host, done, visitor, handle) = visited(SessionKind::FileTransfer);
+    // 4 MB of the 64 get through, and the rest has nowhere to go.
+    let mut way = None;
+    let (host, done, _visitor, handle) = visited_by(SessionKind::FileTransfer, |host, address| {
+        let (address, stopped, go_on) = narrow_way(host.rt.clone(), address, 4 << 20);
+        way = Some((stopped, go_on));
+        address
+    });
+    let (stopped, go_on) = way.unwrap();
     let local_dir = folder.join("there");
     std::fs::create_dir_all(&local_dir).unwrap();
     handle.files.send(FileCmd::Download { xfer: 1, remote: big.display().to_string(), local_dir }).ok().unwrap();
-    heard_from(&handle, |e| matches!(e, Event::Transfer { .. }).then_some(()));
-    let wake = hang(&visitor);
-    // The buffers between the two fill up.
+    stopped.recv_timeout(Duration::from_secs(20)).expect("the download never got under way");
+    // What little room there is fills up.
     std::thread::sleep(Duration::from_secs(1));
 
     host.state.lock().unwrap().incoming[0].disconnect();
@@ -1404,7 +1456,7 @@ fn the_host_disconnects_one_who_hangs_in_a_download() {
 
     // Long after the time a goodbye has: the link was dropped without one.
     std::thread::sleep(Duration::from_secs(7));
-    drop(wake);
+    go_on.send(()).unwrap();
     let end = Instant::now() + Duration::from_secs(20);
     let why = loop {
         let event = handle.events.recv_timeout(end.saturating_duration_since(Instant::now()));
