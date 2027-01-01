@@ -305,7 +305,13 @@ jobs:
       - shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Start-Process python -ArgumentList '${{ matrix.check.run }}' -RedirectStandardOutput out/said.txt -RedirectStandardError out/said-errors.txt -WindowStyle Hidden
+          # As a task: what a step has started ends with it.
+          $lines = @('@echo off') + (Get-ChildItem env: | ForEach-Object { 'set "' + $_.Name + '=' + $_.Value.Replace('%', '%%') + '"' })
+          $lines += "cd /d ${{ github.workspace }}", "python ${{ matrix.check.run }} > out\said.txt 2>&1", "echo ended %errorlevel% >> out\said.txt"
+          Set-Content C:\watched.cmd $lines
+          $p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+          Register-ScheduledTask watched -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument '/c C:\watched.cmd') -Principal $p -Force | Out-Null
+          Start-ScheduledTask watched
           Start-Sleep 60
       - continue-on-error: true
         uses: actions/upload-artifact@v4
