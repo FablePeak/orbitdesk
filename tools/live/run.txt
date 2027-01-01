@@ -1,2 +1,3 @@
-mac-release
-mac-release-15
+mac-letters-intel
+mac-release-intel
+mac-input-intel
