@@ -1567,8 +1567,8 @@ fn a_permission_taken_back_works_though_the_visitor_hangs() {
 }
 
 /// A window that can't be drawn any more (the display adapter went and came
-/// back) gives way to a new one showing the same; when that one can't be drawn
-/// either, the program starts again.
+/// back) gives way to a new one showing the same; when a few new ones can't be
+/// drawn either, the program starts again.
 #[test]
 fn a_window_that_cannot_be_drawn_is_replaced() {
     let core = core(NOWHERE, |_| {});
@@ -1581,13 +1581,15 @@ fn a_window_that_cannot_be_drawn_is_replaced() {
         app.wait(Duration::from_millis(1500)).unwrap();
         app.settle();
     };
+    for made in 1..=3 {
+        stuck(&mut app);
+        assert_eq!(app.window_ids().unwrap(), [format!("main-again{made}")]);
+        // Still in Settings.
+        app.wait_for("text:Security").unwrap();
+        assert!(!core.state.lock().unwrap().restarted);
+    }
     stuck(&mut app);
-    assert_eq!(app.window_ids().unwrap(), ["main-again1"]);
-    // Still in Settings.
-    app.wait_for("text:Security").unwrap();
-    assert!(!core.state.lock().unwrap().restarted);
-    stuck(&mut app);
-    assert!(core.state.lock().unwrap().restarted, "a second time soon after didn't start again");
+    assert!(core.state.lock().unwrap().restarted, "new windows that didn't help didn't start it again");
 }
 
 /// The app's own terminal, from the Home page to the shell's prompt and back.
