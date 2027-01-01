@@ -742,18 +742,43 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
     let mut typed_by = tokio::time::Instant::now();
     let wait: u64 = flag(args, "--wait").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(30 + wait);
+    // Only a session with a screen has a picture to record or to save.
+    let pictured = matches!(kind, SessionKind::Control | SessionKind::View | SessionKind::Camera);
+    let wants_picture = record || snapshot.is_some();
+    let no_picture = match (record, snapshot.is_some()) {
+        (true, true) => "nothing was recorded or saved: no picture came from the other computer (is its display asleep?)",
+        (true, false) => "nothing was recorded: no picture came from the other computer (is its display asleep?)",
+        _ => "no snapshot was saved: no picture came from the other computer (is its display asleep?)",
+    };
+    // How long a picture that was asked for has to come.
+    let picture_by = tokio::time::Instant::now() + Duration::from_secs(if cfg!(test) { 5 } else { 30 } + wait);
+    // Where this side records to.
+    let mut recording: Option<std::path::PathBuf> = None;
     let events = h.events;
     loop {
-        if tokio::time::Instant::now() > deadline.max(typed_by) {
+        let waiting = wants_picture && pictured && frames == 0;
+        let now = tokio::time::Instant::now();
+        let too_long = waiting && pending == 0 && now > picture_by;
+        if too_long || now > deadline.max(typed_by) {
+            // Closing takes a recording that got no picture away with it.
+            let _ = h.to_host.send(Msg::Bye("done".into()));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if waiting && pending == 0 {
+                bail!("{}", failed.unwrap_or(no_picture));
+            }
             bail!("timed out");
         }
-        if pending == 0 && finish_at.or(done_without_a_picture).is_some_and(|t| tokio::time::Instant::now() > t.max(typed_by)) {
+        if pending == 0 && !waiting && finish_at.or(done_without_a_picture).is_some_and(|t| now > t.max(typed_by)) {
             if let (Some(path), Some(c)) = (&snapshot, &canvas) {
                 c.save(path)?;
                 println!("saved {path}");
             }
             h.to_host.send(Msg::Bye("done".into()))?;
             tokio::time::sleep(Duration::from_millis(300)).await;
+            // A recording is there only if a picture came for it.
+            if (wants_picture && frames == 0) || (record && !recording.as_ref().is_some_and(|f| f.exists())) {
+                failed.get_or_insert(no_picture);
+            }
             if let Some(what) = failed {
                 bail!("{what}");
             }
@@ -952,9 +977,15 @@ async fn headless_connect(core: core::CoreRef, args: &[String]) -> Result<()> {
             },
             controller::Event::Tunnels(n) => println!("{n} tunnel connection(s) open"),
             controller::Event::Recording { on, file, error } => match (on, file, error) {
-                (_, _, Some(e)) => println!("can't record: {e}"),
-                (true, Some(f), _) => println!("recording to {}", f.display()),
-                (false, Some(f), _) => println!("recording saved: {}", f.display()),
+                (_, _, Some(e)) => {
+                    failed = Some("the session couldn't be recorded");
+                    println!("can't record: {e}");
+                }
+                (true, Some(f), _) => {
+                    println!("recording to {}", f.display());
+                    recording = Some(f);
+                }
+                (false, Some(f), _) if f.exists() => println!("recording saved: {}", f.display()),
                 _ => {}
             },
             controller::Event::HostRecording(on) => println!("the other computer {} this session", if on { "records" } else { "stopped recording" }),

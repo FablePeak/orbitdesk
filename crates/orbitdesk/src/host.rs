@@ -5,7 +5,10 @@ use anyhow::{anyhow, bail, Result};
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::atomic::Ordering,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, OnceLock,
+    },
     time::{Duration, Instant},
 };
 use orbitdesk_proto::{
@@ -14,7 +17,7 @@ use orbitdesk_proto::{
     rendezvous::{AuditEvent, Controller, RelayInfo, ToServer},
     transport,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tracing::{info, warn};
 
 const MAX_FAILURES_PER_MINUTE: usize = 5;
@@ -22,6 +25,84 @@ const MAX_FAILURES_PER_MINUTE: usize = 5;
 const ASK_SECONDS: u64 = 60;
 const MAX_TRIES: u32 = 3;
 const NO_FILES: &str = "file transfer isn't allowed in this session";
+/// How long a goodbye has to be read before the link is dropped.
+const GOODBYE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+
+/// The way to the other computer. A task of its own sends: they may stop
+/// reading, and the session still does what the person here says.
+struct Out {
+    queue: mpsc::UnboundedSender<Msg>,
+    /// Messages not sent whole yet.
+    unsent: Arc<AtomicUsize>,
+    /// Told after each one is.
+    sent: Arc<Notify>,
+    /// Why the task stopped sending.
+    why: Arc<OnceLock<String>>,
+    /// Only goodbyes still go.
+    ending: Arc<AtomicBool>,
+    task: Writer,
+}
+
+/// The task that sends. It goes when the session does, whoever has not read.
+struct Writer(tokio::task::JoinHandle<Option<transport::SecureSink>>);
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl Out {
+    fn start(mut tx: transport::SecureSink) -> Out {
+        let (queue, mut waiting) = mpsc::unbounded_channel::<Msg>();
+        let unsent = Arc::new(AtomicUsize::new(0));
+        let sent = Arc::new(Notify::new());
+        let why = Arc::new(OnceLock::new());
+        let ending = Arc::new(AtomicBool::new(false));
+        let task = tokio::spawn({
+            let (unsent, sent, why, ending) = (unsent.clone(), sent.clone(), why.clone(), ending.clone());
+            async move {
+                while let Some(m) = waiting.recv().await {
+                    if ending.load(Ordering::Acquire) && !matches!(m, Msg::Bye(_)) {
+                        continue;
+                    }
+                    if let Err(e) = tx.send(&m).await {
+                        let _ = why.set(format!("{e:#}"));
+                        return None;
+                    }
+                    unsent.fetch_sub(1, Ordering::AcqRel);
+                    sent.notify_one();
+                }
+                Some(tx)
+            }
+        });
+        Out { queue, unsent, sent, why, ending, task: Writer(task) }
+    }
+
+    /// Puts `m` in line. Never waits.
+    fn send(&self, m: Msg) -> Result<()> {
+        self.unsent.fetch_add(1, Ordering::AcqRel);
+        self.queue.send(m).map_err(|_| self.error())
+    }
+
+    fn unsent(&self) -> usize {
+        self.unsent.load(Ordering::Acquire)
+    }
+
+    fn error(&self) -> anyhow::Error {
+        anyhow!("{}", self.why.get().map_or("closed", String::as_str))
+    }
+
+    /// Drops what still waits, says `last` and gives the link back; or drops
+    /// the link, when they haven't read that far in time.
+    async fn goodbye(self, last: Msg) -> Option<transport::SecureSink> {
+        self.ending.store(true, Ordering::Release);
+        let _ = self.queue.send(last);
+        let Out { queue, mut task, .. } = self;
+        drop(queue);
+        tokio::time::timeout(GOODBYE, &mut task.0).await.ok()?.ok().flatten()
+    }
+}
 
 /// Where this computer's numbers for the copied files it sends start.
 const HOST_COPIES: u32 = 0xC000_0000;
@@ -586,9 +667,9 @@ async fn serve(
             Err(err) => warn!("can't record the session with {who}: {err:#}"),
         }
     }
-    let mut tx = e.tx;
+    let out = Out::start(e.tx);
     if rec.is_some() {
-        tx.send(&Msg::HostRecording(true)).await?;
+        out.send(Msg::HostRecording(true))?;
     }
     // Sound: captured while the controller listens or this computer records.
     let (audio_tx, mut audio_rx) = mpsc::channel::<Vec<u8>>(32);
@@ -614,7 +695,7 @@ async fn serve(
                         audio_failed = true;
                         info!("no sound for {who}: {err:#}");
                         if want_audio {
-                            tx.send(&Msg::AudioUnavailable(format!("{err:#}"))).await?;
+                            out.send(Msg::AudioUnavailable(format!("{err:#}")))?;
                         }
                     }
                 }
@@ -628,7 +709,7 @@ async fn serve(
         () => {{
             let perms = *live.lock().unwrap();
             for m in stop_transfers(perms, &mut downloads, &mut uploads, &mut clip_in) {
-                tx.send(&m).await?;
+                out.send(m)?;
             }
         }};
     }
@@ -642,22 +723,22 @@ async fn serve(
             if !perms.privacy && privacy_on.take().is_some() {
                 // The person here turned privacy mode off.
                 flag(&|i| i.privacy = false);
-                tx.send(&Msg::PrivacyState { on: false, error: Some("the person at that computer turned privacy mode off".into()) }).await?;
+                out.send(Msg::PrivacyState { on: false, error: Some("the person at that computer turned privacy mode off".into()) })?;
             }
             if (!perms.block_input || !perms.input) && blocked.take().is_some() {
                 // The person here took the permission away.
                 flag(&|i| i.blocked = false);
-                tx.send(&Msg::ActionDone { action: RemoteAction::BlockInputOff, error: Some("the person at that computer unblocked their mouse and keyboard".into()) }).await?;
+                out.send(Msg::ActionDone { action: RemoteAction::BlockInputOff, error: Some("the person at that computer unblocked their mouse and keyboard".into()) })?;
             }
             if !perms.terminal && shell.take().is_some() {
                 // The person here turned the terminal off.
                 term_rx = mpsc::channel(1).1;
-                tx.send(&Msg::TermExit { code: None, error: Some("the person at that computer turned the terminal off".into()) }).await?;
+                out.send(Msg::TermExit { code: None, error: Some("the person at that computer turned the terminal off".into()) })?;
             }
             if !perms.tunnel && !tunnels.is_empty() {
                 // The person here turned tunnels off.
                 for id in tunnels.close_all() {
-                    tx.send(&Msg::TunnelClose { id }).await?;
+                    out.send(Msg::TunnelClose { id })?;
                 }
             }
             // Files under way, and copied files when the clipboard goes too.
@@ -667,7 +748,7 @@ async fn serve(
             if !perms.audio && calling {
                 voice = None;
                 flag(&|i| i.call = crate::core::Call::None);
-                tx.send(&Msg::VoiceState { on: false, error: Some("voice calls aren't allowed in this session".into()) }).await?;
+                out.send(Msg::VoiceState { on: false, error: Some("voice calls aren't allowed in this session".into()) })?;
             }
             // Sound is captured while it may be sent, and again once it may.
             update_audio!();
@@ -687,7 +768,7 @@ async fn serve(
             let all = tokio::task::spawn_blocking(|| (0..capture::displays().len()).filter_map(|i| crate::resolution::modes(i).map(|m| (i, m))).collect::<Vec<_>>()).await?;
             for (i, m) in all {
                 if m.list.len() > 1 {
-                    tx.send(&Msg::Resolutions { display: i as u8, current: m.current, list: m.list }).await?;
+                    out.send(Msg::Resolutions { display: i as u8, current: m.current, list: m.list })?;
                 }
             }
         }
@@ -711,9 +792,15 @@ async fn serve(
         let mut print_check = tokio::time::interval(Duration::from_secs(1));
         let mut print_seen = None;
         loop {
+            // One message on its way at a time: what is read or captured for
+            // the next waits its turn. What they send is heard meanwhile, as
+            // long as the answers to it don't pile up.
+            let (free, room) = (out.unsent() == 0, out.unsent() < 64);
             tokio::select! {
                 _ = cancel.notified() => break,
-                _ = print_check.tick(), if printing => {
+                _ = out.queue.closed() => return Err(out.error()),
+                _ = out.sent.notified(), if !free => {}
+                _ = print_check.tick(), if printing && free => {
                     if live.lock().unwrap().printer {
                         let mut seen = print_seen.take();
                         let (job, seen) = tokio::task::spawn_blocking(move || (crate::printer::take_job(&mut seen), seen)).await?;
@@ -722,7 +809,7 @@ async fn serve(
                             Some(Ok(data)) => {
                                 info!("sending a print job ({} KB) to {who}", data.len() >> 10);
                                 audit(AuditEvent::Action { session: session.to_string(), action: "remote_print".into(), error: None });
-                                tx.send(&Msg::PrintJob { name: "Print".into(), data }).await?;
+                                out.send(Msg::PrintJob { name: "Print".into(), data })?;
                             }
                             Some(Err(e)) => warn!("remote printer: {e:#}"),
                             None => {}
@@ -732,7 +819,7 @@ async fn serve(
                 _ = idle_check.tick(), if idle.is_some() => {
                     if idle.is_some_and(|d| last_active.elapsed() >= d) {
                         info!("closing the session with {who}: no activity for {} minutes", cfg.idle_minutes);
-                        let _ = tx.send(&Msg::Bye(format!("closed after {} minutes without activity", cfg.idle_minutes))).await;
+                        let _ = out.send(Msg::Bye(format!("closed after {} minutes without activity", cfg.idle_minutes)));
                         break;
                     }
                 }
@@ -775,21 +862,22 @@ async fn serve(
                             flag(&|i| i.call = crate::core::Call::None);
                         }
                     }
-                    tx.send(&m).await?;
-                    if let Msg::Perms(_) = m {
+                    let took_back = matches!(m, Msg::Perms(_));
+                    out.send(m)?;
+                    if took_back {
                         take_back!();
                     }
                 }
-                Some(p) = voice_rx.recv() => if voice.is_some() { tx.send(&Msg::Voice(p)).await? },
-                Some(ev) = term_rx.recv() => match ev {
-                    crate::term::Ev::Data(d) => tx.send(&Msg::TermData(d)).await?,
+                Some(p) = voice_rx.recv(), if free => if voice.is_some() { out.send(Msg::Voice(p))? },
+                Some(ev) = term_rx.recv(), if free => match ev {
+                    crate::term::Ev::Data(d) => out.send(Msg::TermData(d))?,
                     crate::term::Ev::Exit(code) => {
                         info!("the terminal for {who} ended ({code:?})");
                         shell = None;
-                        tx.send(&Msg::TermExit { code, error: None }).await?;
+                        out.send(Msg::TermExit { code, error: None })?;
                     }
                 },
-                Some(m) = fs_rx.recv() => {
+                Some(m) = fs_rx.recv(), if free => {
                     stop_files!();
                     // What a stopped download had already read goes nowhere.
                     if let Msg::FileStart { xfer, .. } | Msg::FileChunk { xfer, .. } | Msg::FileEnd { xfer } | Msg::TransferDone { xfer, .. } = &m {
@@ -801,18 +889,18 @@ async fn serve(
                         downloads.remove(xfer);
                         if let Some(e) = error { info!("download {xfer} by {who} failed: {e}") }
                     }
-                    tx.send(&m).await?
+                    out.send(m)?
                 }
-                Some(c) = async { match clip.as_mut() { Some(c) => c.rx.recv().await, None => std::future::pending().await } } => {
+                Some(c) = async { match clip.as_mut() { Some(c) => c.rx.recv().await, None => std::future::pending().await } }, if free => {
                     use crate::clipboard::Content;
                     let perms = *live.lock().unwrap();
                     if perms.clipboard {
                         match c {
-                            Content::Text(t) => tx.send(&Msg::Clipboard(t)).await?,
+                            Content::Text(t) => out.send(Msg::Clipboard(t))?,
                             Content::Image(png) => {
                                 let n = png.len().div_ceil(crate::clipboard::IMAGE_CHUNK);
                                 for (i, part) in png.chunks(crate::clipboard::IMAGE_CHUNK).enumerate() {
-                                    tx.send(&Msg::ClipboardImage { png: part.to_vec(), more: i + 1 < n }).await?;
+                                    out.send(Msg::ClipboardImage { png: part.to_vec(), more: i + 1 < n })?;
                                 }
                             }
                             Content::Files(paths) if perms.file_transfer => {
@@ -828,7 +916,7 @@ async fn serve(
                                     for p in &paths {
                                         let _ = to_server.send(ToServer::Audit(AuditEvent::File { session: session.to_string(), path: p.display().to_string(), size, upload: false, clipboard: true }));
                                     }
-                                    tx.send(&Msg::ClipboardFiles { xfer }).await?;
+                                    out.send(Msg::ClipboardFiles { xfer })?;
                                     let progress = std::sync::Arc::new(crate::files::Progress::default());
                                     downloads.insert(xfer, progress.clone());
                                     let fs_tx = fs_tx.clone();
@@ -839,43 +927,43 @@ async fn serve(
                         }
                     }
                 }
-                Some(ev) = tunnel_rx.recv() => {
+                Some(ev) = tunnel_rx.recv(), if free => {
                     use crate::tunnel::Ev;
                     match ev {
                         Ev::Connected { id, stream } => {
                             if live.lock().unwrap().tunnel {
                                 tunnels.attach(id, stream);
-                                tx.send(&Msg::TunnelOpened { id }).await?;
+                                out.send(Msg::TunnelOpened { id })?;
                             } else {
-                                tx.send(&Msg::TunnelClose { id }).await?;
+                                out.send(Msg::TunnelClose { id })?;
                             }
                         }
                         Ev::Failed { id, error } => {
                             info!("tunnel {id} for {who} failed: {error}");
-                            tx.send(&Msg::TunnelClose { id }).await?;
+                            out.send(Msg::TunnelClose { id })?;
                         }
-                        Ev::Data { id, data } => tx.send(&Msg::TunnelData { id, data }).await?,
-                        Ev::Closed { id } => if tunnels.close(id) { tx.send(&Msg::TunnelClose { id }).await? },
+                        Ev::Data { id, data } => out.send(Msg::TunnelData { id, data })?,
+                        Ev::Closed { id } => if tunnels.close(id) { out.send(Msg::TunnelClose { id })? },
                         Ev::Incoming { .. } => {}
                     }
                 }
-                Some(p) = audio_rx.recv() => {
+                Some(p) = audio_rx.recv(), if free => {
                     if let Some(r) = rec.as_mut() {
                         r.audio(&p);
                     }
                     if want_audio && live.lock().unwrap().audio {
                         audio_seq = audio_seq.wrapping_add(1);
-                        tx.send(&Msg::Audio { seq: audio_seq, data: p }).await?;
+                        out.send(Msg::Audio { seq: audio_seq, data: p })?;
                     }
                 }
-                Some(d) = follow_rx.recv() => tx.send(&Msg::FollowDisplay(d)).await?,
+                Some(d) = follow_rx.recv(), if free => out.send(Msg::FollowDisplay(d))?,
                 Some((action, error)) = act_rx.recv() => {
                     audit(AuditEvent::Action { session: session.to_string(), action: crate::actions::name(action).into(), error: error.clone() });
-                    tx.send(&Msg::ActionDone { action, error }).await?;
+                    out.send(Msg::ActionDone { action, error })?;
                 }
                 // Only while capturing: a closed channel is always ready and
                 // would spin this loop (file transfer, tunnel and terminal sessions).
-                f = frame_rx.recv(), if capture_thread.is_some() => match f {
+                f = frame_rx.recv(), if capture_thread.is_some() && free => match f {
                     Some(f) => {
                         if let (Some(r), Msg::Frame { width, height, full, tiles, .. }) = (rec.as_mut(), &f) {
                             r.frame(*width, *height, *full, tiles);
@@ -883,11 +971,11 @@ async fn serve(
                                 ctl.force_full.store(true, Ordering::Release);
                             }
                         }
-                        tx.send(&f).await?
+                        out.send(f)?
                     }
                     None => if perms.view || perms.camera { bail!("capture stopped") },
                 },
-                m = rx.recv() => {
+                m = rx.recv(), if room => {
                     let Some(m) = m? else { break };
                     let perms = *live.lock().unwrap();
                     if !matches!(m, Msg::FrameAck { .. } | Msg::Ping(_) | Msg::Pong(_)) {
@@ -921,13 +1009,13 @@ async fn serve(
                                     ctl.relist.store(true, Ordering::Release);
                                     ctl.force_full.store(true, Ordering::Release);
                                     if let Some(m) = now {
-                                        tx.send(&Msg::Resolutions { display, current: m.current, list: m.list }).await?;
+                                        out.send(Msg::Resolutions { display, current: m.current, list: m.list })?;
                                     }
                                 }
                                 Err(e) => {
                                     warn!("{who}: changing display {} to {width}x{height}: {e:#}", i + 1);
                                     if let Some(m) = tokio::task::spawn_blocking(move || crate::resolution::modes(i)).await? {
-                                        tx.send(&Msg::Resolutions { display, current: m.current, list: m.list }).await?;
+                                        out.send(Msg::Resolutions { display, current: m.current, list: m.list })?;
                                     }
                                 }
                             }
@@ -966,7 +1054,7 @@ async fn serve(
                             audit(AuditEvent::Action { session: session.to_string(), action: crate::actions::name(a).into(), error: error.clone() });
                             flag(&|i| i.privacy = now);
                             ctl.force_full.store(true, Ordering::Release);
-                            tx.send(&Msg::PrivacyState { on: now, error }).await?;
+                            out.send(Msg::PrivacyState { on: now, error })?;
                         }
                         Msg::Action(a @ (RemoteAction::BlockInputOn | RemoteAction::BlockInputOff)) => {
                             let on = a == RemoteAction::BlockInputOn;
@@ -991,7 +1079,7 @@ async fn serve(
                             audit(AuditEvent::Action { session: session.to_string(), action: crate::actions::name(a).into(), error: error.clone() });
                             flag(&|i| i.blocked = now);
                             let state = if now { RemoteAction::BlockInputOn } else { RemoteAction::BlockInputOff };
-                            tx.send(&Msg::ActionDone { action: state, error }).await?;
+                            out.send(Msg::ActionDone { action: state, error })?;
                         }
                         Msg::Action(a) => {
                             let allowed = match a {
@@ -1001,7 +1089,7 @@ async fn serve(
                                 _ => perms.actions,
                             };
                             if !allowed {
-                                tx.send(&Msg::ActionDone { action: a, error: Some("that isn't allowed in this session".into()) }).await?;
+                                out.send(Msg::ActionDone { action: a, error: Some("that isn't allowed in this session".into()) })?;
                             } else if a == RemoteAction::CtrlAltDel && !crate::actions::ctrl_alt_del_is_sas() {
                                 // Typed as keys where there is no system service to do it for real.
                                 if let Some(inj) = &injector { inj.send(Msg::Action(a)) }
@@ -1030,7 +1118,7 @@ async fn serve(
                                 None
                             };
                             match error {
-                                Some(e) => tx.send(&Msg::ActionDone { action: RemoteAction::SwitchSides, error: Some(e.into()) }).await?,
+                                Some(e) => out.send(Msg::ActionDone { action: RemoteAction::SwitchSides, error: Some(e.into()) })?,
                                 None => {
                                     info!("{who} asks to switch sides");
                                     audit(AuditEvent::Action { session: session.to_string(), action: "switch_sides".into(), error: None });
@@ -1048,7 +1136,7 @@ async fn serve(
                                 None
                             };
                             match error {
-                                Some(e) => tx.send(&Msg::VoiceState { on: false, error: Some(e.into()) }).await?,
+                                Some(e) => out.send(Msg::VoiceState { on: false, error: Some(e.into()) })?,
                                 None if voice.is_none() => {
                                     info!("{who} asks for a voice call");
                                     flag(&|i| i.call = crate::core::Call::Ringing);
@@ -1143,10 +1231,10 @@ async fn serve(
                         }
                         // File transfer is off for this session: say so rather than go quiet.
                         Msg::Roots { req } | Msg::ListDir { req, .. } | Msg::Mkdir { req, .. } | Msg::Remove { req, .. } | Msg::Rename { req, .. } => {
-                            tx.send(&Msg::FsError { req, msg: NO_FILES.into() }).await?;
+                            out.send(Msg::FsError { req, msg: NO_FILES.into() })?;
                         }
                         Msg::Download { xfer, .. } | Msg::Upload { xfer, .. } => {
-                            tx.send(&Msg::TransferDone { xfer, error: Some(NO_FILES.into()) }).await?;
+                            out.send(Msg::TransferDone { xfer, error: Some(NO_FILES.into()) })?;
                         }
                         m @ (Msg::FileStart { .. } | Msg::FileChunk { .. } | Msg::FileEnd { .. } | Msg::TransferDone { .. }) => {
                             // Taken back while more of it was on the way.
@@ -1166,13 +1254,13 @@ async fn serve(
                                                 None => crate::clipboard::set_content(crate::clipboard::Content::Files(crate::clipboard::files_in(&dir))),
                                             }
                                         } else {
-                                            tx.send(&Msg::TransferDone { xfer, error }).await?;
+                                            out.send(Msg::TransferDone { xfer, error })?;
                                         }
                                     }
                                     crate::files::Received::Progress => {
                                         if let Some(e) = uploads.error(xfer) {
                                             if upload_failed.insert(xfer) {
-                                                tx.send(&Msg::FileError { xfer, msg: e.to_string() }).await?;
+                                                out.send(Msg::FileError { xfer, msg: e.to_string() })?;
                                             }
                                         }
                                     }
@@ -1184,10 +1272,20 @@ async fn serve(
                             let _ = to_server.send(ToServer::Audit(AuditEvent::Tunnel { session: session.to_string(), host: host.clone(), port }));
                             crate::tunnel::connect(id, host, port, tunnels.ev_tx.clone());
                         }
-                        Msg::TunnelOpen { id, .. } => tx.send(&Msg::TunnelClose { id }).await?,
+                        Msg::TunnelOpen { id, .. } => out.send(Msg::TunnelClose { id })?,
                         Msg::TunnelData { id, data } if perms.tunnel => {
-                            if !tunnels.data(id, data).await {
-                                tx.send(&Msg::TunnelClose { id }).await?;
+                            // What it goes to may have stopped reading.
+                            tokio::select! {
+                                taken = tunnels.data(id, data) => if !taken {
+                                    out.send(Msg::TunnelClose { id })?;
+                                },
+                                _ = cancel.notified() => break,
+                                // The message that closes the tunnels is on its way.
+                                _ = async {
+                                    while live.lock().unwrap().tunnel {
+                                        tokio::time::sleep(Duration::from_millis(50)).await;
+                                    }
+                                } => {}
                             }
                         }
                         Msg::TunnelClose { id } => {
@@ -1203,7 +1301,7 @@ async fn serve(
                                         info!("{who} opened a terminal");
                                         shell = Some(sh);
                                     }
-                                    Err(err) => tx.send(&Msg::TermExit { code: None, error: Some(format!("{err:#}")) }).await?,
+                                    Err(err) => out.send(Msg::TermExit { code: None, error: Some(format!("{err:#}")) })?,
                                 }
                             }
                         },
@@ -1214,7 +1312,7 @@ async fn serve(
                                 }
                             }
                         }
-                        Msg::Ping(n) => tx.send(&Msg::Pong(n)).await?,
+                        Msg::Ping(n) => out.send(Msg::Pong(n))?,
                         Msg::Bye(_) => break,
                         _ => {}
                     }
@@ -1234,7 +1332,9 @@ async fn serve(
     if let Some(r) = rec {
         let name = r.file_name();
         let (path, took) = r.finish();
-        info!("recording saved: {}", path.display());
+        if path.exists() {
+            info!("recording saved: {}", path.display());
+        }
         audit(AuditEvent::Recording { session: session.to_string(), file: name, seconds: took.as_secs(), start: false });
     }
     if !resized.is_empty() {
@@ -1256,11 +1356,11 @@ async fn serve(
     // hang up, on a task of its own: here, the session is over now.
     tokio::spawn(async move {
         // Both at once: they may not be reading while theirs goes unread.
-        let bye = async {
-            let _ = tx.send(&Msg::Bye("session ended".into())).await;
-        };
-        tokio::join!(bye, let_them_hang_up(&mut rx));
-        tx.close().await;
+        let bye = out.goodbye(Msg::Bye("session ended".into()));
+        let (tx, ()) = tokio::join!(bye, let_them_hang_up(&mut rx));
+        if let Some(mut tx) = tx {
+            let _ = tokio::time::timeout(GOODBYE, tx.close()).await;
+        }
     });
     if let Some(t) = capture_thread {
         let _ = tokio::task::spawn_blocking(move || t.join()).await;

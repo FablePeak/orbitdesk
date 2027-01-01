@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::testing::{
     APP_CODE, MAIL_CODE, NOWHERE, PASSWORD, controlled, core, go, host_apart, sign_in_server, sign_in_server_telling,
-    start,
+    start, visitor_apart,
 };
 use crate::config::{Accept, CodecPref, Config, Peer, ProxySetting, Verify};
 use crate::controller::{Event, FileCmd, Handle};
@@ -1276,6 +1276,42 @@ fn the_command_line_lists_a_folder_though_no_picture_comes() {
     done.recv_timeout(Duration::from_secs(10)).expect("the host never got done with it");
 }
 
+/// A recording or a snapshot no picture came for isn't there, and the command
+/// says so instead of that it is done.
+#[test]
+fn the_command_line_says_when_no_picture_came_to_record_or_save() {
+    // Away from this computer's videos.
+    let folder = std::env::temp_dir().join(format!("orbitdesk-no-picture-{}", std::process::id()));
+    std::env::set_var("ORBITDESK_RECORDINGS_DIR", &folder);
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.screen_asleep = true;
+        // This computer's keys, clipboard and sound stay out of it.
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions {
+            input: false,
+            clipboard: false,
+            audio: false,
+            ..crate::config::own_perms_default()
+        };
+    }
+    let (address, _done) = serving(&host);
+
+    let ran = command_line(&host, &[&address, "--record"]);
+    let why = ran.expect_err("nothing was recorded and the command didn't fail").to_string();
+    assert!(why.contains("nothing was recorded") && why.contains("no picture"), "{why}");
+    let left: Vec<_> = std::fs::read_dir(&folder).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+
+    let shot = folder.join("shot.png");
+    let ran = command_line(&host, &[&address, "--snapshot", &shot.display().to_string()]);
+    let why = ran.expect_err("nothing was saved and the command didn't fail").to_string();
+    assert!(why.contains("no snapshot was saved") && why.contains("no picture"), "{why}");
+    assert!(!shot.exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A transfer that didn't happen is a failure to whoever scripted it. (A
 /// terminal session is refused files, so none of this screen is shared.)
 #[test]
@@ -1296,6 +1332,108 @@ fn a_folder_not_listed_fails_the_command_line() {
     let ran = command_line(&host, &[&address, "--terminal", "exit", "--ls", "."]);
     let why = ran.expect_err("nothing was listed and the command didn't fail").to_string();
     assert!(why.contains("listed"), "{why}");
+}
+
+/// A host that hands this computer's screen, keys, clipboard and sound to
+/// nobody, with a visitor on the line.
+fn visited(kind: SessionKind) -> (CoreRef, std::sync::mpsc::Receiver<()>, CoreRef, Handle) {
+    let host = host_apart();
+    {
+        let mut state = host.state.lock().unwrap();
+        state.cfg.access_mode = crate::config::AccessMode::Custom;
+        state.cfg.own_perms = orbitdesk_proto::msg::Permissions {
+            input: false,
+            clipboard: false,
+            audio: false,
+            ..crate::config::own_perms_default()
+        };
+    }
+    let (address, done) = serving(&host);
+    let password = host.state.lock().unwrap().otp.clone();
+    let visitor = visitor_apart();
+    let handle = crate::controller::start(visitor.clone(), address, password, kind, false, || {});
+    heard_from(&handle, |e| matches!(e, Event::Connected { .. }).then_some(()));
+    (host, done, visitor, handle)
+}
+
+/// Stops everything of `visitor` until what is returned is dropped.
+fn hang(visitor: &CoreRef) -> std::sync::mpsc::Sender<()> {
+    let (wake, hung) = std::sync::mpsc::channel::<()>();
+    let (is, was) = std::sync::mpsc::channel();
+    visitor.rt.spawn(async move {
+        let _ = is.send(());
+        let _ = hung.recv_timeout(Duration::from_secs(60));
+    });
+    was.recv().unwrap();
+    wake
+}
+
+/// One who stops reading in the middle of a download is still disconnected at
+/// once, and the link to them doesn't stay for as long as they hang.
+#[test]
+fn the_host_disconnects_one_who_hangs_in_a_download() {
+    let folder = std::env::temp_dir().join(format!("orbitdesk-hung-download-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let big = folder.join("big");
+    std::fs::File::create(&big).unwrap().set_len(64 << 20).unwrap();
+    let (host, done, visitor, handle) = visited(SessionKind::FileTransfer);
+    let local_dir = folder.join("there");
+    std::fs::create_dir_all(&local_dir).unwrap();
+    handle.files.send(FileCmd::Download { xfer: 1, remote: big.display().to_string(), local_dir }).ok().unwrap();
+    heard_from(&handle, |e| matches!(e, Event::Transfer { .. }).then_some(()));
+    let wake = hang(&visitor);
+    // The buffers between the two fill up.
+    std::thread::sleep(Duration::from_secs(1));
+
+    host.state.lock().unwrap().incoming[0].disconnect();
+    done.recv_timeout(Duration::from_secs(5)).expect("Disconnect did nothing");
+    assert!(host.state.lock().unwrap().incoming.is_empty());
+
+    // Long after the time a goodbye has: the link was dropped without one.
+    std::thread::sleep(Duration::from_secs(7));
+    drop(wake);
+    let end = Instant::now() + Duration::from_secs(20);
+    let why = loop {
+        let event = handle.events.recv_timeout(end.saturating_duration_since(Instant::now()));
+        if let Event::Closed(why) = event.expect("the link is still up") {
+            break why;
+        }
+    };
+    assert_ne!(why, "session ended", "the goodbye waited for them all along");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Nor does a permission taken back wait for them to read.
+#[test]
+fn a_permission_taken_back_works_though_the_visitor_hangs() {
+    use std::io::{Read, Write};
+    let (host, _done, visitor, handle) = visited(SessionKind::Tunnel);
+    let target = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = target.local_addr().unwrap().port();
+    let forward = crate::tunnel::Forward { local_port: 0, host: "127.0.0.1".into(), port };
+    handle.tunnels.send(crate::controller::TunnelCmd::Add(forward)).ok().unwrap();
+    let local = heard_from(&handle, |e| match e {
+        Event::Forward { bound, .. } => bound,
+        _ => None,
+    });
+    let _through = std::net::TcpStream::connect(("127.0.0.1", local)).unwrap();
+    let (mut far, _) = target.accept().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let wake = hang(&visitor);
+    // What the tunnel leads to talks until nothing more is taken.
+    let mut talk = far.try_clone().unwrap();
+    std::thread::spawn(move || while talk.write_all(&[7; 64 * 1024]).is_ok() {});
+    std::thread::sleep(Duration::from_secs(1));
+
+    let session = host.state.lock().unwrap().incoming[0].session.clone();
+    host.set_perms(&session, orbitdesk_proto::msg::Permissions { tunnel: false, ..orbitdesk_proto::msg::Permissions::ALL });
+    far.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    match far.read(&mut [0]) {
+        Ok(0) => {}
+        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+        other => panic!("the tunnel stayed open: {other:?}"),
+    }
+    drop(wake);
 }
 
 /// The app's own terminal, from the Home page to the shell's prompt and back.
