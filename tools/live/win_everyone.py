@@ -738,7 +738,7 @@ if KIND == "msi":
         return until(lambda: config_of(service()).get("last_id"), 40, 1)
 
     def removed(what):
-        c = msi("new.msi" if version(ALL) == NEXT else "012.msi", do="/x")
+        c = msi(("new.msi" if version(ALL) == NEXT else "012.msi") if not (PUB / "kept.msi").exists() else "kept.msi", do="/x")
         s, left = service(), [x.name for x in PF.glob("*")] if PF.exists() else []
         check(c == 0 and not s and not left, f"{what}, removed: no service, no program", (c, s, left))
         sh("sc stop Orbitdesk & sc delete Orbitdesk", quiet=True)
@@ -820,11 +820,20 @@ if KIND == "msi":
     def product():
         return ps(r"Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall | ? { $p = Get-ItemProperty $_.PSPath; $p.DisplayName -like '*rbitdesk*' -and $p.WindowsInstaller -eq 1 } | % PSChildName", quiet=True)[1].strip()
 
-    def new_msi(*more):
+    def says_so(file, add=False):
+        """What the .msi has for REBOOT in its Property table; `add`: written into it."""
+        put = "$v = $d.OpenView('INSERT INTO `Property` (`Property`, `Value`) VALUES (''REBOOT'', ''ReallySuppress'')'); $v.Execute(); $v.Close(); $d.Commit(); " if add else ""
+        out = ps(f"$i = New-Object -ComObject WindowsInstaller.Installer; $d = $i.OpenDatabase('{file}', {1 if add else 0}); {put}" + "$v = $d.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''REBOOT'''); $v.Execute(); $r = $v.Fetch(); if ($r) { $r.StringData(1) }")[1]
+        return "ReallySuppress" in out
+
+    def new_msi(*more, file="new.msi"):
         V.clean()
         SYS.mkdir(parents=True, exist_ok=True)
         (SYS / "config.json").write_text(json.dumps(dict(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False)), encoding="utf-8")
-        c = msi("new.msi", *more)
+        if file == "kept.msi":
+            shutil.copy(PUB / "new.msi", PUB / file)
+            check(says_so(PUB / file, add=True), "REBOOT=ReallySuppress is in this copy of the .msi")
+        c = msi(file, *more)
         check(c == 0 and version(ALL) == NEXT, "the new .msi is installed", (c, version(ALL), service()))
 
     @part
@@ -838,7 +847,8 @@ if KIND == "msi":
         for with_service in (False, True):
             if TRY and TRY[0] != "01"[with_service]:
                 continue
-            new_msi("SERVICE=1" if with_service else "SERVICE=0")
+            # With a service there Windows restarts the machine at once, /norestart or not (see `watched`): tried with an .msi that says it may not.
+            new_msi("SERVICE=1" if with_service else "SERVICE=0", file="kept.msi" if with_service and not says_so(PUB / "new.msi") else "new.msi")
             before, code = service(), product()
             check(bool(before) == with_service and code.startswith("{"), "the service before the repairs", (before, code))
             tries = {"SERVICEWAS": f'SERVICE=1 SERVICEWAS="x --config-dir {mine}"', "SERVICEWAS, SERVICE=0": f'SERVICE=0 SERVICEWAS="x --config-dir {mine}"', "INSTALLFOLDER": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\"', "CONFIG": f'SERVICE=1 INSTALLFOLDER="{prog}\\\\" SERVICEWAS="x --config-dir {mine}"'}
@@ -846,9 +856,6 @@ if KIND == "msi":
                 if TRY and TRY[1] != str(k):
                     continue
                 what = f"repaired by an ordinary account, {n}, " + ("a service there" if with_service else "no service there")
-                if with_service:
-                    # Without it Windows restarts the machine at once, /norestart or not: see `watched`.
-                    more += " REBOOT=ReallySuppress"
                 c, out = said(f'start /wait msiexec /fa {code} /qn /norestart {more} /l*v "%USERPROFILE%\\repair.log"', 120)
                 time.sleep(8)
                 log = V.HOME / "repair.log"
@@ -940,8 +947,7 @@ if KIND == "msi":
         """The same repair, with one line more in the .msi: REBOOT=ReallySuppress in its Property table."""
         what = "a plain repair by an ordinary account while the service runs, the .msi says REBOOT=ReallySuppress itself"
         shutil.copy(PUB / "new.msi", PUB / "kept.msi")
-        c, out = ps("$i = New-Object -ComObject WindowsInstaller.Installer; $d = $i.OpenDatabase('" + str(PUB / "kept.msi") + "', 1); $v = $d.OpenView('INSERT INTO `Property` (`Property`, `Value`) VALUES (''REBOOT'', ''ReallySuppress'')'); $v.Execute(); $v.Close(); $d.Commit(); $v = $d.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''REBOOT'''); $v.Execute(); $v.Fetch().StringData(1)")
-        check("ReallySuppress" in out, "the line is in the .msi", (c, out[-300:]))
+        check(says_so(PUB / "kept.msi", add=not says_so(PUB / "new.msi")), "the line is in the .msi")
         be(PLAIN, "me")
         as_person("mkdir %USERPROFILE%\\mine", 60)
         V.clean()
