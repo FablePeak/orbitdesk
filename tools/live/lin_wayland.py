@@ -172,7 +172,7 @@ def begin():
     p = look("wayland-desktop")
     say("in front:", gnome("global.display.focus_window && global.display.focus_window.title"))
     check("Typed here" in text_of(p), "a program's window is on it (the check itself works)", (text_of(p)[:200], H["t"].text()[-300:]))
-    person("to 450 350", "click", "key 30")
+    person("to 450 350", "click", "key 30", "key 30", "key 30")
     ok = check(until(lambda: "a" in box(), 5), "the person's key arrives in it (the check itself works)", (repr(box()), (OUT / "person.log").read_text()[-300:], lines()))
     look("wayland-person")
     # Out of the way of GNOME's question.
@@ -216,9 +216,10 @@ def visit(name, answer=True):
             person(f"to {SIZE[0] // 2 + 250} {s[1]}", "click")
             time.sleep(0.8)
         look(f"{name}-ready")
-        if not click_words("Share", f"{name}-share", 4):
-            person("key 28")
-        time.sleep(1)
+        # White on blue isn't read: in line with the title, at the right.
+        q = where(f, "Remote Desktop") or (SIZE[0] // 2, 189)
+        person(f"to {SIZE[0] // 2 + 287} {q[1]}", "click")
+        time.sleep(1.5)
         look(f"{name}-after")
     t.join(40)
     return got

@@ -13,6 +13,7 @@ last = [None]
 
 
 def told(e):
+    print(e, flush=True)
     if str(e.type) in ("38", "MouseWheel"):
         log.write(f"wheel {e.delta} {e.x_root} {e.y_root}\n")
     elif e.num in (4, 5) and sys.platform != "win32":

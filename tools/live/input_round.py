@@ -120,8 +120,11 @@ def clicks_and_wheel():
     empty()
     LOG_AT = lambda: LOG.read_text(encoding="utf-8").splitlines()
     n = len(LOG_AT())
+    note("the person's own click was written down (the check itself works)", LOG_AT()[-4:])
     x, y = AT[0] + 250, AT[1] + 140
     h.do(f"move {x} {y}", wait=0.3)
+    if not WIN:
+        note("the pointer, and where it was sent", (on(HE.H["d"], "xdotool getmouselocation")[1].strip(), x, y))
     for b in ("left", "right", "middle"):
         h.do(f"down {b}", f"up {b}", wait=0.5)
     h.do("down left", "up left", "down left", "up left", wait=0.5)
@@ -169,14 +172,14 @@ def control_taken_and_given_back():
     empty()
     key_(h, *"one")
     check(still(6) == "one", "before: what the visitor types arrives", repr(box()))
-    h.do("key shift down", "down left", wait=0.6)
+    # Not a button as well: on Linux it would hold the pointer, and the person's click with it.
+    h.do("key shift down", wait=0.6)
     a = held()
-    check({"shift"} <= a, "the visitor holds Shift and the left button (the check itself works)", sorted(a))
-    # The person's own click lets the button go; Shift is the visitor's alone.
+    check({"shift"} <= a, "the visitor holds Shift (the check itself works)", sorted(a))
     switch()
     check(until(lambda: "shift" not in held(), 4, 0.3), "control taken away: what the visitor held is let go", sorted(held()))
     front()
-    h.do("key shift up", "up left", wait=0.2)
+    h.do("key shift up", wait=0.2)
     key_(h, *"two")
     h.do("text three")
     check(still(6) == "one", "and nothing of theirs arrives any more", repr(box()))
@@ -194,6 +197,7 @@ def a_text_cut_off():
     h = H["h"]
     long = VN * 25
     empty()
+    say("in the box before:", repr(box()))
     h.do("text " + long, wait=0)
     if not check(until(lambda: len(box()) > 60, 20, 0.1), "a text is being typed (the check itself works)", len(box())):
         return
