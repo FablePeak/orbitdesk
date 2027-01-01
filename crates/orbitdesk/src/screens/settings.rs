@@ -94,6 +94,14 @@ pub fn settings() -> View {
         section: signal(first),
         unlocked: signal(false),
     };
+    // The one looked at is left for the first there is once it is hidden.
+    effect(move || {
+        let cfg = store.cfg.get();
+        if page.section.get_untracked().hidden(&cfg) {
+            let first = Section::ALL.into_iter().find(|s| !s.hidden(&cfg)).unwrap_or(Section::About);
+            page.section.set(first);
+        }
+    });
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -137,14 +145,16 @@ fn locked() -> View {
 }
 
 fn sections(page: Page) -> impl IntoElement {
-    let cfg = page.store.cfg.get_untracked();
-    let shown: Vec<_> = Section::ALL.into_iter().filter(|s| !s.hidden(&cfg)).map(|s| (s, s.icon(), s.label())).collect();
-    ui::sections(
-        shown,
-        move || if super::shell::narrow() { Axis::Horizontal } else { Axis::Vertical },
-        move || page.section.get(),
-        move |s| page.section.set(s),
-    )
+    let cfg = page.store.cfg;
+    let offered = computed(move || cfg.with(|c| Section::ALL.into_iter().filter(|s| !s.hidden(c)).collect::<Vec<_>>()));
+    dynamic(move || {
+        ui::sections(
+            offered.get().into_iter().map(|s| (s, s.icon(), s.label())).collect(),
+            move || if super::shell::narrow() { Axis::Horizontal } else { Axis::Vertical },
+            move || page.section.get(),
+            move |s| page.section.set(s),
+        )
+    })
 }
 
 fn body(page: Page) -> impl IntoElement {
@@ -1645,6 +1655,11 @@ pub(super) fn change_id(store: Store, jobs: Jobs, toasts: ui::Toasts) -> (impl I
             return open.set(false);
         }
         if !store.may_change() {
+            return open.set(false);
+        }
+        // The organization can take the change away while this is open.
+        if store.cfg.with_untracked(|c| c.flag("disable-change-id")) {
+            toasts.say(t!("org.managed"));
             return open.set(false);
         }
         busy.set(true);

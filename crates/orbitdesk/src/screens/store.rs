@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use orbitdesk_proto::book::{Book, BookOp};
 use orbitdesk_proto::msg::SessionKind;
 
-use super::{Handle, browse::Browse, incoming::Person, job::Jobs, session, session::Sessions};
+use super::{Handle, browse::Browse, incoming::Person, job::Jobs, peers::Tab, session, session::Sessions};
 use crate::{
     books::Which,
     config::Config,
@@ -33,6 +33,29 @@ pub enum Place {
     SignIn,
     /// Reached from Settings; not on the rail.
     Recordings,
+}
+
+impl Place {
+    /// Whether the window has this place now: an organization hides some, and
+    /// a custom client that only takes sessions, or only opens them, has no
+    /// use for others.
+    pub fn there(self, cfg: &Config) -> bool {
+        match self {
+            Place::Home => true,
+            Place::Sessions | Place::Files => cfg.outgoing_allowed(),
+            Place::Incoming => !cfg.outgoing_only(),
+            Place::Settings => !cfg.settings_hidden(),
+            // It is reached from the General settings.
+            Place::Recordings => !cfg.settings_hidden() && !cfg.flag("hide-general-settings"),
+            Place::SignIn => !cfg.flag("disable-account"),
+        }
+    }
+
+    /// Whether it can be looked at. The account is shown on the rail where the
+    /// settings are closed, as it says who is signed in, but goes nowhere then.
+    pub fn opens(self, cfg: &Config) -> bool {
+        self.there(cfg) && !(self == Place::SignIn && cfg.settings_hidden())
+    }
 }
 
 /// The app's settings as a screen reads them. They compare by when they were
@@ -175,6 +198,15 @@ impl Store {
                 awaited.is_some_and(|w| s.incoming.iter().any(|i| i.session == w)),
             )
         };
+        // What the window no longer has is left before the screens hear of it.
+        if !self.place.get_untracked().opens(&cfg) {
+            self.place.set(Place::Home);
+        }
+        if self.browse.tab.get_untracked().hidden(&cfg) {
+            self.browse.tab.set(Tab::Recent);
+            // And what was being asked about it.
+            self.browse.ask.set(None);
+        }
         self.cfg.set(Settings(Arc::new(cfg)));
         self.link.set(link);
         self.id.set(id.into());
@@ -289,6 +321,10 @@ impl Store {
     /// control this one, so a session to it opens with the token it was handed.
     fn switch_back(&self) {
         let asked = std::mem::take(&mut self.core().state.lock().unwrap().switch_out);
+        // A client that only takes sessions opens none back.
+        if !asked.is_empty() && !self.cfg.with_untracked(|c| c.outgoing_allowed()) {
+            return self.toasts.say(t!("error.connect.incomingOnlyApp"));
+        }
         for (id, token) in asked {
             session::open(*self, id, token, SessionKind::Control);
             self.switched.update(|n| *n += 1);

@@ -1491,6 +1491,95 @@ mod tests {
         app.wait_for_gone("deck", soon).unwrap();
     }
 
+    /// Which engine [`Ruled`] runs over.
+    static RULED: std::sync::Mutex<Option<crate::core::CoreRef>> = std::sync::Mutex::new(None);
+
+    /// A session made to look connected, over the engine the test names.
+    #[component]
+    fn Ruled() -> impl IntoElement {
+        let core = RULED.lock().unwrap().clone().expect("the test names the engine");
+        let toasts = ui::Toasts::new();
+        let store = Store::new(core, toasts);
+        provide_context(store);
+        provide_context(toasts);
+        store.watch();
+        open(store, "111111111".into(), String::new(), SessionKind::Control);
+        let session = store.sessions.list.get_untracked()[0];
+        session.live.with(|l| l.handle = None);
+        session.state.update(|s| {
+            s.connected = true;
+            s.perms = orbitdesk_proto::msg::Permissions::ALL;
+            s.size = (1280, 800);
+            s.displays = vec![orbitdesk_proto::msg::DisplayInfo { index: 0, width: 1280, height: 800, name: String::new(), primary: true }];
+            s.info = Some(orbitdesk_proto::msg::HostInfo {
+                id: "111111111".into(),
+                hostname: "desk-pc".into(),
+                os: "linux".into(),
+                username: "ana".into(),
+                version: "0.1.2".into(),
+            });
+        });
+        dynamic(move || {
+            let main = nsh_core::element::desktop::window().id("main").content(move || view().flex_1().child(sessions()));
+            vec![main.into_element(), windows(store)]
+        })
+    }
+
+    #[test]
+    fn an_organization_takes_tools_off_a_sessions_bar() {
+        use crate::screens::testing::sharing;
+
+        const ON_THE_BAR: [(&str, &str); 4] = [
+            ("hide-toolbar-display-settings", "label:en-US.toolbar.picture"),
+            ("hide-toolbar-keyboard-settings", "label:en-US.toolbar.keyboard"),
+            ("hide-toolbar-voice-call", "label:en-US.toolbar.call"),
+            ("hide-recording-button", "label:en-US.toolbar.record"),
+        ];
+        const IN_THE_MENU: [(&str, &str); 5] = [
+            ("hide-toolbar-tcp-tunneling", "en-US.peer.tunneling"),
+            ("hide-toolbar-os-password", "en-US.toolbar.osPassword"),
+            ("hide-toolbar-send-clipboard-keystrokes", "en-US.toolbar.typeClipboard"),
+            ("hide-toolbar-screenshot", "en-US.toolbar.screenshot"),
+            ("hide-toolbar-switch-sides", "en-US.toolbar.switchSides"),
+        ];
+        let flags = || -> orbitdesk_proto::options::Options {
+            ON_THE_BAR.iter().chain(&IN_THE_MENU).map(|(flag, _)| (flag.to_string(), "Y".to_string())).collect()
+        };
+        let told = |engine: &crate::core::CoreRef, hide: bool| {
+            let mut strategy = engine.cfg().managed;
+            strategy.options = Some(if hide { flags() } else { Default::default() });
+            engine.state.lock().unwrap().cfg.apply_strategy(strategy);
+            engine.changed();
+        };
+        let there = |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().is_some_and(|l| !l.hidden);
+        let check = |app: &mut Headless, hidden: bool| {
+            for (flag, button) in ON_THE_BAR {
+                app.wait_until(flag, GONE, |s| s.layout(button).unwrap().is_some() != hidden).unwrap();
+            }
+            app.press("label:en-US.toolbar.actions").unwrap();
+            app.wait_for("role:menu >> text:en-US.toolbar.lock").unwrap();
+            for (flag, entry) in IN_THE_MENU {
+                assert_eq!(there(app, &format!("role:menu >> text:{entry}")), !hidden, "{flag}");
+            }
+            app.press_key("Escape").unwrap();
+            app.wait_for_gone("role:menu", GONE).unwrap();
+        };
+        // From the start, and while the session is up.
+        for hidden_first in [true, false] {
+            let engine = sharing(|c| {
+                if hidden_first {
+                    c.managed.options = Some(flags());
+                }
+            });
+            *RULED.lock().unwrap() = Some(engine.clone());
+            let mut app = desktop(Root::of::<Ruled>());
+            app.wait_for("label:en-US.toolbar.actions").unwrap();
+            check(&mut app, hidden_first);
+            told(&engine, !hidden_first);
+            check(&mut app, !hidden_first);
+        }
+    }
+
     fn two_connected() -> Headless {
         let mut app = desktop(Root::of::<Connected>());
         app.wait_for("text:ask-note").unwrap();

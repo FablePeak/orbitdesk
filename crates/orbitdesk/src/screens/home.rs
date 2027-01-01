@@ -64,12 +64,19 @@ pub fn home() -> View {
         bar: signal(0.0),
         corner: signal((0.0, 0.0)),
     };
-    store.core().query_online();
+    // A custom client for one direction only has nothing of the other: one
+    // that takes sessions, no computers to open; one that opens them, no ID
+    // and password to give.
+    let takes_only = computed(move || store.cfg.with(|c| !c.outgoing_allowed()));
+    let opens_only = computed(move || store.cfg.with(|c| c.outgoing_only()));
+    if !takes_only.get_untracked() {
+        store.core().query_online();
+    }
     let tab = store.browse.tab;
     if tab.get_untracked().hidden(&store.cfg.get_untracked()) {
         tab.set(Tab::Recent);
     }
-    if tab.get_untracked() == Tab::Discovered {
+    if tab.get_untracked() == Tab::Discovered && !takes_only.get_untracked() {
         browse::scan(store);
     }
     // The scene needs shaders and the setting; the list has the same actions.
@@ -88,15 +95,20 @@ pub fn home() -> View {
         .relative()
         .style_when(super::shell::narrow, |s| s.flex_col())
         .style_when(|| !super::shell::narrow(), |s| s.flex_row())
+        // By itself the column of panels stands in the middle.
+        .style_when(move || takes_only.get(), |s| s.justify_center())
         // First, so the panels lie over it. In a narrow window it has its own
         // room under them instead.
         .perspective(px(1400.0))
         .child(when(
-            move || orbit.get() && !super::shell::narrow(),
+            move || orbit.get() && !super::shell::narrow() && !takes_only.get(),
             move || comes_in(view().absolute().inset_0().child(plate(state)), switched, motion::tilt_up()),
         ))
-        .child(dock(state, change))
-        .child(computers(state, can_orbit, orbit, switched))
+        .child(dock(state, change, takes_only, opens_only))
+        .child(when(
+            move || !takes_only.get(),
+            move || computers(state, can_orbit, orbit, switched),
+        ))
         // Over everything, while there is a question.
         .child(browse_view::dialogs(store))
         .child(id_dialog)
@@ -143,7 +155,12 @@ fn other_kinds(store: Store) -> Vec<(Icon, &'static str, SessionKind)> {
 /// The room the panels' shadows need beyond the dock's right padding.
 const SHADE: f32 = 16.0;
 
-fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
+fn dock(
+    state: State,
+    change: impl Fn() + Copy + 'static,
+    takes_only: Memo<bool>,
+    opens_only: Memo<bool>,
+) -> impl IntoElement {
     // The plate lies under this column: where no panel is, the pointer goes
     // through to it. Beside the computers it reaches into their padding, or
     // it would cut the panels' shadows off.
@@ -162,8 +179,8 @@ fn dock(state: State, change: impl Fn() + Copy + 'static) -> impl IntoElement {
                 .style_when(short, |s| s.p_3().pr_2().gap_2())
                 .style_when(|| !super::shell::narrow(), |s| s.pr(px(8.0 + SHADE)))
                 .pointer_events(PointerEvents::BoxNone)
-                .child(control_panel(state))
-                .child(desk_panel(change))
+                .child(when(move || !takes_only.get(), move || control_panel(state)))
+                .child(when(move || !opens_only.get(), move || desk_panel(change)))
                 .child(status_line()),
         )
 }
@@ -262,7 +279,12 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
                 list.push(Entry::new(Icon::Pencil, t!("home.changeId"), change));
             }
             if !cfg.settings_hidden() {
-                list.push(Entry::new(Icon::Gear, t!("home.settings"), move || store.place.set(Place::Settings)));
+                list.push(Entry::new(Icon::Gear, t!("home.settings"), move || {
+                    // Taken away while the menu was open.
+                    if store.cfg.with_untracked(|c| Place::Settings.opens(c)) {
+                        store.place.set(Place::Settings);
+                    }
+                }));
             }
             if cfg!(windows) {
                 list.push(Entry::new(Icon::Shield, t!("home.runAsAdmin"), move || {
@@ -350,7 +372,10 @@ fn desk_panel(change: impl Fn() + Copy + 'static) -> impl IntoElement {
             move || ui::note(|| t!("home.sharedElsewhere", app = app_name())),
         ))
         .child(when(
-            move || !store.cfg.get().incoming_allowed(),
+            move || {
+                let cfg = store.cfg.get();
+                !cfg.incoming_allowed() && !cfg.flag("hide-help-cards")
+            },
             move || ui::note(|| t!("home.incomingOffByOrg")).text_color(move || theme().destructive),
         ))
 }
@@ -441,11 +466,9 @@ fn listed(state: State, store: Store) -> Vec<Computer> {
 
 fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: Stored<bool>) -> impl IntoElement {
     let store = store();
-    let tabs: Vec<(Tab, fn() -> SharedString)> = Tab::ALL
-        .into_iter()
-        .filter(|t| !t.hidden(&store.cfg.get_untracked()))
-        .map(|t| (t, tab_label(t)))
-        .collect();
+    let offered = computed(move || {
+        store.cfg.with(|c| Tab::ALL.into_iter().filter(|t| !t.hidden(c)).collect::<Vec<_>>())
+    });
     let views: Vec<(bool, fn() -> SharedString, Icon)> = vec![
         (true, || t!("home.orbit").into(), Icon::Cube),
         (false, || t!("home.list.list").into(), Icon::List),
@@ -458,11 +481,14 @@ fn computers(state: State, can_orbit: Memo<bool>, orbit: Memo<bool>, switched: S
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(ui::segmented(tabs, move || store.browse.tab.get(), move |t| {
-            store.browse.tab.set(t);
-            if t == Tab::Discovered {
-                browse::scan(store);
-            }
+        .child(dynamic(move || {
+            let tabs = offered.get().into_iter().map(|t| (t, tab_label(t))).collect();
+            ui::segmented(tabs, move || store.browse.tab.get(), move |t| {
+                store.browse.tab.set(t);
+                if t == Tab::Discovered {
+                    browse::scan(store);
+                }
+            })
         }));
     // The search and the buttons beside it move onto a second line together.
     let tools = view()

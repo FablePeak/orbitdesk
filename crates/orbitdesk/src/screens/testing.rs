@@ -44,6 +44,19 @@ pub fn visitor_apart() -> CoreRef {
 }
 
 pub fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut Config)) -> CoreRef {
+    core_as(rt, server, false, set)
+}
+
+/// An engine that shares this computer, and opens no port for it.
+pub fn sharing(set: impl FnOnce(&mut Config)) -> CoreRef {
+    core_as(RUNTIME.handle().clone(), NOWHERE, true, |c| {
+        c.direct_access = false;
+        c.lan_discovery = false;
+        set(c);
+    })
+}
+
+fn core_as(rt: tokio::runtime::Handle, server: &str, host: bool, set: impl FnOnce(&mut Config)) -> CoreRef {
     let mut cfg: Config = serde_json::from_value(serde_json::json!({
         "server": server, "uuid": "u", "secret": "s",
         "keypair": orbitdesk_proto::crypto::KeyPair::generate(), "salt": [1, 2]
@@ -54,7 +67,7 @@ pub fn core_on(rt: tokio::runtime::Handle, server: &str, set: impl FnOnce(&mut C
     cfg.recent = vec!["987654321".into()];
     cfg.peers.insert("987654321".into(), Peer { alias: "Office PC".into(), ..Default::default() });
     set(&mut cfg);
-    let core = Core::start_as(cfg, rt, false);
+    let core = Core::start_as(cfg, rt, host);
     // As the command line has it: the app asks GitHub for nothing.
     core.ui.store(false, Ordering::Relaxed);
     core

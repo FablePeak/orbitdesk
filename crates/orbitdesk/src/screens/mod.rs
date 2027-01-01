@@ -25,6 +25,8 @@ mod updates;
 #[cfg(test)]
 mod flows;
 #[cfg(test)]
+mod organization;
+#[cfg(test)]
 mod testing;
 
 use std::sync::{Arc, Mutex};
