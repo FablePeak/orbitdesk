@@ -588,9 +588,9 @@ mod mac {
 
 /// The Windows service. A service runs in session 0, which can't see the
 /// desktop, so it starts `orbitdesk host --service` in the session at the
-/// console, as LocalSystem with that session's ID (so the host can also
-/// press Ctrl+Alt+Del with SendSAS), on the `winsta0\default` desktop, and
-/// starts it again whenever it exits or the console session changes.
+/// console, as LocalSystem with that session's ID, on the `winsta0\default`
+/// desktop, and starts it again whenever it exits or the console session
+/// changes. It presses Ctrl+Alt+Del when that host asks (see `sas`).
 #[cfg(windows)]
 pub mod win {
     use super::*;
@@ -734,30 +734,32 @@ pub mod win {
         };
         h.set_service_status(status(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN))?;
         let dir = config_dir();
-        let mut child: Option<(HANDLE, u32)> = None;
+        // The host, its session, and what serves it Ctrl+Alt+Del.
+        let mut child: Option<(HANDLE, u32, Option<crate::sas::win::Served>)> = None;
         let mut last_spawn: Option<std::time::Instant> = None;
         loop {
             if stop_rx.recv_timeout(Duration::from_secs(2)).is_ok() {
                 break;
             }
             let session = unsafe { WTSGetActiveConsoleSessionId() };
-            let alive = child.is_some_and(|(p, s)| s == session && unsafe { WaitForSingleObject(p, 0) } == WAIT_TIMEOUT);
+            let alive = child.as_ref().is_some_and(|&(p, s, _)| s == session && unsafe { WaitForSingleObject(p, 0) } == WAIT_TIMEOUT);
             if alive {
                 continue;
             }
-            if let Some((p, _)) = child.take() {
+            if let Some((p, ..)) = child.take() {
                 end(p);
             }
             if session == u32::MAX || last_spawn.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
                 continue;
             }
             last_spawn = Some(std::time::Instant::now());
-            match spawn_in_session(session, &dir) {
-                Ok(p) => child = Some((p, session)),
+            let pipe = crate::sas::win::Pipe::new(crate::sas::win::SYSTEM_ONLY).inspect_err(|e| tracing::warn!("service: {e:#}")).ok();
+            match spawn_in_session(session, &dir, pipe.as_ref().map(|p| p.name.as_str())) {
+                Ok((p, id)) => child = Some((p, session, pipe.map(|pipe| pipe.serve(id, crate::sas::win::press)))),
                 Err(e) => tracing::warn!("service: can't start the host in session {session}: {e:#}"),
             }
         }
-        if let Some((p, _)) = child.take() {
+        if let Some((p, ..)) = child.take() {
             end(p);
         }
         h.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()))?;
@@ -775,15 +777,17 @@ pub mod win {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    fn spawn_in_session(session: u32, dir: &Path) -> Result<HANDLE> {
+    /// Starts the host in `session`: its process and that one's ID. `sas` is
+    /// the pipe it may ask for Ctrl+Alt+Del on.
+    fn spawn_in_session(session: u32, dir: &Path, sas: Option<&str>) -> Result<(HANDLE, u32)> {
         let exe = exe()?;
         let exe_w = wide(exe.as_os_str());
         let mut cmd = wide(OsString::from(format!("\"{}\" host --service", exe.display())).as_os_str());
         let mut desktop = wide(OsString::from("winsta0\\default").as_os_str());
-        // This process's environment, plus the settings folder.
+        // This process's environment, plus the settings folder and the pipe.
         let mut env: Vec<u16> = Vec::new();
         for (k, v) in std::env::vars_os() {
-            if k.eq_ignore_ascii_case("ORBITDESK_CONFIG_DIR") {
+            if k.eq_ignore_ascii_case("ORBITDESK_CONFIG_DIR") || k.eq_ignore_ascii_case(crate::sas::VAR) {
                 continue;
             }
             let mut kv = k.clone();
@@ -795,7 +799,12 @@ pub mod win {
         let mut kv = OsString::from("ORBITDESK_CONFIG_DIR=");
         kv.push(dir.as_os_str());
         env.extend(kv.encode_wide());
-        env.extend([0, 0]);
+        env.push(0);
+        if let Some(pipe) = sas {
+            env.extend(OsString::from(format!("{}={pipe}", crate::sas::VAR)).encode_wide());
+            env.push(0);
+        }
+        env.push(0);
         unsafe {
             let mut tok = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut tok)?;
@@ -803,7 +812,7 @@ pub mod win {
             let r = DuplicateTokenEx(tok, TOKEN_ALL_ACCESS, None, SecurityImpersonation, TokenPrimary, &mut dup);
             let _ = CloseHandle(tok);
             r?;
-            let r = (|| -> Result<HANDLE> {
+            let r = (|| -> Result<(HANDLE, u32)> {
                 SetTokenInformation(dup, TokenSessionId, &session as *const u32 as *const _, 4)?;
                 let si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(desktop.as_mut_ptr()), ..Default::default() };
                 let mut pi = PROCESS_INFORMATION::default();
@@ -821,7 +830,7 @@ pub mod win {
                     &mut pi,
                 )?;
                 let _ = CloseHandle(pi.hThread);
-                Ok(pi.hProcess)
+                Ok((pi.hProcess, pi.dwProcessId))
             })();
             let _ = CloseHandle(dup);
             r

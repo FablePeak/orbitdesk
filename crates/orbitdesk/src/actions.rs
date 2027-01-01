@@ -150,22 +150,17 @@ fn restart() -> Result<()> {
         .map_err(|e| anyhow!("can't restart: {e}"))
 }
 
-/// The real Ctrl+Alt+Del: SendSAS from sas.dll. Windows only lets a service
-/// (or a process it starts as SYSTEM, like ours) do this, and only with the
-/// SoftwareSASGeneration policy the service install sets.
+/// The real Ctrl+Alt+Del. Windows takes it from a service in session 0 alone,
+/// so the service that started this host is asked (see `sas`).
 #[cfg(windows)]
 fn ctrl_alt_del() -> Result<()> {
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     if !AS_SERVICE.load(Ordering::Relaxed) {
         bail!("Ctrl+Alt+Del needs Orbitdesk to run as a service on that computer; the keys were sent instead");
     }
-    unsafe {
-        let lib = LoadLibraryW(windows::core::w!("sas.dll")).map_err(|e| anyhow!("sas.dll: {e}"))?;
-        let f = GetProcAddress(lib, windows::core::s!("SendSAS")).ok_or_else(|| anyhow!("SendSAS is missing"))?;
-        let send: extern "system" fn(i32) = std::mem::transmute(f);
-        send(0);
-    }
-    info!("sent Ctrl+Alt+Del");
+    let pipe = std::env::var(crate::sas::VAR)
+        .map_err(|_| anyhow!("the Orbitdesk service on that computer can't press Ctrl+Alt+Del for this session: restart the service"))?;
+    crate::sas::win::ask_service(&pipe)?;
+    info!("the service pressed Ctrl+Alt+Del");
     Ok(())
 }
 

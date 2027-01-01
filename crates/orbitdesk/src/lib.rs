@@ -75,6 +75,8 @@ mod printer;
 mod privacy;
 mod recording;
 mod resolution;
+#[cfg(windows)]
+mod sas;
 mod service;
 mod sso;
 mod term;
