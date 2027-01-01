@@ -49,6 +49,7 @@ def one(which, label, n, **cfg):
             box = w.click_text("Enter Remote ID", wait=0.4)
         else:
             click_at(*box, 0.4)
+            sh(["cliclick", "kd:cmd", "kp:arrow-right", "ku:cmd"], 20, quiet=True)
             for _ in range(11):
                 key("delete", 0.02)
         type_text(H["id"], wait=0.6 + 0.3 * (k % 5))
@@ -67,7 +68,7 @@ def one(which, label, n, **cfg):
             more.append((k, held, "again: " + str(again), "button: " + str(button)))
         if seen("Password Required", 1):
             # A wrong one: the question comes back and says so. Not each time: the host stops somebody who guesses.
-            if k % 3 == 2:
+            if k % 7 == 3:
                 type_text("wrong" + str(k), wait=0.6)
                 key("return", 0.5)
                 said = bool(until(lambda: seen("Wrong password", 0), 6, 0.3))

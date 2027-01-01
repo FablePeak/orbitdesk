@@ -276,6 +276,7 @@ def ready():
     shutil.copy(next(NEW.glob("*-setup.exe")), PUB / "setup-new.exe")
     shutil.copy(next(NEW.glob("*.msi")), PUB / "new.msi")
     # The same program under the number it has now.
+    shutil.copy(next((D["prog-windows"] / "dist").glob("*-setup.exe")), PUB / "setup-now.exe")
     shutil.copy(next((D["prog-windows"] / "dist").glob("*.msi")), PUB / "new-before.msi")
     shutil.copy(WORK / "released-0.1.2-windows-x86_64.msi", PUB / "012.msi")
     sh(["net", "user", PLAIN, WPW, "/add", "/y"], quiet=True)
@@ -312,6 +313,11 @@ def moved(what, c0, i, asked=None):
     left = ps(f"Get-ItemProperty 'Registry::HKEY_USERS\\*\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | ? DisplayName -like '*rbitdesk*' | % InstallLocation; Get-ChildItem -Recurse '{V.HOME}\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu' -Filter '*rbitdesk*' | % FullName", quiet=True)[1].strip()
     check(not left, f"{what}: no entry and no shortcut of the old copy", left)
     unattended(i, what)
+
+
+def entries():
+    """What Settings, Apps lists: the folders written down for everyone and for each person."""
+    return ps("Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','Registry::HKEY_USERS\\*\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | ? DisplayName -like '*rbitdesk*' | % { \"$($_.InstallLocation) $($_.DisplayVersion)\" }", quiet=True)[1].split("\n")[:-1]
 
 
 def rights_of_the_folder(what):
@@ -494,6 +500,97 @@ if KIND == "exe":
         rights_of_the_folder(what)
         V.same(c0, what)
         unattended(c0["last_id"], what)
+
+    @part
+    def for_everyone_in_another_folder():
+        """/D= for everyone with the service, then a setup without /D=, an update by itself, and Set up again."""
+        global PF, ALL
+        was, what = (PF, ALL), "for everyone in C:\\Apps\\Orbitdesk"
+        uac(0)
+        V.clean()
+        PF = pathlib.Path("C:/Apps/Orbitdesk")
+        ALL = PF / "orbitdesk.exe"
+        shutil.rmtree(PF.parent, ignore_errors=True)
+        try:
+            be(WHO, "everyone")
+            as_person(f'"{PUB}\\setup-now.exe" /S /CURRENTUSER /NORUN', 90)
+            as_person(f'"{V.MINE}" set-password {PW}', 30)
+            V.clean()
+            x = settings_now()
+            x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=False, auto_update=False, peers={"123456789": PEER})
+            (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+            r = PUB / "apps.txt"
+
+            def setup_(n, *more):
+                r.unlink(missing_ok=True)
+                c, out = as_admin(f'"{PUB}\\{n}.exe" /S /ALLUSERS /NORUN {" ".join(more)} /RESULT={r}', 120)
+                time.sleep(6)
+                return c, r.read_text(encoding="utf-8", errors="replace") if r.exists() else ""
+
+            c = setup_("setup-now", "/SERVICE", f"/D={PF}")
+            note(f"{what}, as C:\\ hands its rights down: what came of it", (c, service(), sh(["icacls", str(PF.parent)], quiet=True)[1].strip()[:600]))
+            if not service():
+                # A folder that an administrator has kept for programs.
+                sh(["icacls", str(PF.parent), "/inheritance:r", "/grant", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"], quiet=True)
+                c = setup_("setup-now", "/SERVICE", f"/D={PF}")
+            s = service()
+            check(c[0] == 0 and from_(s, PF) and s["state"] == "Running", f"{what}: installed with the service", (c, s))
+            i = until(lambda: settings_now().get("last_id"), 40, 1)
+            c = setup_("setup-now")
+            s, e = service(), entries()
+            check(c[0] == 0 and version(ALL) == NOW and not was[1].exists() and len(e) == 1 and from_(s, PF) and s["state"] == "Running", f"{what}, then setup without /D=: the same folder, one entry, the service runs", (c, version(ALL), was[1].exists(), e, s))
+            unattended(i, f"{what}, then setup without /D=")
+            # By itself.
+            S["mode"] = "newer"
+            x = settings_now()
+            x.update(check_updates=True, auto_update=True)
+            (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+            person(ALL)
+            ok = until(lambda: version(ALL) == NEXT, 90, 1)
+            time.sleep(10)
+            s, e = service(), entries()
+            runs = [p[1] for p in now() if "service run" not in p[2] and "--service" not in p[2]]
+            check(ok and not was[1].exists() and not V.MINE.exists() and len(e) == 1 and from_(s, PF) and s["state"] == "Running" and [x.lower() for x in runs] == [str(ALL).lower()], f"{what}, updated by itself: the same folder, one entry, the service runs, the program is open again", (version(ALL), e, s, runs))
+            mended_in_place()
+            close_apps()
+            sh([PF / "uninstall.exe", "/S"], quiet=True)
+            time.sleep(8)
+            check(not service() and not ALL.exists() and not entries(), f"{what}, uninstalled: no service, no program, no entry", (service(), [x.name for x in PF.glob("*")] if PF.exists() else None, entries()))
+        finally:
+            sh("sc stop Orbitdesk & sc delete Orbitdesk", quiet=True)
+            stop_all()
+            shutil.rmtree(PF.parent, ignore_errors=True)
+            PF, ALL = was
+            be(WHO, "me")
+
+    @part
+    def for_one_in_another_folder():
+        """/D= for one person, updated by itself and by a setup without /D=."""
+        what = "for one person in a folder of their own"
+        uac(0)
+        V.clean()
+        exe = V.HOME / "Apps" / "Orbitdesk" / "orbitdesk.exe"
+        as_person(f'"{PUB}\\setup-now.exe" /S /CURRENTUSER /NORUN /D={exe.parent}', 90)
+        as_person(f'"{exe}" set-password {PW}', 30)
+        x = settings_now()
+        x.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, check_updates=True, auto_update=True, peers={"123456789": PEER})
+        (V.SETTINGS / "config.json").write_text(json.dumps(x), encoding="utf-8")
+        check(version(exe) == NOW and not V.MINE.exists(), f"{what}: installed", (version(exe), V.MINE.exists()))
+        S["mode"] = "newer"
+        pid = person(exe)
+        c0 = settings_now()
+        ok = until(lambda: version(exe) == NEXT, 90, 1)
+        time.sleep(10)
+        e, runs = entries(), [(p[1], p[3], p[4]) for p in now()]
+        check(ok and not V.MINE.exists() and not ALL.exists() and len(e) == 1 and len(runs) == 1 and runs[0][0].lower() == str(exe).lower() and runs[0][2] is False, f"{what}, updated by itself: the same folder, one entry, open again as the person", (version(exe), e, runs))
+        V.same(c0, what)
+        close_apps()
+        as_person(f'"{PUB}\\setup-new.exe" /S /CURRENTUSER /NORUN', 90)
+        check(version(exe) == NEXT and not V.MINE.exists() and len(entries()) == 1, f"{what}, then setup without /D=: the same folder", (V.MINE.exists(), entries()))
+        as_person(f'"{exe.parent}\\uninstall.exe" /S', 60)
+        time.sleep(6)
+        check(not exe.exists() and not entries(), f"{what}, uninstalled", entries())
+        shutil.rmtree(exe.parent.parent, ignore_errors=True)
 
     @part
     def turned_on_from_a_copy_for_one():
