@@ -196,20 +196,42 @@ fn sweep(dir: &Path) {
 
 /// The last of a removal: the uninstaller in `dir`, and the folder if nothing
 /// else is in it. A program can't delete itself while it runs, so a hidden
-/// command does both a moment after it exits. An install may come in that
-/// moment, so the uninstaller first moves out of its name (Windows lets a
-/// running program be renamed), and the command takes only what it moved to.
-/// Where the move fails, the command takes the name itself.
+/// command does both once it has exited. An install may come before that, so
+/// the uninstaller first moves out of its name (Windows lets a running program
+/// be renamed), and the command takes only what it moved to. Where the move
+/// fails, the command takes the name itself.
 fn leave(dir: &Path) -> std::io::Result<Child> {
     sweep(dir);
-    let mut me = dir.join("uninstall.exe");
+    let me = dir.join("uninstall.exe");
     let number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let gone = beside(&me, &format!("{GONE}{number}"));
-    if fs::rename(&me, &gone).is_ok() {
-        me = gone;
+    let line = match fs::rename(&me, &gone) {
+        Ok(()) => late_line(&gone, dir, true),
+        Err(_) => late_line(&me, dir, false),
+    };
+    // Run from a folder of Windows' own: one in `dir` would keep it from being
+    // removed, and `ping` is looked for there first.
+    Command::new(system32("cmd.exe")).raw_arg(line).current_dir(system32("")).creation_flags(NO_WINDOW).spawn()
+}
+
+/// How many times, two seconds apart, the late command tries for a file that
+/// moved aside: some ten minutes.
+const TRIES: u32 = 300;
+
+/// What `cmd` is to do about `file` and then its folder. With `again` it tries
+/// until the file is gone, as this program still runs while its last message
+/// is read; what is left after `TRIES` the next install or removal sweeps.
+/// Without, it tries once: the uninstaller's own name may be a new one's
+/// minutes later.
+fn late_line(file: &Path, dir: &Path, again: bool) -> String {
+    let (file, dir) = (file.display(), dir.display());
+    let wait = "ping -n 3 127.0.0.1 >NUL";
+    if again {
+        // `%#`, as a letter after `%` could be part of a folder's name.
+        format!("/C for /L %# in (1,1,{TRIES}) do @({wait} & del /F /Q \"{file}\" 2>NUL & if not exist \"{file}\" (rmdir \"{dir}\" & exit))")
+    } else {
+        format!("/C {wait} & del /F /Q \"{file}\" & rmdir \"{dir}\"")
     }
-    let line = format!("/C ping -n 3 127.0.0.1 >NUL & del /F /Q \"{}\" & rmdir \"{}\"", me.display(), dir.display());
-    Command::new(system32("cmd.exe")).raw_arg(line).creation_flags(NO_WINDOW).spawn()
 }
 
 fn put(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -752,7 +774,11 @@ pub fn show_license() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
     use std::process::Stdio;
+    use std::time::Instant;
+
+    const FILE_SHARE_READ: u32 = 1;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("orbitdesk-setup-{name}-{}", std::process::id()));
@@ -827,6 +853,45 @@ mod tests {
         fs::write(dir.join("uninstall.exe"), b"old").unwrap();
         leave(&dir).unwrap().wait().unwrap();
         assert!(!dir.exists());
+    }
+
+    /// That `late` ends by itself, well before it would give up.
+    fn ends(mut late: Child) {
+        let end = Instant::now() + Duration::from_secs(30);
+        while late.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < end, "the late command goes on");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn the_late_command_waits_for_the_uninstaller_to_end() {
+        // With a name `cmd` could trip over.
+        let dir = scratch("read (1) & %i");
+        let un = dir.join("uninstall.exe");
+        fs::copy(system32("ping.exe"), &un).unwrap();
+        // It runs for some five seconds more, as while its last message is read.
+        let mut removing = Command::new(&un).args(["-n", "6", "127.0.0.1"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).spawn().unwrap();
+        let late = leave(&dir).unwrap();
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(removing.try_wait().unwrap().is_none());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "still running from it");
+        removing.wait().unwrap();
+        ends(late);
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn what_could_not_move_aside_is_tried_once() {
+        let dir = scratch("once");
+        let un = dir.join("uninstall.exe");
+        fs::write(&un, b"old").unwrap();
+        // Held so that it can be neither renamed nor deleted.
+        let held = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&un).unwrap();
+        ends(leave(&dir).unwrap());
+        assert!(un.exists());
+        drop(held);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
