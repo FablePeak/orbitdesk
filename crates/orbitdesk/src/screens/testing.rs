@@ -86,6 +86,9 @@ pub fn visiting(core: &CoreRef, session: &str, who: &str, perms: Permissions) ->
         blocked: false,
         recording: false,
         host_recording: false,
+        visitor: Vec::new(),
+        serving: false,
+        lock_at_end: false,
         call: Call::None,
     });
     said
@@ -184,6 +187,7 @@ async fn answer(tcp: tokio::net::TcpStream, heard: UnboundedSender<ToServer>) {
                 FromServer::LoginResult { req, result }
             }
             ToServer::ChangeId { new_id } => FromServer::IdChanged { id: new_id },
+            ToServer::Ping(n) => FromServer::Pong(n),
             _ => continue,
         };
         let Ok(bytes) = orbitdesk_proto::encode(&reply) else { break };

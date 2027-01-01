@@ -51,6 +51,14 @@ pub struct Incoming {
     /// This computer records this session (its strategy asks it to).
     pub host_recording: bool,
     pub call: Call,
+    /// The controller's key: what tells its sessions from another's.
+    pub visitor: Vec<u8>,
+    /// The session goes on: it hears its controller, and can take over the
+    /// lock another one owes.
+    pub serving: bool,
+    /// This computer is to be locked when the session ends: the controller's
+    /// wish, or one taken over.
+    pub lock_at_end: bool,
 }
 
 /// A voice call in an incoming session.
@@ -95,6 +103,12 @@ impl Incoming {
     }
 }
 
+/// The ping that says the server has caught up.
+const FLUSH: u64 = u64::MAX;
+
+/// How long a program that is to quit waits for its sessions, at most.
+pub const QUIT_LIMIT: Duration = Duration::from_secs(15);
+
 /// Why a sign-in was not kept.
 pub const SIGN_IN_REFUSED: &str = "this computer was being controlled, so it wasn't signed in";
 
@@ -105,6 +119,25 @@ impl State {
             self.shut_visits += 1;
         }
         self.incoming.push(session);
+    }
+
+    /// `session` is ending: whether it is to lock this computer now ("Lock the
+    /// computer when the session ends"). Another control session of the same
+    /// controller that goes on takes that over: they have a second window, or
+    /// are back before the old link was given up.
+    pub fn lock_due(&mut self, session: &str) -> bool {
+        let Some(at) = self.incoming.iter().position(|i| i.session == session) else { return false };
+        self.incoming[at].serving = false;
+        if !self.incoming[at].lock_at_end {
+            return false;
+        }
+        let visitor = &self.incoming[at].visitor;
+        let goes_on = |i: &Incoming| i.serving && i.kind == SessionKind::Control && i.visitor == *visitor;
+        let Some(other) = self.incoming.iter().position(goes_on) else { return true };
+        // Still set on the one that pays, until it is gone: a quit waits for it.
+        self.incoming[at].lock_at_end = false;
+        self.incoming[other].lock_at_end = true;
+        false
     }
 
     /// Someone controls this computer without leave to change its settings.
@@ -179,6 +212,8 @@ pub struct State {
     /// Goes up with each session let in that locks the settings, so a sign-in
     /// can tell that one came and went while it waited.
     pub shut_visits: u64,
+    /// When a visitor last had this computer, or this program, start again.
+    pub restarting: Option<std::time::Instant>,
     /// Accept prompts waiting for the person here.
     pub asks: Vec<Ask>,
     /// Failed password attempts in the current minute (brute-force guard).
@@ -249,6 +284,8 @@ pub struct Core {
     /// The voices being played, which keep the computer's sound from being sent.
     pub voices: std::sync::Arc<crate::audio::Voices>,
     reconnect: tokio::sync::Notify,
+    /// The server has had all that was sent to it before [`FLUSH`].
+    heard: tokio::sync::Notify,
     /// A window is open, so someone can answer accept prompts.
     pub ui: std::sync::atomic::AtomicBool,
     /// What there is to draw with, as the app found it before its window.
@@ -288,6 +325,7 @@ impl Core {
                 otp: otp(&cfg),
                 cfg,
                 incoming: Vec::new(),
+                restarting: None,
                 shut_visits: 0,
                 asks: Vec::new(),
                 failures: Vec::new(),
@@ -326,6 +364,7 @@ impl Core {
             pressed: Default::default(),
             voices: Default::default(),
             reconnect: tokio::sync::Notify::new(),
+            heard: tokio::sync::Notify::new(),
             ui: std::sync::atomic::AtomicBool::new(false),
             graphics: Default::default(),
             host_mode: host,
@@ -442,6 +481,49 @@ impl Core {
         if let Some(tx) = self.to_server.lock().unwrap().as_ref() {
             let _ = tx.send(m);
         }
+    }
+
+    /// Waits until the server has had all that was sent to it: a ping it
+    /// answers after that. Not at all without a link to it.
+    async fn server_heard(&self) {
+        let heard = self.heard.notified();
+        tokio::pin!(heard);
+        heard.as_mut().enable();
+        if self.to_server.lock().unwrap().is_none() {
+            return;
+        }
+        self.send(ToServer::Ping(FLUSH));
+        let _ = tokio::time::timeout(Duration::from_secs(3), heard).await;
+    }
+
+    /// This program is to quit. Where a session owes this computer a lock, the
+    /// sessions are ended first, so that it is locked and the server's log has
+    /// the line; otherwise there is nothing to wait for.
+    pub async fn end_for_quit(&self) {
+        {
+            let state = self.state.lock().unwrap();
+            if !state.incoming.iter().any(|i| i.lock_at_end) {
+                return;
+            }
+            state.incoming.iter().for_each(Incoming::disconnect);
+        }
+        // Each is taken off the list once it is over, its lock and all.
+        while !self.state.lock().unwrap().incoming.is_empty() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        self.server_heard().await;
+    }
+
+    /// [`end_for_quit`](Self::end_for_quit) for a thread outside the runtime,
+    /// which waits here, [`QUIT_LIMIT`] at most.
+    pub fn end_for_quit_blocking(self: &Arc<Self>) {
+        let (done, ended) = std::sync::mpsc::channel();
+        let core = self.clone();
+        self.rt.spawn(async move {
+            core.end_for_quit().await;
+            let _ = done.send(());
+        });
+        let _ = ended.recv_timeout(QUIT_LIMIT);
     }
 
     /// Ask the server for a session with `target`.
@@ -895,7 +977,11 @@ impl Core {
                     self.set_account(account);
                     self.set_link(Link::Online);
                 }
-                FromServer::Pong(_) => {}
+                FromServer::Pong(n) => {
+                    if n == FLUSH {
+                        self.heard.notify_waiters();
+                    }
+                }
                 FromServer::PunchInfo { stun, .. } => *self.stun.lock().unwrap() = stun,
                 FromServer::Punch { session, addrs } => self.punch_arrived(session, addrs),
             }

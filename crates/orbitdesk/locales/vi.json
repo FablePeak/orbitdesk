@@ -67,6 +67,7 @@
   "error.host.managedNoIncoming": "Máy đó không nhận phiên đến (do tổ chức của máy quản lý)",
   "error.host.noCamera": "Máy đó không có camera",
   "error.host.notLocked": "Màn hình máy đó không khóa được",
+  "error.host.lockUnknown": "Đã yêu cầu máy đó khóa màn hình nhưng máy không cho biết đã khóa hay chưa",
   "error.host.noLinuxAccount": "Chưa nhập tài khoản Linux",
   "error.host.nobodyThere": "Không có ai ở máy đó để chấp nhận",
   "error.host.notAccepted": "Người bên kia không chấp nhận",

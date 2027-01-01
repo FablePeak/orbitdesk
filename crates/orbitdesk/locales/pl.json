@@ -67,6 +67,7 @@
   "error.host.managedNoIncoming": "Tamten komputer nie przyjmuje sesji przychodzących (zarządza nim organizacja)",
   "error.host.noCamera": "Tamten komputer nie ma kamery",
   "error.host.notLocked": "Ekran tamtego komputera nie został zablokowany",
+  "error.host.lockUnknown": "Poproszono tamten komputer o zablokowanie, ale nie informuje, czy to zrobił",
   "error.host.noLinuxAccount": "Nie podano konta Linux",
   "error.host.nobodyThere": "Przy tamtym komputerze nie ma nikogo, kto mógłby zaakceptować",
   "error.host.notAccepted": "Druga osoba nie zaakceptowała",

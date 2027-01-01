@@ -67,6 +67,7 @@
   "error.host.managedNoIncoming": "Cet ordinateur n'accepte pas les sessions entrantes (géré par son organisation)",
   "error.host.noCamera": "Cet ordinateur n'a pas de caméra",
   "error.host.notLocked": "L'écran de cet ordinateur ne s'est pas verrouillé",
+  "error.host.lockUnknown": "Le verrouillage a été demandé à cet ordinateur, mais il ne dit pas s'il l'a fait",
   "error.host.noLinuxAccount": "Aucun compte Linux n'a été indiqué",
   "error.host.nobodyThere": "Personne n'est devant cet ordinateur pour accepter",
   "error.host.notAccepted": "L'autre personne n'a pas accepté",

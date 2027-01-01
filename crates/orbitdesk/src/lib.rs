@@ -140,6 +140,7 @@ pub fn run() -> Result<()> {
             }
             let core = core::Core::start_as(config::Config::load()?, rt.handle().clone(), lock.is_some());
             let _ = core.graphics.set(looking.join().unwrap_or(graphics::Graphics::Card));
+            rt.spawn(quit_when_told(core.clone()));
             let r = screens::run(core);
             drop(lock);
             r
@@ -151,6 +152,7 @@ pub fn run() -> Result<()> {
             leftovers::undo_left();
             printer::clear_left();
             let core = core::Core::start(config::Config::load()?, rt.handle().clone());
+            rt.spawn(quit_when_told(core.clone()));
             let r = rt.block_on(headless_host(core, service));
             drop(lock);
             r
@@ -521,6 +523,47 @@ fn assign_args(args: &[String]) -> Result<orbitdesk_proto::rendezvous::Assign> {
     Ok(a)
 }
 
+/// Until this program is told to quit from outside: Ctrl+C or `kill`, the
+/// service manager stopping it, the console closing.
+async fn told_to_quit() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (Ok(mut end), Ok(mut interrupt)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = end.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+    }
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+        let (Ok(mut c), Ok(mut stop), Ok(mut close), Ok(mut shutdown)) = (ctrl_c(), ctrl_break(), ctrl_close(), ctrl_shutdown()) else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = c.recv() => {}
+            _ = stop.recv() => {}
+            _ = close.recv() => {}
+            _ = shutdown.recv() => {}
+        }
+    }
+}
+
+/// Quits in order when told to: what a session owes this computer is done
+/// first. Told a second time, at once.
+async fn quit_when_told(core: core::CoreRef) {
+    told_to_quit().await;
+    tokio::select! {
+        _ = core.end_for_quit() => {}
+        _ = told_to_quit() => {}
+        _ = tokio::time::sleep(core::QUIT_LIMIT) => {}
+    }
+    std::process::exit(0);
+}
+
 async fn headless_host(core: core::CoreRef, service: bool) -> Result<()> {
     let mut shown = (None, String::new());
     let mut tick = 0u32;
@@ -550,6 +593,11 @@ async fn headless_host(core: core::CoreRef, service: bool) -> Result<()> {
         // we wait until the app is closed.
         if service && hostlock::yield_requested() && core.state.lock().unwrap().incoming.is_empty() {
             println!("the Orbitdesk app opened; it shares this computer until it is closed");
+            std::process::exit(0);
+        }
+        // The Windows service ends the host it started: asked first, as it can't signal it.
+        if service && service::quit_asked() {
+            core.end_for_quit().await;
             std::process::exit(0);
         }
         tick += 1;

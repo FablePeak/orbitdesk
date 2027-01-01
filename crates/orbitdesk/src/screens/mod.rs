@@ -30,7 +30,7 @@ mod testing;
 use std::sync::{Arc, Mutex};
 
 use nsh_core::desktop::WindowAttributes;
-use nsh_core::element::desktop::{current_window, window as app_window};
+use nsh_core::element::desktop::{current_window, on_app_quit, window as app_window};
 use nsh_core::element::set_color_scheme;
 use nsh_core::i18n::{Translations, set_locale};
 use nsh_core::platform::{Appearance, Locale};
@@ -153,6 +153,15 @@ pub fn App(props: AppProps) -> impl IntoElement {
         updates::check(store, false);
     }
     redraw::watch(store);
+    // Quitting ends the sessions that are to lock this computer first. nsh gives
+    // what a quit listener returns 200 ms, so the waiting is done before that.
+    on_app_quit({
+        let core = store.core();
+        move || {
+            core.end_for_quit_blocking();
+            async {}
+        }
+    });
     // The main window, and beside it the sessions that have their own: those
     // stay when the main one is closed.
     dynamic(move || {

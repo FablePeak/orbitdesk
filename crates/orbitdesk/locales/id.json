@@ -67,6 +67,7 @@
   "error.host.managedNoIncoming": "Komputer itu tidak menerima sesi masuk (dikelola organisasinya)",
   "error.host.noCamera": "Komputer itu tidak punya kamera",
   "error.host.notLocked": "Layar komputer itu tidak terkunci",
+  "error.host.lockUnknown": "Komputer itu sudah diminta mengunci, tetapi tidak memberi tahu apakah sudah terkunci",
   "error.host.noLinuxAccount": "Tidak ada akun Linux yang diberikan",
   "error.host.nobodyThere": "Tidak ada orang di komputer itu untuk menerima",
   "error.host.notAccepted": "Orang di sana tidak menerima",

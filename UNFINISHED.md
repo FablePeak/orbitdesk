@@ -443,8 +443,10 @@ Not done or not tested, by system:
   extensions; it covers the screen but doesn't block the local keyboard and
   mouse, and it doesn't work on Wayland. Sound needs a PulseAudio server
   (or PipeWire's pipewire-pulse); plain ALSA isn't captured. Lock needs
-  logind, xdg-screensaver or dm-tool. A system unit only works for a
-  computer that logs in to X11 by itself.
+  logind, xdg-screensaver or dm-tool, and says done only where the session's
+  `LockedHint` turns yes; a locker that doesn't set it gets "asked, but it
+  doesn't say whether it did". A system unit only works for a computer that
+  logs in to X11 by itself.
 - Recordings play and export picture only: the player and the AVI have no
   sound yet, though the file holds it. Recordings stay on the computer that
   made them (no upload to the server, no viewing in the web console).
@@ -998,6 +1000,14 @@ computer is the graphics driver and the system libraries, not orbitdesk.
 - Wake-on-LAN only knows a computer's network card after it has been seen on
   the Discovered tab once, and it only reaches the same network (no relay
   through the server yet).
+- "Lock the computer when the session ends" is done by the host, however the
+  session ends, with these exceptions. A host program that is itself killed or
+  crashes (Task Manager, the installer's `taskkill /F` on an app that didn't
+  close, a pulled plug) locks nothing: nothing is left to do it. With 0.1.2 on
+  either side it is as in 0.1.2: locked only when the visitor presses
+  Disconnect. On Windows a computer set never to lock still says it did, as
+  Windows doesn't say (`LockWorkStation`). The Windows service asking its
+  host to quit before ending it has not been run with an installed service.
 - Settings → Account is a placeholder until round 3 (accounts).
 - "Remember password" for a computer isn't there yet; you type it each time
   unless the other side clicks Accept.

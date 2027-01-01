@@ -14,10 +14,10 @@ use crate::core::{Ask, Call, CoreRef, Link, SIGN_IN_REFUSED};
 use nsh_core::prelude::px;
 use nsh_testing::Headless;
 use orbitdesk_proto::crypto::KeyPair;
-use orbitdesk_proto::msg::{Msg, SessionKind};
-use orbitdesk_proto::rendezvous::{LoginResult, SsoBegin, ToServer};
+use orbitdesk_proto::msg::{LOCKS_AT_END, Msg, RemoteAction, SessionKind};
+use orbitdesk_proto::rendezvous::{AuditEvent, LoginResult, SsoBegin, ToServer};
 use orbitdesk_proto::transport;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 #[test]
 fn an_email_and_its_codes_sign_in() {
@@ -1043,12 +1043,18 @@ fn a_refused_caller_is_left_to_hang_up() {
 /// Serves every call to `host` on this computer alone. Returns where to call,
 /// and what hears each time the host is done with one.
 fn serving(host: &CoreRef) -> (String, std::sync::mpsc::Receiver<()>) {
+    let (to_server, mut heard) = unbounded_channel();
+    host.rt.spawn(async move { while heard.recv().await.is_some() {} });
+    serving_to(host, to_server)
+}
+
+/// `serving`, the host telling its server through `to_server`.
+fn serving_to(host: &CoreRef, to_server: UnboundedSender<ToServer>) -> (String, std::sync::mpsc::Receiver<()>) {
     let listener = host.rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let (done, finished) = std::sync::mpsc::channel();
     let serving = host.clone();
     host.rt.spawn(async move {
-        let (to_server, _heard) = unbounded_channel();
         while let Ok((tcp, peer)) = listener.accept().await {
             let (host, to_server, done) = (serving.clone(), to_server.clone(), done.clone());
             tokio::spawn(async move {
@@ -1885,4 +1891,307 @@ fn the_visitor_hears_when_the_hosts_displays_change() {
         _ => None,
     });
     assert_eq!(now, [display(0, 1280)]);
+}
+
+// ---- "Lock the computer when the session ends" ------------------------------
+// A test never locks the computer it runs on: what is counted is the line each
+// lock leaves in the log.
+
+/// A host with none of this computer's screen, keys, clipboard, sound or
+/// printer for anyone, and leave to lock it.
+fn lockable(host: &CoreRef) {
+    let mut state = host.state.lock().unwrap();
+    state.screen_asleep = true;
+    state.cfg.access_mode = crate::config::AccessMode::Custom;
+    state.cfg.own_perms = orbitdesk_proto::msg::Permissions {
+        input: false,
+        clipboard: false,
+        audio: false,
+        privacy: false,
+        block_input: false,
+        printer: false,
+        ..crate::config::own_perms_default()
+    };
+}
+
+/// A lockable host being served: where to call, each time it is done with a
+/// session, and what it tells its server.
+struct Lockable {
+    host: CoreRef,
+    address: String,
+    done: std::sync::mpsc::Receiver<()>,
+    heard: UnboundedReceiver<ToServer>,
+}
+
+impl Lockable {
+    fn new() -> Self {
+        let host = host_apart();
+        lockable(&host);
+        let (to_server, heard) = unbounded_channel();
+        let (address, done) = serving_to(&host, to_server);
+        Lockable { host, address, done, heard }
+    }
+
+    /// A session of `visitor`'s, connected.
+    fn call(&self, visitor: &CoreRef, kind: SessionKind) -> Handle {
+        self.call_at(&self.address, visitor, kind)
+    }
+
+    fn call_at(&self, address: &str, visitor: &CoreRef, kind: SessionKind) -> Handle {
+        let password = self.host.state.lock().unwrap().otp.clone();
+        let handle = crate::controller::start(visitor.clone(), address.to_string(), password, kind, false, || {});
+        let info = heard_from(&handle, |e| match e {
+            Event::Connected { info, .. } => Some(info),
+            _ => None,
+        });
+        assert!(info.unwrap().version.ends_with(LOCKS_AT_END), "a new host says it takes the wish");
+        handle
+    }
+
+    /// Waits until the host is done with one session.
+    fn over(&self) {
+        self.done.recv_timeout(Duration::from_secs(30)).expect("the session never ended");
+    }
+
+    /// How often the computer was locked since this was last asked.
+    fn locks(&mut self) -> usize {
+        std::iter::from_fn(|| self.heard.try_recv().ok()).filter(is_lock).count()
+    }
+
+    /// Waits until the host has the wish of `sessions` of its sessions.
+    fn wished(&self, sessions: usize) {
+        until("the host never heard of the wish", || self.host.state.lock().unwrap().incoming.iter().filter(|i| i.lock_at_end).count() == sessions);
+    }
+
+    /// Takes `session`'s permissions away as the person at the host would.
+    fn take_back(&self, change: impl FnOnce(&mut orbitdesk_proto::msg::Permissions)) {
+        let (session, mut perms) = {
+            let state = self.host.state.lock().unwrap();
+            let there = &state.incoming[0];
+            let perms = *there.perms.lock().unwrap();
+            (there.session.clone(), perms)
+        };
+        change(&mut perms);
+        self.host.set_perms(&session, perms);
+    }
+}
+
+fn is_lock(m: &ToServer) -> bool {
+    matches!(m, ToServer::Audit(AuditEvent::Action { action, error: None, .. }) if action == "lock")
+}
+
+fn until(or: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < end, "{or}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn say(handle: &Handle, m: Msg) {
+    handle.to_host.send(m).unwrap();
+}
+
+/// A way to `address` that is cut, both ways and with no goodbye, when what is
+/// returned is called: a program that is killed, a network that drops.
+fn cuttable(address: String) -> (String, impl FnOnce()) {
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let here = listener.local_addr().unwrap().to_string();
+    let (ends, is) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (near, _) = listener.accept().unwrap();
+        let far = TcpStream::connect(address).unwrap();
+        ends.send((near.try_clone().unwrap(), far.try_clone().unwrap())).unwrap();
+        let (mut near_in, mut far_out) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+        std::thread::spawn(move || std::io::copy(&mut near_in, &mut far_out));
+        let (mut far_in, mut near_out) = (far, near);
+        let _ = std::io::copy(&mut far_in, &mut near_out);
+    });
+    let cut = move || {
+        let (near, far) = is.recv_timeout(Duration::from_secs(10)).unwrap();
+        let _ = near.shutdown(Shutdown::Both);
+        let _ = far.shutdown(Shutdown::Both);
+    };
+    (here, cut)
+}
+
+/// However the session of a visitor who asked for it ends, the computer is
+/// locked, once: hung up, cut off, ended by the person there.
+#[test]
+fn a_computer_is_locked_once_however_the_session_ends() {
+    let visitor = visitor_apart();
+
+    // Hung up.
+    let mut there = Lockable::new();
+    let call = there.call(&visitor, SessionKind::Control);
+    say(&call, Msg::LockAtEnd(true));
+    say(&call, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 1, "hung up");
+
+    // The program is gone, or the network: no goodbye.
+    let (way, cut) = cuttable(there.address.clone());
+    let call = there.call_at(&way, &visitor, SessionKind::Control);
+    say(&call, Msg::LockAtEnd(true));
+    there.wished(1);
+    cut();
+    there.over();
+    assert_eq!(there.locks(), 1, "cut off");
+
+    // Ended by the person at the computer, or by the server's admin.
+    let call = there.call(&visitor, SessionKind::Control);
+    say(&call, Msg::LockAtEnd(true));
+    there.wished(1);
+    there.host.state.lock().unwrap().incoming[0].disconnect();
+    there.over();
+    assert_eq!(there.locks(), 1, "disconnected there");
+    drop(call);
+}
+
+/// A visitor whose program hangs, on a link that tells nobody: the host gives
+/// it up and locks. One that asked for no lock stays as long as the link does.
+#[test]
+fn a_visitor_that_goes_silent_is_given_up_when_it_asked_for_a_lock() {
+    let mut there = Lockable::new();
+    let visitor = visitor_apart();
+    let call = there.call(&visitor, SessionKind::Control);
+    say(&call, Msg::LockAtEnd(true));
+    there.wished(1);
+    let _hung = hang(&visitor);
+    there.over();
+    assert_eq!(there.locks(), 1);
+
+    let other = visitor_apart();
+    let _call = there.call(&other, SessionKind::Control);
+    let _hung = hang(&other);
+    assert!(there.done.recv_timeout(Duration::from_secs(8)).is_err(), "given up with nothing owed");
+}
+
+/// 0.1.2 asks for the lock as it hangs up, and never again: it is done once,
+/// and has its line in the log. Nothing is locked for one that doesn't ask.
+#[test]
+fn an_older_visitor_is_locked_when_it_asks_and_only_then() {
+    let mut there = Lockable::new();
+    let visitor = visitor_apart();
+    for _ in 0..5 {
+        let call = there.call(&visitor, SessionKind::Control);
+        say(&call, Msg::Action(RemoteAction::LockScreen));
+        say(&call, Msg::Bye("closed".into()));
+        there.over();
+        assert_eq!(there.locks(), 1, "asked for at hang-up");
+    }
+    let call = there.call(&visitor, SessionKind::Control);
+    say(&call, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 0, "not asked for");
+}
+
+/// Switched off again, never switched on, or not a control session: no lock.
+#[test]
+fn a_computer_is_not_locked_unless_the_wish_stands() {
+    let mut there = Lockable::new();
+    let visitor = visitor_apart();
+    let call = there.call(&visitor, SessionKind::Control);
+    say(&call, Msg::LockAtEnd(true));
+    say(&call, Msg::LockAtEnd(false));
+    say(&call, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 0, "switched off again");
+
+    let call = there.call(&visitor, SessionKind::View);
+    say(&call, Msg::LockAtEnd(true));
+    say(&call, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 0, "a session that only looks");
+}
+
+/// What the session may do when it ends is what counts.
+#[test]
+fn a_computer_is_not_locked_without_leave_at_the_end() {
+    let mut there = Lockable::new();
+    let call = there.call(&visitor_apart(), SessionKind::Control);
+    say(&call, Msg::LockAtEnd(true));
+    there.wished(1);
+    there.take_back(|p| p.actions = false);
+    say(&call, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 0);
+}
+
+/// A second window of the same visitor keeps the computer open until it ends
+/// too; somebody else's session doesn't.
+#[test]
+fn the_last_of_a_visitors_sessions_locks() {
+    let mut there = Lockable::new();
+    let (visitor, other) = (visitor_apart(), visitor_apart());
+    let first = there.call(&visitor, SessionKind::Control);
+    let second = there.call(&visitor, SessionKind::Control);
+    let _stranger = there.call(&other, SessionKind::Control);
+    say(&first, Msg::LockAtEnd(true));
+    there.wished(1);
+    say(&first, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 0, "the other window is still there");
+    there.wished(1);
+    say(&second, Msg::Bye("closed".into()));
+    there.over();
+    assert_eq!(there.locks(), 1);
+}
+
+/// Told to restart, the computer is not locked when the link goes for that: the
+/// visitor is on the way back. Hanging up after it is an end as any other.
+#[test]
+fn a_session_that_is_only_reconnecting_does_not_lock() {
+    let mut there = Lockable::new();
+    let visitor = visitor_apart();
+    for (goodbye, locked) in [(false, 0), (true, 1)] {
+        let (way, cut) = cuttable(there.address.clone());
+        let call = there.call_at(&way, &visitor, SessionKind::Control);
+        say(&call, Msg::LockAtEnd(true));
+        there.wished(1);
+        // As the host has it once a visitor had it restart. Nothing here asks
+        // for a restart: a test is no place for one.
+        there.host.state.lock().unwrap().restarting = Some(Instant::now());
+        if goodbye {
+            say(&call, Msg::Bye("closed".into()));
+        } else {
+            cut();
+        }
+        there.over();
+        assert_eq!(there.locks(), locked, "goodbye: {goodbye}");
+    }
+}
+
+/// The program quits with such a session under way: it waits until the
+/// computer is locked and the server has the line.
+#[test]
+fn a_program_that_quits_locks_first_and_the_server_hears_of_it() {
+    let (said, mut server_heard) = unbounded_channel();
+    let server = sign_in_server_telling(said);
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let host = core_on(Box::leak(Box::new(runtime)).handle().clone(), &server, |_| {});
+    lockable(&host);
+    until("never got to the server", || host.to_server.lock().unwrap().is_some());
+    let to_server = host.to_server.lock().unwrap().clone().unwrap();
+    let (address, done) = serving_to(&host, to_server);
+
+    // Nothing owed: quitting ends nothing and waits for nothing.
+    let password = host.state.lock().unwrap().otp.clone();
+    let call = crate::controller::start(visitor_apart(), address, password, SessionKind::Control, false, || {});
+    heard_from(&call, |e| matches!(e, Event::Connected { .. }).then_some(()));
+    host.end_for_quit_blocking();
+    assert_eq!(host.state.lock().unwrap().incoming.len(), 1);
+
+    say(&call, Msg::LockAtEnd(true));
+    until("the host never heard of the wish", || host.state.lock().unwrap().incoming[0].lock_at_end);
+    let began = Instant::now();
+    host.end_for_quit_blocking();
+    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    // All there already, with no more waiting.
+    let heard: Vec<ToServer> = std::iter::from_fn(|| server_heard.try_recv().ok()).collect();
+    assert_eq!(heard.iter().filter(|m| is_lock(m)).count(), 1, "the server has no line of it");
+    assert!(heard.iter().any(|m| matches!(m, ToServer::Audit(AuditEvent::SessionEnd { .. }))));
+    assert!(host.state.lock().unwrap().incoming.is_empty());
+    done.recv_timeout(Duration::from_secs(10)).unwrap();
 }

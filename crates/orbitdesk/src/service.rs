@@ -93,6 +93,14 @@ impl std::fmt::Display for Status {
 }
 
 /// `orbitdesk service ...`
+/// Whether the Windows service that started this process asks it to quit.
+pub fn quit_asked() -> bool {
+    #[cfg(windows)]
+    return win::quit_asked();
+    #[cfg(not(windows))]
+    false
+}
+
 pub fn cli(args: &[String]) -> Result<()> {
     let has = |f: &str| args.iter().any(|a| a == f);
     match args.first().map(String::as_str) {
@@ -728,16 +736,16 @@ pub mod win {
         time::Duration,
     };
     use windows::{
-        core::{PCWSTR, PWSTR},
+        core::{HSTRING, PCWSTR, PWSTR},
         Win32::{
-            Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL, WAIT_TIMEOUT},
+            Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT},
             UI::Shell::CommandLineToArgvW,
             Security::{DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TokenPrimary, TokenSessionId, TOKEN_ALL_ACCESS},
             System::{
                 RemoteDesktop::WTSGetActiveConsoleSessionId,
                 Threading::{
-                    CreateProcessAsUserW, GetCurrentProcess, OpenProcessToken, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW,
-                    CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
+                    CreateEventW, CreateProcessAsUserW, GetCurrentProcess, OpenEventW, OpenProcessToken, SetEvent, TerminateProcess, WaitForSingleObject,
+                    CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW, SYNCHRONIZATION_SYNCHRONIZE,
                 },
             },
         },
@@ -991,42 +999,114 @@ pub mod win {
         };
         h.set_service_status(status(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN))?;
         let dir = config_dir();
-        // The host, its session, and what serves it Ctrl+Alt+Del.
-        let mut child: Option<(HANDLE, u32, Option<crate::sas::win::Served>)> = None;
+        // The host, its session, what serves it Ctrl+Alt+Del, and how it is
+        // asked to quit.
+        let mut child: Option<(HANDLE, u32, Option<crate::sas::win::Served>, Option<Quit>)> = None;
         let mut last_spawn: Option<std::time::Instant> = None;
         loop {
             if stop_rx.recv_timeout(Duration::from_secs(2)).is_ok() {
                 break;
             }
             let session = unsafe { WTSGetActiveConsoleSessionId() };
-            let alive = child.as_ref().is_some_and(|&(p, s, _)| s == session && unsafe { WaitForSingleObject(p, 0) } == WAIT_TIMEOUT);
+            let alive = child.as_ref().is_some_and(|&(p, s, ..)| s == session && unsafe { WaitForSingleObject(p, 0) } == WAIT_TIMEOUT);
             if alive {
                 continue;
             }
-            if let Some((p, ..)) = child.take() {
-                end(p);
+            if let Some((p, _, _, quit)) = child.take() {
+                end(p, quit);
             }
             if session == u32::MAX || last_spawn.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
                 continue;
             }
             last_spawn = Some(std::time::Instant::now());
             let pipe = crate::sas::win::Pipe::new(crate::sas::win::SYSTEM_ONLY).inspect_err(|e| tracing::warn!("service: {e:#}")).ok();
-            match spawn_in_session(session, &dir, pipe.as_ref().map(|p| p.name.as_str())) {
-                Ok((p, id)) => child = Some((p, session, pipe.map(|pipe| pipe.serve(id, crate::sas::win::press)))),
+            let quit = Quit::new().inspect_err(|e| tracing::warn!("service: {e:#}")).ok();
+            match spawn_in_session(session, &dir, pipe.as_ref().map(|p| p.name.as_str()), quit.as_ref().map(|q| q.name.as_str())) {
+                Ok((p, id)) => child = Some((p, session, pipe.map(|pipe| pipe.serve(id, crate::sas::win::press)), quit)),
                 Err(e) => tracing::warn!("service: can't start the host in session {session}: {e:#}"),
             }
         }
-        if let Some((p, ..)) = child.take() {
-            end(p);
+        if let Some((p, _, _, quit)) = child.take() {
+            let stopping = status(ServiceState::StopPending, ServiceControlAccept::empty());
+            let _ = h.set_service_status(ServiceStatus { wait_hint: Duration::from_secs(15), ..stopping });
+            end(p, quit);
         }
         h.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()))?;
         Ok(())
     }
 
-    fn end(p: HANDLE) {
+    /// Ends the host it started. Asked first, so that what its sessions owe the
+    /// computer is done ("Lock the computer when the session ends"), and made to
+    /// if it doesn't.
+    fn end(p: HANDLE, quit: Option<Quit>) {
+        let asked = quit.as_ref().is_some_and(Quit::ask);
         unsafe {
-            let _ = TerminateProcess(p, 0);
+            if !asked || WaitForSingleObject(p, 10_000) == WAIT_TIMEOUT {
+                let _ = TerminateProcess(p, 0);
+            }
             let _ = CloseHandle(p);
+        }
+    }
+
+    /// Where the host is told by what name to hear that it is to quit.
+    const QUIT_VAR: &str = "ORBITDESK_QUIT_EVENT";
+
+    /// How the service asks the host it started in another session to quit: an
+    /// event that only it and administrators can set, by a name told to that
+    /// host alone. Not a file, as the host's settings folder is the account's.
+    struct Quit {
+        event: HANDLE,
+        name: String,
+    }
+
+    impl Quit {
+        fn new() -> Result<Quit> {
+            let name = format!(r"Global\orbitdesk-quit-{:032x}", rand::random::<u128>());
+            let event = unsafe { CreateEventW(None, true, false, &HSTRING::from(name.as_str())) }?;
+            Ok(Quit { event, name })
+        }
+
+        /// False when it couldn't be said.
+        fn ask(&self) -> bool {
+            unsafe { SetEvent(self.event) }.is_ok()
+        }
+    }
+
+    impl Drop for Quit {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseHandle(self.event);
+            }
+        }
+    }
+
+    /// Whether the service that started this process asks it to quit.
+    pub fn quit_asked() -> bool {
+        std::env::var(QUIT_VAR).is_ok_and(|name| is_set(&name))
+    }
+
+    fn is_set(name: &str) -> bool {
+        unsafe {
+            let Ok(event) = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) else { return false };
+            let set = WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
+            let _ = CloseHandle(event);
+            set
+        }
+    }
+
+    #[cfg(test)]
+    mod quit_tests {
+        use super::*;
+
+        #[test]
+        fn the_host_hears_when_it_is_asked_to_quit() {
+            let quit = Quit::new().unwrap();
+            assert!(!is_set(&quit.name), "nobody asked yet");
+            assert!(quit.ask());
+            assert!(is_set(&quit.name));
+            let name = quit.name.clone();
+            drop(quit);
+            assert!(!is_set(&name), "gone with the service's handle");
         }
     }
 
@@ -1036,7 +1116,7 @@ pub mod win {
 
     /// Starts the host in `session`: its process and that one's ID. `sas` is
     /// the pipe it may ask for Ctrl+Alt+Del on.
-    fn spawn_in_session(session: u32, dir: &Path, sas: Option<&str>) -> Result<(HANDLE, u32)> {
+    fn spawn_in_session(session: u32, dir: &Path, sas: Option<&str>, quit: Option<&str>) -> Result<(HANDLE, u32)> {
         let exe = exe()?;
         let exe_w = wide(exe.as_os_str());
         let mut cmd = wide(OsString::from(format!("\"{}\" host --service", exe.display())).as_os_str());
@@ -1044,7 +1124,7 @@ pub mod win {
         // This process's environment, plus the settings folder and the pipe.
         let mut env: Vec<u16> = Vec::new();
         for (k, v) in std::env::vars_os() {
-            if k.eq_ignore_ascii_case("ORBITDESK_CONFIG_DIR") || k.eq_ignore_ascii_case(crate::sas::VAR) {
+            if k.eq_ignore_ascii_case("ORBITDESK_CONFIG_DIR") || k.eq_ignore_ascii_case(crate::sas::VAR) || k.eq_ignore_ascii_case(QUIT_VAR) {
                 continue;
             }
             let mut kv = k.clone();
@@ -1059,6 +1139,10 @@ pub mod win {
         env.push(0);
         if let Some(pipe) = sas {
             env.extend(OsString::from(format!("{}={pipe}", crate::sas::VAR)).encode_wide());
+            env.push(0);
+        }
+        if let Some(name) = quit {
+            env.extend(OsString::from(format!("{QUIT_VAR}={name}")).encode_wide());
             env.push(0);
         }
         env.push(0);
