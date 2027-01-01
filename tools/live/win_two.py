@@ -244,5 +244,42 @@ def block_input():
     v.kill()
 
 
+
+@part
+def locked_when_the_session_ends():
+    """"Lock the computer when the session ends", with a desktop that can be unlocked again: the second one, by signing in anew."""
+    s = H["session"]
+    B = H["B"] if H["B"].p.alive() else None
+
+    def unlocked():
+        if session_locked(s):
+            H["rdp"].kill()
+            time.sleep(3)
+            H["rdp"] = Proc(["mstsc", "/v:127.0.0.2", "/w:1280", "/h:800"], "mstsc")
+            until(lambda: session_locked(s) is False, 60, 1)
+            time.sleep(6)
+        return check(session_locked(s) is False, "not locked before (the check itself works)", session_locked(s))
+
+    if not B:
+        B = Win("visitor", x=780, y=300)
+        B.connect(H["id"])
+    B.front()
+    B.menu("keyboard", "when the session ends")
+    shot("two-lock-ticked")
+    for n, (how, do, t) in enumerate((("Disconnect pressed", lambda: B.tool("disconnect", wait=1), 12), ("the visitor's program killed", lambda: B.p.kill(), 60))):
+        if n:
+            B = Win("visitor", x=780, y=300)
+            B.connect(H["id"])
+        if not unlocked():
+            return
+        B.front()
+        t0 = time.time()
+        do()
+        got = until(lambda: session_locked(s), t, 0.5)
+        shot(f"two-lock-{n}")
+        check(got, f"locked when the session ends: {how}", (f"{time.time() - t0:.1f} s", there("Get-Content C:\\two\\host.log, C:\\two\\host.err | Select -Last 4")))
+    B.p.kill()
+
+
 if __name__ == "__main__":
     main()

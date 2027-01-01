@@ -92,6 +92,10 @@
    "run": "python tools/live/win_misc.py"
   },
   {
+   "name": "win-lock-end",
+   "run": "python tools/live/win_two.py begin sessions locked_when_the_session_ends"
+  },
+  {
    "name": "win-two",
    "run": "python tools/live/win_two.py"
   },
@@ -137,6 +141,30 @@
   }
  ],
  "macos": [
+  {
+   "name": "mac-lock-menu",
+   "run": "python3 tools/live/mac_lock.py +menu"
+  },
+  {
+   "name": "mac-lock-insert",
+   "run": "python3 tools/live/mac_lock.py +insert"
+  },
+  {
+   "name": "mac-lock-end",
+   "run": "python3 tools/live/mac_lock.py +end"
+  },
+  {
+   "name": "mac-lock-killed",
+   "run": "python3 tools/live/mac_lock.py +killed"
+  },
+  {
+   "name": "mac-lock-fails",
+   "run": "python3 tools/live/mac_lock.py +fails"
+  },
+  {
+   "name": "mac-rdp",
+   "run": "python3 tools/live/mac_lock.py +rdp"
+  },
   {
    "name": "mac-restart",
    "run": "python3 tools/live/mac_restart.py"
