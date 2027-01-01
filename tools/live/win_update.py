@@ -308,6 +308,34 @@ def by_itself():
 
 
 @part
+def from_the_tray():
+    """The window is closed while the program asks for a newer version: it goes on in the tray and installs from there."""
+    for auto in (True, False):
+        what = "from the tray, by itself" if auto else "from the tray, Update pressed before"
+        back_to_this_version("/CURRENTUSER", "/NORUN")
+        settings(check_updates=True, auto_update=auto)
+        S["mode"] = "newer"
+        S["wait"], S["slow"] = (12, 0) if auto else (0, 10)
+        c0 = json.loads((SETTINGS / "config.json").read_text(encoding="utf-8"))
+        w = start(MINE, "upd-tray")
+        pid = w.p.pid
+        if not auto:
+            press_update(w)
+        u.PostMessageW(w.h, 0x10, 0, 0)
+        time.sleep(2)
+        shot(f"upd-tray-{'auto' if auto else 'pressed'}")
+        check(w.p.alive() and not [x for x in windows(pid) if x[2] == "NshWindow" and x[3] == "Orbitdesk"], f"{what}: the window is closed and the program goes on", w.p.text()[-200:])
+        S["wait"] = 0
+        check(until(lambda: version(MINE) == NEXT, 90, 1), f"{what}: the new version is in place", version(MINE))
+        S["slow"] = 0
+        runs = until(lambda: [r for r in running() if int(r[0]) != pid and "printer" not in r[2]], 40, 1)
+        check(runs, f"{what}: the program runs again", runs or "nothing runs 40 s later")
+        note(f"{what}: with a window", [x[4] for r in runs or [] for x in windows(int(r[0]))])
+        same_settings(c0, what)
+        stop_all()
+
+
+@part
 def newer_for_everyone():
     c = back_to_this_version("/ALLUSERS", "/SERVICE")
     check(c == 0 and version(ALL) == NOW, "installed for everyone, with the service", (c, version(ALL)))

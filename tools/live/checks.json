@@ -56,6 +56,10 @@
   {
    "name": "lin-small",
    "run": "python3 tools/live/lin_small.py"
+  },
+  {
+   "name": "lin-nogpu",
+   "run": "python3 tools/live/lin_nogpu.py"
   }
  ],
  "windows": [

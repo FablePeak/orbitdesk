@@ -1,5 +1,6 @@
 """Row 107, the way every user of 0.1.2 takes: the released 0.1.2 updates itself to the next release. `me` or `everyone`: how it is installed.
 After each: which program runs, as whom, in a window or the tray, and whether the settings, the ID and the password are as before."""
+import secrets
 import win_update as U
 from win_update import *
 from win_update import S
@@ -7,6 +8,12 @@ from win_update import S
 PARTS[:] = [U.begin]
 SCOPE = next((a for a in sys.argv[1:] if a in ("me", "everyone")), "me")
 sys.argv = [a for a in sys.argv if a not in ("me", "everyone")]
+# A person of this throwaway machine, gone with it: an administrator as most people are at home, whose programs have no administrator rights until Windows is asked.
+WHO, WPW = "liveperson", "Lp-" + secrets.token_hex(8) + "!"
+HOME = pathlib.Path("C:/Users") / WHO
+PUB = pathlib.Path("C:/live-pub")
+SETTINGS = HOME / "AppData" / "Roaming" / "orbitdesk"
+MINE = HOME / "AppData" / "Local" / "Programs" / "Orbitdesk" / "orbitdesk.exe"
 EXE = MINE if SCOPE == "me" else ALL
 FLAG = "/CURRENTUSER" if SCOPE == "me" else "/ALLUSERS"
 POLICY = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
@@ -36,12 +43,32 @@ def now():
     return r
 
 
+class STARTUP(C.Structure):
+    _fields_ = [("cb", W.DWORD), ("r", W.LPWSTR), ("desk", W.LPWSTR), ("title", W.LPWSTR)] + [(f"n{i}", W.DWORD) for i in range(8)] + [("show", W.WORD), ("r2", W.WORD), ("r3", C.c_void_p), ("i", W.HANDLE), ("o", W.HANDLE), ("e", W.HANDLE)]
+
+
+class PROC(C.Structure):
+    _fields_ = [("p", W.HANDLE), ("t", W.HANDLE), ("pid", W.DWORD), ("tid", W.DWORD)]
+
+
+def as_person(line, wait=0):
+    """A command of the person's, in their own surroundings, in front of this screen."""
+    bat = PUB / f"run-{secrets.token_hex(4)}.cmd"
+    bat.write_text(f"@echo off\r\ncd /d %USERPROFILE%\r\nset SSL_CERT_FILE={PUB}\\ca.pem\r\nset ORBITDESK_SERVER=ws://{SERVER}\r\nset RUST_LOG=info\r\n{line}\r\n")
+    si, pi = STARTUP(), PROC()
+    si.cb, si.n7, si.show = C.sizeof(si), 1, 0
+    if not adv.CreateProcessWithLogonW(WHO, ".", WPW, 1, None, C.create_unicode_buffer(f'cmd.exe /c "{bat}"'), 0x08000000, None, "C:\\", C.byref(si), C.byref(pi)):
+        raise RuntimeError(f"the person can't start anything: {C.get_last_error()}")
+    if wait:
+        k.WaitForSingleObject(W.HANDLE(pi.p), int(wait * 1000))
+        c = W.DWORD()
+        k.GetExitCodeProcess(W.HANDLE(pi.p), C.byref(c))
+        return c.value
+
+
 def person(exe):
     """Opens the program as the person at the computer does: without administrator rights."""
-    bat = WORK / "person.cmd"
-    bat.write_text(f"@echo off\r\nset SSL_CERT_FILE={CERT}\r\nset ORBITDESK_CONFIG_DIR=\r\nset ORBITDESK_SERVER=ws://{SERVER}\r\nset RUST_LOG=info\r\nstart \"\" \"{exe}\"\r\n")
-    sh(f'schtasks /create /tn live-person /tr "\\"{bat}\\"" /sc once /st 00:00 /rl limited /it /f', quiet=True)
-    sh("schtasks /run /tn live-person", quiet=True)
+    as_person(f'start "" "{exe}"')
     return until(lambda: next((p[0] for p in now() if p[1].lower() == str(exe).lower() and "--service" not in p[2] and "service run" not in p[2]), None), 30, 0.5)
 
 
@@ -58,18 +85,24 @@ def clean():
     sh("taskkill /F /IM consent.exe", quiet=True)
     for e in (MINE, ALL):
         if (e.parent / "uninstall.exe").exists():
-            sh([e.parent / "uninstall.exe", "/S"], quiet=True)
+            if e == MINE:
+                as_person(f'"{e.parent}\\uninstall.exe" /S', 30)
+            else:
+                sh([e.parent / "uninstall.exe", "/S"], quiet=True)
             until(lambda: not (e.parent / "uninstall.exe").exists(), 15, 0.5)
     stop_all()
-    for d in pathlib.Path(tempfile.gettempdir()).glob("orbitdesk-update-*"):
+    for d in (HOME / "AppData/Local/Temp").glob("orbitdesk-update-*"):
         shutil.rmtree(d, ignore_errors=True)
 
 
 def have_012(auto, *more):
     """The released 0.1.2, set up and used by a person: a password, a theme, a language, a saved computer."""
     clean()
-    c = setup(S["released"], FLAG, "/NORUN", *more)
-    sh([EXE, "set-password", PW], env=env(), quiet=True)
+    a = " ".join(["/S", FLAG, "/NORUN", *more])
+    # For everyone: the person allows it the administrator rights it asks for.
+    c = as_person(f'"{PUB}\\setup-012.exe" {a}' if SCOPE == "me" else f"powershell -NoProfile -Command \"exit (Start-Process -Wait -PassThru -Verb RunAs '{PUB}\\setup-012.exe' '{a}').ExitCode\"", 90)
+    time.sleep(1)
+    as_person(f'"{EXE}" set-password {PW}', 30)
     s = settings_now()
     s.update(server=f"ws://{SERVER}", lan_discovery=False, direct_access=False, language="vi", theme="dark", check_updates=False, auto_update=False)
     s.setdefault("peers", {})["123456789"] = PEER
@@ -121,7 +154,7 @@ def after(what, c0, old, expect, tray=False, t=90):
     note(f"{what}: what runs", [(p[1:]) for p in now()])
     ok = check(runs, f"{what}: the program runs afterwards", f"version {version(EXE)}" if runs else f"nothing of the person's runs 40 s later; on the disk: {version(EXE)}")
     if runs:
-        check(len(runs) == 1 and runs[0][3].lower() == os.environ["USERNAME"].lower() and runs[0][4] is False, f"{what}: once, as the person, without administrator rights", runs)
+        check(len(runs) == 1 and runs[0][3].lower() == WHO and runs[0][4] is False, f"{what}: once, as the person, without administrator rights", runs)
         note(f"{what}: window or tray", f"window {runs[0][6]}" if runs[0][6] else "no window: the tray" + (" (it was in the tray before)" if tray else " (it had a window before)"))
     same(c0, what)
     r = reachable(i)
@@ -162,6 +195,16 @@ def to_tray(pid):
 @part
 def whose():
     """How rights work on this machine."""
+    PUB.mkdir(exist_ok=True)
+    sh(["icacls", str(PUB), "/grant", "Everyone:(OI)(CI)RX"], quiet=True)
+    shutil.copy(CERT, PUB / "ca.pem")
+    shutil.copy(S["released"], PUB / "setup-012.exe")
+    sh(["net", "user", WHO, WPW, "/add", "/y"], quiet=True)
+    sh(f"net localgroup Administrators {WHO} /add", quiet=True)
+    sh("sc start seclogon", quiet=True)
+    as_person("whoami /groups > %USERPROFILE%\\who.txt", 60)
+    w = (HOME / "who.txt").read_text(errors="replace")
+    check("S-1-16-8192" in w, "the person's programs run without administrator rights, as at home", re.findall(r"S-1-16-\d+", w))
     note("EnableLUA", ps(f"(Get-ItemProperty '{POLICY}').EnableLUA", quiet=True)[1].strip())
     # A question of Windows for administrator rights is answered with yes, unless a check says otherwise.
     ps(f"Set-ItemProperty '{POLICY}' ConsentPromptBehaviorAdmin 0; Set-ItemProperty '{POLICY}' PromptOnSecureDesktop 0", quiet=True)
@@ -180,22 +223,6 @@ def by_itself():
 
 
 @part
-def by_itself_in_the_tray():
-    """The window is closed while it asks whether there is a newer version."""
-    S["mode"] = "newer"
-    have_012(True)
-    S["wait"] = 12
-    pid = person(EXE)
-    window(pid)
-    time.sleep(3)
-    c0 = settings_now()
-    ok = to_tray(pid)
-    S["wait"] = 0
-    check(ok, f"{SCOPE}, in the tray: closing the window leaves 0.1.2 running there")
-    after(f"{SCOPE}, by itself from the tray", c0, pid, NEXT, tray=True)
-
-
-@part
 def by_pressing_update():
     S["mode"] = "newer"
     have_012(False)
@@ -209,7 +236,8 @@ def by_pressing_update():
 
 
 @part
-def pressed_then_to_the_tray():
+def window_closed_while_it_downloads():
+    """0.1.2 has no life without its window on Windows: closing it ends it, tray icon or not."""
     S["mode"] = "newer"
     have_012(False)
     pid = person(EXE)
@@ -218,9 +246,13 @@ def pressed_then_to_the_tray():
     c0 = settings_now()
     S["slow"] = 8
     if press(pid):
-        note("in the tray while it downloads", to_tray(pid))
+        note("0.1.2 goes on in the tray when its window is closed", to_tray(pid))
+        time.sleep(15)
         S["slow"] = 0
-        after(f"{SCOPE}, Update pressed, then the window closed", c0, pid, NEXT, tray=True)
+        check(version(EXE) in ("0.1.2", NEXT), f"{SCOPE}, the window closed during the download: a whole version is there", version(EXE))
+        pid = person(EXE)
+        check(window(pid or 0), "and it opens")
+        same(c0, f"{SCOPE}, the window closed during the download")
     S["slow"] = 0
 
 

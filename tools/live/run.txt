@@ -1,9 +1,4 @@
 win-nogpu
-win-lock
-win-service
-win-two
-win-update
-lin-voice
-lin-sso
-lin-cover
-lin-small
+lin-nogpu
+win-update-012
+win-update-012-all
