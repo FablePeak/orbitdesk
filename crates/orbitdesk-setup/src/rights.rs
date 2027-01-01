@@ -41,7 +41,8 @@ pub fn only_ours(dir: &Path) -> bool {
     entries.all(|entry| {
         let Ok(entry) = entry else { return false };
         let found = entry.file_name().to_string_lossy().to_lowercase();
-        entry.file_type().is_ok_and(|kind| kind.is_file()) && FILES.iter().any(|file| ENDS.iter().any(|end| found == format!("{}{end}", file.to_lowercase())))
+        let named = FILES.iter().any(|file| ENDS.iter().any(|end| found == format!("{}{end}", file.to_lowercase())));
+        entry.file_type().is_ok_and(|kind| kind.is_file()) && (named || crate::ops::moved_aside(&found))
     })
 }
 

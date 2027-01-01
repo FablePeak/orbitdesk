@@ -6,8 +6,8 @@ use std::fs;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Child, Command};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows::core::{Interface, GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE};
@@ -174,6 +174,44 @@ fn beside(path: &Path, end: &str) -> PathBuf {
     name.into()
 }
 
+/// What follows the uninstaller's name once it has moved aside to be deleted,
+/// before a number that no other removal has.
+const GONE: &str = ".gone-";
+
+/// Whether `name`, in small letters, is an uninstaller that moved aside.
+pub fn moved_aside(name: &str) -> bool {
+    let number = name.strip_prefix("uninstall.exe").and_then(|rest| rest.strip_prefix(GONE));
+    number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Deletes the uninstallers earlier removals moved aside in `dir` and never
+/// got to delete: the computer was switched off first, say.
+fn sweep(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if moved_aside(&entry.file_name().to_string_lossy().to_lowercase()) && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The last of a removal: the uninstaller in `dir`, and the folder if nothing
+/// else is in it. A program can't delete itself while it runs, so a hidden
+/// command does both a moment after it exits. An install may come in that
+/// moment, so the uninstaller first moves out of its name (Windows lets a
+/// running program be renamed), and the command takes only what it moved to.
+/// Where the move fails, the command takes the name itself.
+fn leave(dir: &Path) -> std::io::Result<Child> {
+    sweep(dir);
+    let mut me = dir.join("uninstall.exe");
+    let number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let gone = beside(&me, &format!("{GONE}{number}"));
+    if fs::rename(&me, &gone).is_ok() {
+        me = gone;
+    }
+    let line = format!("/C ping -n 3 127.0.0.1 >NUL & del /F /Q \"{}\" & rmdir \"{}\"", me.display(), dir.display());
+    Command::new(system32("cmd.exe")).raw_arg(line).creation_flags(NO_WINDOW).spawn()
+}
+
 fn put(path: &Path, data: &[u8]) -> Result<(), String> {
     put_closing(path, data, close_orbitdesk)
 }
@@ -188,7 +226,16 @@ fn put_closing(path: &Path, data: &[u8], close: impl Fn()) -> Result<(), String>
         let _ = fs::remove_file(&new);
         format!("can't write {}: {e}", path.display())
     };
-    fs::write(&new, data).map_err(fail)?;
+    // A removal just before may have its late `rmdir` still to run, which takes
+    // the folder while it is empty: made again, it has this file in it.
+    fs::write(&new, data)
+        .or_else(|_| {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            fs::write(&new, data)
+        })
+        .map_err(fail)?;
     for end in ASIDE {
         let _ = fs::remove_file(beside(path, end));
     }
@@ -315,6 +362,7 @@ fn write_all(i: &Install, places: &Places, program: &[u8], uninstaller: &[u8]) -
     let dir = &places.dir;
     let fresh = !dir.exists();
     fs::create_dir_all(dir).map_err(|e| format!("can't make the folder {}: {e}", dir.display()))?;
+    sweep(dir);
     let app = dir.join("orbitdesk.exe");
     put(&app, program)?;
     put(&dir.join("uninstall.exe"), uninstaller)?;
@@ -512,11 +560,7 @@ fn remove_copy(dir: &Path, all_users: bool, close: bool) -> Result<(), String> {
         let _ = fs::remove_file(places.desktop);
     }
     let _ = hive(all_users).delete_subkey_all(uninstall_key());
-    // This program can't delete itself while it runs: a hidden command does
-    // it, and the folder, a moment after it exits.
-    let me = dir.join("uninstall.exe");
-    let line = format!("/C ping -n 3 127.0.0.1 >NUL & del /F /Q \"{}\" & rmdir \"{}\"", me.display(), dir.display());
-    let _ = Command::new(system32("cmd.exe")).raw_arg(line).creation_flags(NO_WINDOW).spawn();
+    let _ = leave(dir);
     Ok(())
 }
 
@@ -752,6 +796,65 @@ mod tests {
         assert!(asked.get(), "Orbitdesk was to be closed first");
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert!(beside(&file, ".old").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn installing_at_once_after_a_removal_keeps_the_new_uninstaller() {
+        let dir = scratch("again");
+        let un = dir.join("uninstall.exe");
+        // Left by a removal whose late command never ran.
+        fs::write(beside(&un, ".gone-1"), b"old").unwrap();
+        // The uninstaller removes, running from its own file.
+        fs::copy(system32("ping.exe"), &un).unwrap();
+        let mut removing = Command::new(&un).args(["-n", "60", "127.0.0.1"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).spawn().unwrap();
+        let mut late = leave(&dir).unwrap();
+        // It exits, and Orbitdesk is installed again before the late command
+        // runs.
+        let _ = removing.kill();
+        let _ = removing.wait();
+        put_closing(&un, b"new", || panic!("nothing holds the name")).unwrap();
+        late.wait().unwrap();
+        assert_eq!(fs::read(&un).unwrap(), b"new");
+        let found: Vec<_> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(found, ["uninstall.exe"], "nothing moved aside is left");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_removal_alone_takes_the_uninstaller_and_the_empty_folder() {
+        let dir = scratch("leave");
+        fs::write(dir.join("uninstall.exe"), b"old").unwrap();
+        leave(&dir).unwrap().wait().unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_folder_taken_while_still_empty_is_made_again() {
+        let dir = scratch("taken");
+        fs::remove_dir(&dir).unwrap();
+        put_closing(&dir.join("orbitdesk.exe"), b"new", || {}).unwrap();
+        assert_eq!(fs::read(dir.join("orbitdesk.exe")).unwrap(), b"new");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_what_moved_aside_is_swept() {
+        let dir = scratch("sweep");
+        let ours = ["uninstall.exe.gone-123", "Uninstall.EXE.gone-4"];
+        let theirs = ["uninstall.exe.gone-", "uninstall.exe.gone-1.txt", "uninstall.exe.gone-x", "mine.exe.gone-1", "uninstall.exe"];
+        for name in ours.iter().chain(&theirs) {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        fs::create_dir(dir.join("uninstall.exe.gone-9")).unwrap();
+        sweep(&dir);
+        for name in ours {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        for name in theirs {
+            assert!(dir.join(name).exists(), "{name}");
+        }
+        assert!(dir.join("uninstall.exe.gone-9").is_dir());
         fs::remove_dir_all(&dir).unwrap();
     }
 
