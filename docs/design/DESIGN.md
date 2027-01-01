@@ -38,7 +38,9 @@ Only what nsh documents:
   takes WGSL, entry `fn shade(uv: vec2f) -> vec4f`). It finds the plate, rings,
   monitors and shadows by ray intersection. No meshes, no textures.
 - **The labels** are normal text over the shader. They are placed with the
-  same camera, computed on the CPU (`project()` in the prototype).
+  same camera, computed on the CPU (`project()` in the prototype). On a
+  crowded plate a name keeps off this computer's screen first, then off the
+  others', and may stand higher or to a side of its own.
 - **Panels, popups and the session deck** use perspective with rotateX or
   rotateY on one element, plus scale, translate and z-index. No `translateZ`
   and no `preserve-3d`: nsh doesn't document them.
@@ -128,8 +130,9 @@ picked tag shows a tick in its color where its dot was.
 
 In a session the keyboard belongs to the other computer. A press on the
 toolbar leaves it there, and it is back after a menu, a dialog or anything
-done on the toolbar; the chat box keeps it while it is what was typed in. Tab
-walks the toolbar, which keeps the keyboard until something is used or Escape.
+done on the toolbar; the chat box keeps it while it is what was typed in, until
+Escape there. Tab walks the toolbar, which keeps the keyboard until something is
+used or Escape.
 
 Default window 1120 × 720, smallest 880 × 560. Below 1000 wide or 660 high the
 card's actions show icons only. Below 820 wide the rail moves to the bottom.
