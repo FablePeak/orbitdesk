@@ -1,3 +1,3 @@
-mac-release-intel
-lin-texts
-lin-texts-012
+mac-release
+mac-release-15
+mac-input
